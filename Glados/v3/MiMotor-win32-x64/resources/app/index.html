@@ -1,0 +1,491 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi motor 3D</title>
+  <style>
+    body { margin: 0; overflow: hidden; }
+    canvas { display: block; }
+    #barra { position: fixed; top: 8px; left: 8px; display: flex; gap: 6px; }
+    #codigo { position: fixed; left: 8px; top: 48px; bottom: 8px; width: 420px; display: none; flex-direction: column; gap: 6px; background: #1b1b22; padding: 8px; }
+    #codigo div { display: flex; gap: 6px; } #lista { flex: 1; }
+    #texto { flex: 1; background: #0e0e12; color: #d6e2ff; font: 13px Consolas, monospace; tab-size: 2; }
+    #estado { position: fixed; bottom: 8px; right: 8px; color: #fff; font: 14px sans-serif; }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="barra">
+    <button id="jugar">▶ Jugar (Enter)</button><button id="parar">■ Parar (Esc)</button>
+    <button id="exportar">Exportar juego</button><button id="importar">Importar juego</button>
+    <button id="ver">Código</button>
+  </div>
+  <div id="codigo">
+    <div><select id="lista"></select><button id="nuevo">Nuevo</button><button id="abrir">Incluir archivo</button><button id="borrar">Borrar</button></div>
+    <textarea id="texto" spellcheck="false"></textarea>
+  </div>
+  <div id="estado">Editando</div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { Reflector } from 'three/addons/objects/Reflector.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import GUI from 'three/addons/libs/lil-gui.module.min.js';
+
+    // El núcleo del motor: escena, cámara, renderizador y bucle
+    class Motor {
+      constructor() {
+        this.escena = new THREE.Scene();
+        this.escena.background = new THREE.Color(0x202030);
+
+        this.camara = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
+        this.camara.position.z = 3;
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(innerWidth, innerHeight);
+        document.body.appendChild(this.renderer.domElement);
+
+        this.reloj = new THREE.Clock();
+        this.objetos = [];
+
+        addEventListener('resize', () => {
+          this.camara.aspect = innerWidth / innerHeight;
+          this.camara.updateProjectionMatrix();
+          this.renderer.setSize(innerWidth, innerHeight);
+        });
+      }
+
+      // Todo objeto del juego tiene una malla y, si quiere, un actualizar(dt)
+      agregar(objeto) {
+        this.objetos.push(objeto);
+        this.escena.add(objeto.malla);
+      }
+
+      iniciar() {
+        this.renderer.setAnimationLoop(() => {
+          const dt = this.reloj.getDelta(); // segundos desde el último fotograma
+          for (const o of this.objetos) o.actualizar?.(dt);
+          this.renderer.render(this.escena, this.camara);
+        });
+      }
+    }
+
+    // Físicas en C++ (fisicas.cpp) compiladas a WebAssembly
+    const bytes = Uint8Array.from(atob('AGFzbQEAAAABPQpgAAF/YAF/AGANf319fX19fX9/fX19fQBgAn19AGAEfX1/fQBgA39/fQBgA399fQBgAAF9YAF/AX1gAAADDw4AAQIDBAUGBwcHCAgICQQFAXABAQEFAwEAAgYIAX8BQbD4BAsHYw0GbWVtb3J5AgAFY3JlYXIAAAZxdWl0YXIAAQZjb25maWcAAgVtdW5kbwADBHBhc28ABARwb3NYAAcEcG9zWQAIBHBvc1oACQJjeAAKAmN5AAsCY3oADAlyZWluaWNpYXIADQqXFQ7ZAQEDf0EAIQBBAyEBQYCQfyECAkACQAJAAkADQAJAIAJBxPiAgABqLQAADQAgAEE4bEHEiICAAGohAiABQX1qIQEMBQsgAkH8+ICAAGotAABFDQMgAkG0+YCAAGotAABFDQIgAkHs+YCAAGotAABFDQEgAUEEaiEBIABBBGohACACQeABaiICDQALQX8PCyACQez5gIAAaiECDAILIABBAnJBOGxBxIiAgABqIQIgAUF/aiEBDAELIABBAXJBOGxBxIiAgABqIQIgAUF+aiEBCyACQQE6AAAgAQsTACAAQThsQcSIgIAAakEAOgAAC98BACAAQThsIgBBxoiAgABqIAhBAEc6AAAgAEHFiICAAGogB0EARzoAACAAQcSIgIAAakEBOgAAIABBwIiAgABqIAw4AgAgAEG8iICAAGogCzgCACAAQbiIgIAAaiAKOAIAIABBtIiAgABqIAk4AgAgAEGwiICAAGpBADYCACAAQaiIgIAAakIANwMAIABBpIiAgABqIAY4AgAgAEGgiICAAGogBTgCACAAQZyIgIAAaiAEOAIAIABBmIiAgABqIAM4AgAgAEGUiICAAGogAjgCACAAQZCIgIAAaiABOAIACxgAQQAgATgChIiAgABBACAAOAKAiICAAAu7BQICfwd9Q83MTD0gAyADQ83MTD1eGyEDQayIgIAAIQRBACEFA0ACQCAEQRhqLQAARQ0AIARBGWotAABFDQAgBEEAKgKAiICAACAEQQhqKgIAlCADlCAEKgIAkjgCACAFQQAgAxCFgICAACAFQQIgAxCFgICAACAFQQEgAxCFgICAAAsgBEE4aiEEIAVBAWoiBUGAAkcNAAtBACAAIAMQhoCAgABBAiABIAMQhoCAgAACQCACRQ0AQQAtAJD4gIAADQBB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'), c => c.charCodeAt(0));
+    const fisicas = (await WebAssembly.instantiate(bytes)).instance.exports;
+
+    const motor = new Motor();
+    const { escena, camara, renderer } = motor;
+
+    // Luces y suelo
+    const sol = new THREE.DirectionalLight(0xffffff, 2);
+    sol.position.set(5, 10, 4);
+    escena.add(sol, new THREE.AmbientLight(0xffffff, 0.5));
+    const suelo = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ color: 0x3a6b45 })
+    );
+    suelo.rotation.x = -Math.PI / 2;
+    escena.add(suelo, new THREE.GridHelper(60, 60, 0x555555, 0x555555));
+
+    function caja(w, h, d, color) {
+      return new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+      );
+    }
+
+    // Texturas generadas por código
+    function textura(tipo) {
+      const lienzo = document.createElement('canvas');
+      lienzo.width = lienzo.height = 128;
+      const g = lienzo.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = '#777';
+      if (tipo === 'ajedrez') { g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64); }
+      if (tipo === 'ladrillos') for (let f = 0; f < 4; f++) {
+        g.fillRect(0, f * 32, 128, 4);
+        for (let x = (f % 2) * 32; x < 128; x += 64) g.fillRect(x, f * 32, 4, 32);
+      }
+      if (tipo === 'ruido') for (let i = 0; i < 2000; i++) g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
+      const t = new THREE.CanvasTexture(lienzo);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    const formas = {
+      caja: () => new THREE.BoxGeometry(1, 1, 1),
+      esfera: () => new THREE.SphereGeometry(0.5, 32, 16),
+      cilindro: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32)
+    };
+    const objetos = [];
+    let sel = null, carpeta = null;
+
+    function aplicarFisica(o) {
+      fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.dinamico, o.solido,
+        o.gravedad, o.rebote, o.friccion, o.masa);
+      o.malla.position.set(o.x, o.y, o.z);
+      o.malla.scale.set(o.ancho, o.alto, o.fondo);
+    }
+
+    function aplicarAspecto(o) {
+      const m = o.malla.material;
+      m.color.set(o.color); m.emissive.set(o.emision);
+      m.roughness = o.rugosidad; m.metalness = o.metalico;
+      m.opacity = o.opacidad; m.transparent = o.opacidad < 1;
+      m.wireframe = o.alambre; m.flatShading = o.facetado;
+      if (m.map) m.map.dispose();
+      m.map = o.textura === 'ninguna' ? null
+        : o.textura === 'imagen' ? o.imagen.clone() : textura(o.textura);
+      if (m.map) {
+        m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping;
+        m.map.repeat.set(o.repetir, o.repetir);
+        m.map.needsUpdate = true;
+      }
+      m.needsUpdate = true;
+      o.malla.castShadow = o.malla.receiveShadow = o.sombra;
+      o.malla.visible = o.visible;
+    }
+
+    function crear(props = {}) {
+      const id = fisicas.crear();
+      if (id < 0) return null;
+      const o = {
+        id, forma: 'caja', x: 0, y: 0.5, z: 0, ancho: 1, alto: 1, fondo: 1,
+        dinamico: false, solido: true, gravedad: 1, rebote: 0.3, friccion: 5, masa: 1,
+        color: '#b5793a', emision: '#000000', rugosidad: 0.7, metalico: 0, opacidad: 1,
+        textura: 'ninguna', repetir: 1, alambre: false, facetado: false, sombra: true, visible: true,
+        ...props
+      };
+      o.malla = new THREE.Mesh(formas[o.forma](), new THREE.MeshStandardMaterial());
+      o.malla.userData.objeto = o;
+      escena.add(o.malla);
+      objetos.push(o);
+      aplicarFisica(o); aplicarAspecto(o);
+      return o;
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const ang = i * 2.4, r = 5 + i;
+      crear({ x: Math.cos(ang) * r, z: Math.sin(ang) * r, dinamico: i % 2 === 0 });
+    }
+
+    // Personaje
+    const personaje = new THREE.Group();
+    const torso = caja(0.7, 0.8, 0.4, 0x3366dd);
+    torso.position.y = 1.15;
+    const cabeza = caja(0.45, 0.45, 0.45, 0xf1c27d);
+    cabeza.position.y = 1.8;
+    const nariz = caja(0.1, 0.1, 0.1, 0xc98c5a); // marca el frente
+    nariz.position.set(0, 1.78, 0.27);
+    personaje.add(torso, cabeza, nariz);
+
+    // Cada extremidad gira desde su parte de arriba (cadera u hombro)
+    function extremidad(x, y, color) {
+      const pivote = new THREE.Group();
+      pivote.position.set(x, y, 0);
+      const malla = caja(0.22, 0.75, 0.25, color);
+      malla.position.y = -0.375;
+      pivote.add(malla);
+      personaje.add(pivote);
+      return pivote;
+    }
+    const piernaI = extremidad(-0.18, 0.75, 0x222233);
+    const piernaD = extremidad(0.18, 0.75, 0x222233);
+    const brazoI = extremidad(-0.47, 1.5, 0xf1c27d);
+    const brazoD = extremidad(0.47, 1.5, 0xf1c27d);
+
+    // Entrada: teclado y ratón
+    const teclas = new Set();
+    addEventListener('keydown', e => {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.code === 'Enter') { e.preventDefault(); document.activeElement.blur(); jugar(); return; }
+      if (e.code === 'Escape') return parar();
+      if (!jugando) return;
+      if (e.code === 'Space') { e.preventDefault(); document.activeElement.blur(); }
+      teclas.add(e.code);
+    });
+    addEventListener('keyup', e => teclas.delete(e.code));
+    addEventListener('blur', () => teclas.clear());
+
+    let giro = 0, inclinacion = 0.35;
+    addEventListener('mousemove', e => {
+      if (e.buttons !== 1 || e.target !== renderer.domElement) return; // solo con el botón izquierdo pulsado
+      giro -= e.movementX * 0.005;
+      inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * 0.005, 0.05, 1.2);
+    });
+
+    let paso = 0;
+    motor.agregar({
+      malla: personaje,
+      actualizar(dt) {
+        const avance = (teclas.has('KeyW') ? 1 : 0) - (teclas.has('KeyS') ? 1 : 0);
+        const lado = (teclas.has('KeyD') ? 1 : 0) - (teclas.has('KeyA') ? 1 : 0);
+
+        // Dirección relativa a la cámara
+        const dir = new THREE.Vector3(
+          -Math.sin(giro) * avance + Math.cos(giro) * lado,
+          0,
+          -Math.cos(giro) * avance - Math.sin(giro) * lado
+        );
+        const andando = dir.lengthSq() > 0;
+        let velocidad = 0;
+        const corriendo = teclas.has('ShiftLeft');
+
+        if (andando) {
+          velocidad = corriendo ? 7 : 3.5;
+          dir.normalize();
+          
+          // Girar suavemente hacia donde camina, por el lado corto
+          const objetivo = Math.atan2(dir.x, dir.z);
+          const dif = Math.atan2(
+            Math.sin(objetivo - personaje.rotation.y),
+            Math.cos(objetivo - personaje.rotation.y)
+          );
+          personaje.rotation.y += dif * Math.min(1, 12 * dt);
+          paso += dt * velocidad * 2.5;
+        }
+
+        // C++ calcula dónde acaba el personaje
+        if (jugando) ejecutar(dt);
+        fisicas.paso(dir.x * velocidad, dir.z * velocidad, teclas.has('Space') ? 1 : 0, jugando ? dt : 0);
+        personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
+
+        for (const o of objetos) {
+          if (!o.dinamico) continue;
+          o.x = fisicas.cx(o.id); o.y = fisicas.cy(o.id); o.z = fisicas.cz(o.id);
+          o.malla.position.set(o.x, o.y, o.z);
+        }
+
+        const balanceo = andando ? Math.sin(paso) * 0.7 : 0;
+        piernaI.rotation.x = brazoD.rotation.x = balanceo;
+        piernaD.rotation.x = brazoI.rotation.x = -balanceo;
+
+        // Cámara en órbita alrededor del personaje
+        const d = 6, p = personaje.position;
+        camara.position.set(
+          p.x + Math.sin(giro) * Math.cos(inclinacion) * d,
+          p.y + 1.2 + Math.sin(inclinacion) * d,
+          p.z + Math.cos(giro) * Math.cos(inclinacion) * d
+        );
+        camara.lookAt(p.x, p.y + 1.2, p.z);
+      }
+    });
+
+    // Selección con clic
+    const rayo = new THREE.Raycaster();
+    let inicio = null;
+    renderer.domElement.addEventListener('pointerdown', e => inicio = [e.clientX, e.clientY]);
+    renderer.domElement.addEventListener('pointerup', e => {
+      if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) return;
+      rayo.setFromCamera(new THREE.Vector2(e.clientX / innerWidth * 2 - 1, 1 - e.clientY / innerHeight * 2), camara);
+      const golpe = rayo.intersectObjects(objetos.map(o => o.malla))[0];
+      if (golpe) seleccionar(golpe.object.userData.objeto);
+    });
+
+    const gui = new GUI({ title: 'Motor' });
+
+    function seleccionar(o) {
+      sel = o;
+      carpeta?.destroy();
+      carpeta = null;
+      if (!o) return;
+      carpeta = gui.addFolder('Objeto ' + o.id);
+      const fisica = () => aplicarFisica(o), aspecto = () => aplicarAspecto(o);
+
+      const t = carpeta.addFolder('Transformación');
+      for (const k of ['x', 'y', 'z']) t.add(o, k, -30, 30, 0.1).listen().onChange(fisica);
+      for (const k of ['ancho', 'alto', 'fondo']) t.add(o, k, 0.2, 10, 0.1).onChange(fisica);
+      t.add(o, 'forma', Object.keys(formas)).onChange(v => {
+        o.malla.geometry.dispose();
+        o.malla.geometry = formas[v]();
+      });
+
+      const f = carpeta.addFolder('Físicas');
+      f.add(o, 'dinamico').name('se mueve').onChange(fisica);
+      f.add(o, 'solido').name('colisiona').onChange(fisica);
+      f.add(o, 'gravedad', -1, 3, 0.1).onChange(fisica);
+      f.add(o, 'rebote', 0, 0.95, 0.05).onChange(fisica);
+      f.add(o, 'friccion', 0, 20, 0.5).name('fricción').onChange(fisica);
+      f.add(o, 'masa', 0.5, 10, 0.5).onChange(fisica);
+
+      const a = carpeta.addFolder('Textura y material');
+      a.addColor(o, 'color').onChange(aspecto);
+      a.add(o, 'textura', ['ninguna', 'ajedrez', 'ladrillos', 'ruido', ...(o.imagen ? ['imagen'] : [])]).onChange(aspecto);
+      a.add({ cargar() {
+        const entrada = document.createElement('input');
+        entrada.type = 'file'; entrada.accept = 'image/*';
+        entrada.onchange = () => leer(entrada.files[0], 'readAsDataURL', datos => {
+          o.imagenData = datos; o.textura = 'imagen'; o.color = '#ffffff';
+          cargarImagen(o, () => seleccionar(o));
+        });
+        entrada.click();
+      } }, 'cargar').name('Cargar imagen…');
+      a.add(o, 'repetir', 1, 8, 1).onChange(aspecto);
+      a.add(o, 'rugosidad', 0, 1, 0.05).onChange(aspecto);
+      a.add(o, 'metalico', 0, 1, 0.05).name('metálico').onChange(aspecto);
+      a.addColor(o, 'emision').name('emisión').onChange(aspecto);
+      a.add(o, 'opacidad', 0.1, 1, 0.05).onChange(aspecto);
+
+      const r = carpeta.addFolder('Renderizado');
+      r.add(o, 'visible').onChange(aspecto);
+      r.add(o, 'alambre').onChange(aspecto);
+      r.add(o, 'facetado').onChange(aspecto);
+      r.add(o, 'sombra').name('sombras').onChange(aspecto);
+
+      carpeta.add({ borrar() {
+        fisicas.quitar(o.id);
+        escena.remove(o.malla);
+        objetos.splice(objetos.indexOf(o), 1);
+        seleccionar(null);
+      } }, 'borrar').name('Borrar objeto');
+    }
+
+    gui.add({ nuevo() {
+      const p = personaje.position;
+      const o = crear({ x: p.x - Math.sin(giro) * 3, y: p.y + 3, z: p.z - Math.cos(giro) * 3, dinamico: true });
+      if (o) seleccionar(o);
+    } }, 'nuevo').name('+ Nuevo objeto');
+
+    // Ajustes globales
+    renderer.shadowMap.enabled = true;
+    sol.castShadow = true;
+    sol.position.set(15, 30, 12);
+    Object.assign(sol.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30 });
+    sol.shadow.mapSize.set(2048, 2048);
+    sol.shadow.camera.updateProjectionMatrix();
+    suelo.receiveShadow = true;
+    personaje.traverse(m => { if (m.isMesh) m.castShadow = true; });
+
+    const mundo = { gravedad: -20, salto: 7 };
+    const gm = gui.addFolder('Mundo').close();
+    const aplicarMundo = () => fisicas.mundo(mundo.gravedad, mundo.salto);
+    gm.add(mundo, 'gravedad', -40, -1, 1).onChange(aplicarMundo);
+    gm.add(mundo, 'salto', 1, 20, 0.5).onChange(aplicarMundo);
+
+    const vista = { fondo: '#202030', niebla: 0, sombras: true, exposicion: 1, resolucion: 1 };
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    escena.fog = new THREE.FogExp2(0x202030, 0);
+    const gr = gui.addFolder('Renderizado global').close();
+    gr.addColor(vista, 'fondo').onChange(v => { escena.background.set(v); escena.fog.color.set(v); });
+    gr.add(vista, 'niebla', 0, 0.1, 0.005).onChange(v => escena.fog.density = v);
+    gr.add(vista, 'sombras').onChange(v => sol.castShadow = v);
+    gr.add(vista, 'exposicion', 0.2, 3, 0.1).name('exposición').onChange(v => renderer.toneMappingExposure = v);
+    gr.add(vista, 'resolucion', 0.5, 2, 0.25).name('resolución').onChange(v => renderer.setPixelRatio(v));
+    gr.add(sol, 'intensity', 0, 6, 0.1).name('luz del sol');
+    gr.add(camara, 'fov', 40, 110, 1).name('campo de visión').onChange(() => camara.updateProjectionMatrix());
+
+    // Reflejos: entorno para materiales metálicos y suelo espejo
+    escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+    escena.environmentIntensity = 0.4;
+    const espejo = new Reflector(new THREE.PlaneGeometry(60, 60), { textureWidth: 1024, textureHeight: 1024, color: 0x889099 });
+    espejo.rotation.x = -Math.PI / 2;
+    espejo.position.y = 0.01;
+    espejo.visible = false;
+    escena.add(espejo);
+    const reflejos = { espejo: false, entorno: 0.4 };
+    const rf = gui.addFolder('Reflejos');
+    rf.add(reflejos, 'espejo').name('suelo espejo').onChange(v => espejo.visible = v);
+    rf.add(reflejos, 'entorno', 0, 2, 0.1).name('brillo del entorno').onChange(v => escena.environmentIntensity = v);
+
+    // Archivos, guardar y jugar
+    const $ = id => document.getElementById(id);
+    let archivos = { 'juego.js': '// Se ejecuta en cada fotograma al jugar.\n// Variables: dt, objetos, personaje, teclas, estado\n' };
+    let actual = 'juego.js', jugando = false, copia = null, funciones = [], estado = {};
+
+    function leer(archivo, metodo, alTerminar) {
+      const r = new FileReader();
+      r.onload = () => alTerminar(r.result);
+      r[metodo](archivo);
+    }
+    function elegir(tipo, alElegir) {
+      const e = document.createElement('input');
+      e.type = 'file'; e.accept = tipo;
+      e.onchange = () => leer(e.files[0], 'readAsText', t => alElegir(t, e.files[0].name));
+      e.click();
+    }
+    function cargarImagen(o, despues) {
+      new THREE.TextureLoader().load(o.imagenData, t => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        o.imagen = t; aplicarAspecto(o); despues?.();
+      });
+    }
+    function mostrar(nombre) {
+      actual = nombre;
+      $('lista').replaceChildren(...Object.keys(archivos).map(n => new Option(n, n, false, n === nombre)));
+      $('texto').value = archivos[nombre] ?? '';
+    }
+    const foto = () => JSON.stringify({
+      objetos: objetos.map(({ id, malla, imagen, ...resto }) => resto),
+      mundo, vista, reflejos, sol: sol.intensity, fov: camara.fov, archivos
+    });
+    function restaurar(texto) {
+      const d = JSON.parse(texto);
+      seleccionar(null);
+      for (const o of objetos) { fisicas.quitar(o.id); escena.remove(o.malla); }
+      objetos.length = 0;
+      for (const p of d.objetos) {
+        const o = crear({ ...p, textura: p.textura === 'imagen' ? 'ninguna' : p.textura });
+        if (p.textura === 'imagen') { o.textura = 'imagen'; cargarImagen(o); }
+      }
+      Object.assign(mundo, d.mundo); Object.assign(vista, d.vista); Object.assign(reflejos, d.reflejos);
+      sol.intensity = d.sol; camara.fov = d.fov;
+      gui.controllersRecursive().forEach(c => { if (typeof c.getValue() !== 'function') c.setValue(c.getValue()); });
+      archivos = d.archivos;
+      mostrar(archivos[actual] !== undefined ? actual : Object.keys(archivos)[0]);
+    }
+    function jugar() {
+      if (jugando) return;
+      try {
+        funciones = Object.values(archivos).map(c => new Function('dt', 'objetos', 'personaje', 'teclas', 'estado', c));
+      } catch (e) { return $('estado').textContent = 'Error en el código: ' + e.message; }
+      copia = foto(); estado = {}; jugando = true;
+      $('codigo').style.display = 'none';
+      $('estado').textContent = 'Jugando';
+    }
+    function parar(mensaje = 'Editando') {
+      if (!jugando) return;
+      jugando = false; teclas.clear();
+      restaurar(copia);
+      fisicas.reiniciar(); personaje.rotation.y = 0;
+      $('estado').textContent = mensaje;
+    }
+    function ejecutar(dt) {
+      try {
+        for (const f of funciones) f(dt, objetos, personaje, teclas, estado);
+        // Lo que el código cambie en un objeto fijo también se ve
+        for (const o of objetos) if (!o.dinamico) aplicarFisica(o);
+      } catch (e) { parar('Error en el código: ' + e.message); }
+    }
+
+    $('jugar').onclick = e => { e.target.blur(); jugar(); };
+    $('parar').onclick = () => parar();
+    $('ver').onclick = () => $('codigo').style.display = $('codigo').style.display === 'flex' ? 'none' : 'flex';
+    $('lista').onchange = e => mostrar(e.target.value);
+    $('texto').oninput = e => archivos[actual] = e.target.value;
+    $('nuevo').onclick = () => {
+      let i = 1;
+      while (archivos[`script${i}.js`] !== undefined) i++;
+      archivos[`script${i}.js`] = ''; mostrar(`script${i}.js`);
+    };
+    $('abrir').onclick = () => elegir('.js,.txt', (t, nombre) => { archivos[nombre] = t; mostrar(nombre); });
+    $('borrar').onclick = () => {
+      delete archivos[actual];
+      if (!Object.keys(archivos).length) archivos['juego.js'] = '';
+      mostrar(Object.keys(archivos)[0]);
+    };
+    $('exportar').onclick = () => {
+      parar();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([foto()], { type: 'application/json' }));
+      a.download = 'mi-juego.json'; a.click();
+    };
+    $('importar').onclick = () => { parar(); elegir('.json', restaurar); };
+    mostrar(actual);
+
+    motor.iniciar();
+  </script>
+</body>
+</html>
