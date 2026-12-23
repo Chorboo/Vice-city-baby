@@ -14,18 +14,24 @@ export function montarJerarquia(ed) {
   const esDescendiente = (o, posible) => ed.descendientes([o]).includes(posible);
 
   function emparentar(destino, ids, indice = null) {
-    const movidos = motor.objetos.filter(o => ids.includes(o.uid));
-    for (const o of movidos) if (!destino || !esDescendiente(o, destino)) o.padre = destino?.uid ?? '';
-    if (indice !== null && movidos.length) {
-      const resto = motor.objetos.filter(o => !movidos.includes(o));
-      const ref = destino ? resto.find(o => o.padre === destino.uid && resto.filter(x=>x.padre===destino.uid).indexOf(o) === indice) : resto.filter(o => !o.padre)[indice];
-      // reorder by rebuilding array: insert moved before ref
-      const base = motor.objetos.filter(o => !movidos.includes(o));
-      let pos = ref ? base.indexOf(ref) : base.length;
+    const movidos = motor.objetos.filter(o => ids.includes(o.uid)).filter(o => !destino || !esDescendiente(o, destino));
+    if (!movidos.length) return;
+    for (const o of movidos) o.padre = destino?.uid ?? '';
+    // reorder
+    const base = motor.objetos.filter(o => !movidos.includes(o));
+    let pos = base.length;
+    if (indice !== null) {
+      const hermanos = base.filter(x => (x.padre || '') === ((destino?.uid) || ''));
+      const ref = hermanos[Math.max(0, Math.min(indice, hermanos.length))] || null; // insert before ref (or end)
+      pos = ref ? base.indexOf(ref) : (() => {
+        // after last sibling
+        const last = hermanos[hermanos.length - 1];
+        return last ? base.indexOf(last) + 1 : base.length;
+      })();
       if (pos < 0) pos = base.length;
-      motor.objetos.splice(0, motor.objetos.length, ...base.slice(0,pos), ...movidos, ...base.slice(pos));
     }
-    plegados.delete(destino?.uid);
+    motor.objetos.splice(0, motor.objetos.length, ...base.slice(0,pos), ...movidos, ...base.slice(pos));
+    if (destino) plegados.delete(destino.uid);
     ed.refrescar();
     ed.anotar('Cambiar jerarquía');
   }
