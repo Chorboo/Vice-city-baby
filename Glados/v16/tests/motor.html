@@ -44,8 +44,29 @@ try {
   m.asegurarBase();
   const objeto = m.crear({x:1,interaccion:{mensaje:'Nota'}});
   const lejos = m.crear({x:900});
+  const a = m.crear({x:3,textura:'ajedrez',repetir:2});
+  const b = m.crear({x:4,textura:'ajedrez',repetir:5});
+  const mapa = a.malla.material.map;
+  comprobar(mapa.repeat.x===2 && b.malla.material.map.repeat.x===5,'UV independientes');
+  m.ajustes.graficos.mipmaps=false;
+  m.ajustes.graficos.filtroTextura='nearest';
+  m.aplicarAjustes();
+  comprobar(!mapa.generateMipmaps && mapa.minFilter===m.THREE.NearestFilter,'Filtro');
   interfazJuego(m,m.parar);
+  const cajas = Array.from({length:20},(_,i)=>m.crear({estatico:true,solido:false,x:i/6,z:0.1}));
   comprobar(m.jugar(),'Jugar');
+  m.camaraDeJuego();
+  m.ajustes.rendimiento.instancing = false;
+  m.dibujar(m.camara,0,false);
+  const antes = m.renderer.info.render.calls;
+  m.ajustes.rendimiento.instancing = true;
+  m.dibujar(m.camara,0,false);
+  const despues = m.renderer.info.render.calls;
+  comprobar(m.instancias===20 && despues<antes && cajas.every(o=>o.malla.visible),'Instancias '+antes+' → '+despues);
+  cajas[0].malla.visible=false;
+  m.dibujar(m.camara,0,false);
+  comprobar(!m.instancias && !cajas[0].malla.visible,'Visibilidad individual');
+  cajas[0].malla.visible=true;
   for (const hz of [15,30,60,144]) {
     const reloj = crearReloj(), inicio = m.tiempo;
     let frames = 0;
@@ -61,6 +82,7 @@ try {
     m.aplicarAjustes(); m.camaraDeJuego(); m.dibujar(m.camara,m.tiempo);
     comprobar(m.renderer.info.render.triangles>1 && m.descartados && lejos.malla.visible, nivel);
     comprobar(m.renderer.getContext().getError() === 0, 'WebGL '+nivel);
+    comprobar(mapa.generateMipmaps && mapa.minFilter!==m.THREE.NearestFilter,'Mipmaps '+nivel);
   }
   const tecla = code => document.body.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true,cancelable:true}));
   tecla('Escape');
@@ -72,7 +94,18 @@ try {
   tecla('KeyE');
   comprobar(!m.pausado,'Cerrar lectura');
   m.parar();
+  m.cargar(m.serializar());
+  comprobar(m.objetos.some(o=>o.interaccion?.mensaje==='Nota'),'Guardar y abrir');
+  m.cargar({version:3,objetos:[]});
+  m.dibujar(m.camara,0);
+  comprobar(!m.objetos.length && !m.personaje.visible,'Volver a escena vacía');
+  m.archivos['prueba.obj']='o nc_Pared\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n';
+  const [grupo,pieza]=await m.importarPiezas('prueba.obj');
+  comprobar(m.objetos.length===2 && pieza.padre===grupo.uid && pieza.malla.getObjectByName('__modelo'),'OBJ');
+  m.archivos['prueba.obj']=m.archivos['prueba.obj'].replace('v 1','v 3');
+  const [,nueva]=await m.importarPiezas('prueba.obj');
+  comprobar(nueva.ancho===3 && pieza.ancho===1,'Reimportar modelo del mismo tamaño');
   comprobar(!errores.length,errores.join());
-  salida.textContent = `OK: ${total} paneles, 4 perfiles, reloj, pausa y lectura`;
+  salida.textContent = `OK: ${total} paneles, 4 perfiles, reloj, pausa y lectura; llamadas con 20 cubos: ${antes} → ${despues}`;
 } catch (e) { salida.textContent = 'ERROR: '+e.stack; }
 </script>

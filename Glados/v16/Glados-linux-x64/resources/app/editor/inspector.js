@@ -465,10 +465,7 @@ export function montarInspector(ed) {
         ])),
         tarjeta('Calidad rápida (presets)', 'Aplica un preset al borrador y luego pulsa Aplicar cambios.', 'luz', () => abrirVentana('Gráficos · Presets', ({lis}) => [
           grupo('Presets', 'luz', [lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado']),
-            boton('Preset Bajo', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:0.75,sombras:true}); Object.assign(b.graficos,{dprMax:1,sombraTam:1024,sombraTipo:'dura',anisotropia:2}); Object.assign(b.efectos,{bloom:false,ssao:false,dof:false,fxaa:false,vineta:false,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false,espejo:false}); ed.avisar('Preset Bajo cargado en borrador.'); }),
-            boton('Preset Medio', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:1.5,sombraTam:2048,sombraTipo:'pcf',anisotropia:4}); Object.assign(b.efectos,{bloom:true,fuerza:0.4,ssao:false,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false,espejo:false}); ed.avisar('Preset Medio cargado en borrador.'); }),
-            boton('Preset Alto', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:2,sombraTam:2048,sombraTipo:'suave',anisotropia:8}); Object.assign(b.efectos,{bloom:true,fuerza:0.6,ssao:true,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false}); ed.avisar('Preset Alto cargado en borrador.'); }),
-            boton('Preset Ultra', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:2,sombraTam:4096,sombraTipo:'suave',anisotropia:16}); Object.assign(b.efectos,{bloom:true,fuerza:0.7,ssao:true,dof:true,fxaa:true,vineta:true,grano:8,aberracion:2,nitidez:0.2}); Object.assign(b.reflejos,{ssr:true,ssrFuerza:0.35}); ed.avisar('Preset Ultra cargado en borrador.'); }),
+            el('div', {class:'aviso'}, 'Bajo: 70 % sin sombras. Medio: 85 % y sombras de 1024. Alto: 100 %, sombras de 2048 y bloom. Ultra: sombras de 4096, oclusión ambiental y reflejos SSR.'),
           ]),
         ])),
       ],

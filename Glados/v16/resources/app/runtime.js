@@ -837,6 +837,7 @@ export async function crearMotor(contenedor) {
         Object.assign(o, { ancho: t.x || 1, alto: t.y || 1, fondo: t.z || 1, y: (t.y || 1) / 2 }, o.pieza >= 0 ? { x: c.x, y: c.y, z: c.z } : {});
       }
       aplicarFisica(o);
+      aplicarAspecto(o);
       motor.alModelo(o);
     } catch (e) { motor.registrar('error', 'No se pudo cargar ' + o.modelo + ': ' + e.message); }
   }
@@ -893,7 +894,6 @@ export async function crearMotor(contenedor) {
       Object.assign(o, { modelo: ruta, pieza: i, nuevo: true });
       await cargarModelo(o);
       o.anims = seMueve(h) ? animacionesDe(modelo, h, o) : [];
-      aplicarAspecto(o);
       hechos.set(h, o.uid);
       piezas.push(o);
     }
@@ -1071,7 +1071,7 @@ export async function crearMotor(contenedor) {
     animar: (o, nombre) => { if (o) (o.relojes ??= {})[nombre] = 0; },
     controlarJugador: (o, dt) => {
       if (!o || o.tipo !== 'jugador') return;
-      const mando = entradaMando();
+      const mando = entradaMando(dt);
       const t = k => teclas.has(k) ? 1 : 0;
       const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
       const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
@@ -1091,6 +1091,51 @@ export async function crearMotor(contenedor) {
     get tiempo() { return tiempo; }
   };
 
+  // Solo durante la partida: el editor y la física conservan los objetos individuales.
+  const lotes = [], agrupadas = [];
+  function prepararLotes() {
+    const grupos = new Map();
+    const lado = Math.max(8, +ajustes.rendimiento.tamanoSector || 64);
+    for (const o of objetos) {
+      const m = o.malla;
+      if (!o.estatico || o.dinamico || esFijo(o) || o.modelo || m.material.map || o.transmision ||
+          o.opacidad !== 1 || o.scripts.length || o.anims.length || o.comportamiento !== 'ninguno' ||
+          o.giroX || o.giroY || o.giroZ || o.vaivenX || o.vaivenY || o.vaivenZ || o.vidaUtil ||
+          m.children.length || o.forma === 'vacio' || Math.min(o.ancho,o.alto,o.fondo) <= 0) continue;
+      const clave = [Math.floor(o.x/lado), Math.floor(o.z/lado), m.geometry.id, o.sombra, o.color,
+        o.emision, o.brilloEmision, o.rugosidad, o.metalico, o.barniz, o.ior, o.iridiscencia,
+        o.terciopelo, o.alambre, o.facetado].join('|');
+      if (!grupos.has(clave)) grupos.set(clave, []);
+      m.updateMatrix();
+      grupos.get(clave).push({ m, matriz: m.matrix.clone(), version: m.material.version });
+    }
+    for (const piezas of grupos.values()) {
+      if (piezas.length < 3) continue;
+      const base = piezas[0].m;
+      const lote = new THREE.InstancedMesh(base.geometry, base.material.clone(), piezas.length);
+      piezas.forEach(({matriz}, i) => lote.setMatrixAt(i, matriz));
+      lote.computeBoundingSphere();
+      lote.visible = false;
+      escena.add(lote);
+      lotes.push({ lote, piezas });
+    }
+  }
+  function mostrarLotes() {
+    if (!ajustes.rendimiento.instancing || !ajustes.rendimiento.agruparGeometria) return;
+    for (const { lote, piezas } of lotes) {
+      const sombra = piezas[0].m.castShadow;
+      // Si una pieza cambia, se oculta o cruza el límite de sombras, dibujar por separado.
+      if (!piezas.every(({ m, matriz, version }) => {
+        if (!m.visible || m.parent !== escena || m.children.length || m.geometry !== lote.geometry ||
+            m.castShadow !== sombra || m.material.version !== version || !m.material.color.equals(lote.material.color)) return false;
+        m.updateMatrix();
+        return matriz.equals(m.matrix);
+      })) continue;
+      lote.visible = true;
+      lote.castShadow = lote.receiveShadow = sombra;
+      for (const { m } of piezas) { m.visible = false; agrupadas.push(m); }
+    }
+  }
   function jugar() {
     if (jugando) return true;
     if (pendientes) { motor.registrar('aviso', 'Espera a que terminen de cargar los modelos'); return false; }
@@ -1111,6 +1156,7 @@ export async function crearMotor(contenedor) {
     estado = { vida: ajustes.jugador.vida, puntos: 0, mensaje: '', ganado: false, inicio: null };
     giro = 0; inclinacion = 0.35;
     jugando = true; pausado = false;
+    if (ajustes.rendimiento.instancing && ajustes.rendimiento.agruparGeometria) prepararLotes();
     colocarEnInicio();
     for (const o of objetos) if (o.activo && o.audio?.alIniciar) sonar(o.audio.clip, o.audio.volumen, o.audio.bucle);
     motor.alEstado(estado);
@@ -1118,6 +1164,8 @@ export async function crearMotor(contenedor) {
   }
   function parar() {
     if (!jugando) return;
+    for (const { lote } of lotes) { lote.removeFromParent(); lote.dispose(); lote.material.dispose(); }
+    lotes.length = 0;
     jugando = false; pararSonidos(); motor.pausado = false; teclas.clear(); motor.alParar?.();
     if (document.pointerLockElement) document.exitPointerLock();
     cargar(copia);
@@ -1231,12 +1279,12 @@ export async function crearMotor(contenedor) {
     }
   }
 
-  function entradaMando() {
+  function entradaMando(dt) {
     const g = navigator.getGamepads?.()[0];
     if (!g) return { a: 0, l: 0, salta: false, corre: false };
     const z = v => Math.abs(v) > 0.2 ? v : 0;
-    giro -= z(g.axes[2] ?? 0) * 0.04;
-    inclinacion = THREE.MathUtils.clamp(inclinacion + z(g.axes[3] ?? 0) * 0.03, 0.05, 1.2);
+    giro -= z(g.axes[2] ?? 0) * 2.4 * dt;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + z(g.axes[3] ?? 0) * 1.8 * dt, 0.05, 1.2);
     return { a: -z(g.axes[1]), l: z(g.axes[0]), salta: g.buttons[0]?.pressed, corre: g.buttons[1]?.pressed };
   }
 
@@ -1334,6 +1382,10 @@ export async function crearMotor(contenedor) {
     try { renderizar(cam, reloj, efectos); }
     finally {
       motor.descartados = ocultados.length;
+      motor.instancias = agrupadas.length;
+      for (const m of agrupadas) m.visible = true;
+      agrupadas.length = 0;
+      for (const { lote } of lotes) lote.visible = false;
       for (const m of ocultados) m.visible = true;
       ocultados.length = 0;
     }
@@ -1396,6 +1448,7 @@ export async function crearMotor(contenedor) {
     if (colorPass.enabled) colorPass.uniforms.tiempo.value = reloj;
     const e = ajustes.efectos;
     const post = efectos && (e.bloom || e.ssao || e.dof || ssr.enabled || fxaa.enabled || vineta.enabled || granoPass.enabled || aberracionPass.enabled || colorPass.enabled);
+    if (jugando && cam === camara) mostrarLotes();
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam; ssr.camera = cam;
