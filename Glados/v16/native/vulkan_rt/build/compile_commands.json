@@ -1,13 +1,13 @@
 [
 {
   "directory": "/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build",
-  "command": "/usr/bin/c++ -DGLADOS_SHADER_DIR=\"\\\"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/shaders\\\"\"  -std=gnu++20 -Wall -Wextra -Wpedantic -o CMakeFiles/glados_vkrt.dir/main.cpp.o -c \"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/main.cpp\"",
+  "command": "/usr/bin/c++ -DGLADOS_SHADER_DIR=\"\\\"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/shaders\\\"\"  -O3 -DNDEBUG -std=gnu++20 -Wall -Wextra -Wpedantic -o CMakeFiles/glados_vkrt.dir/main.cpp.o -c \"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/main.cpp\"",
   "file": "/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/main.cpp",
   "output": "CMakeFiles/glados_vkrt.dir/main.cpp.o"
 },
 {
   "directory": "/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build",
-  "command": "/usr/bin/c++ -DGLADOS_SHADER_DIR=\"\\\"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/shaders\\\"\"  -std=gnu++20 -Wall -Wextra -Wpedantic -o CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o -c \"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/RtRenderer.cpp\"",
+  "command": "/usr/bin/c++ -DGLADOS_SHADER_DIR=\"\\\"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/shaders\\\"\"  -O3 -DNDEBUG -std=gnu++20 -Wall -Wextra -Wpedantic -o CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o -c \"/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/RtRenderer.cpp\"",
   "file": "/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/RtRenderer.cpp",
   "output": "CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o"
 }

@@ -6,5 +6,5 @@ CXX_DEFINES = -DGLADOS_SHADER_DIR="\"/home/d4lphin/Documentos/Vice city baby/Gla
 
 CXX_INCLUDES = 
 
-CXX_FLAGS = -std=gnu++20 -Wall -Wextra -Wpedantic
+CXX_FLAGS = -O3 -DNDEBUG -std=gnu++20 -Wall -Wextra -Wpedantic
 
