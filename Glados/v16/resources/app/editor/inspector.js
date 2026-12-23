@@ -343,10 +343,19 @@ export function montarInspector(ed) {
       return {num,ran,si,col,txt,lis,B};
     };
 
-    const tarjeta = (titulo, desc, icoName, abrir) => el('div', { class:'componente tarjeta-ajuste' },
-      el('div', { class:'titulo', onclick: abrir }, icono(icoName||'cubo'), el('span', {}, titulo), el('span',{class:'hueco'}),
-        boton('Abrir', e => { e.stopPropagation(); abrir(); }, { ico:'mover' })),
+    const tarjeta = (titulo, desc, icoName, abrir) => {
+      const abrirSegura = () => {
+        try { abrir(); }
+        catch (e) {
+          ed.avisar?.(`No se pudo abrir "${titulo}": ${e.message}`);
+          motor.registrar?.('error', `Ajustes ${titulo}: ${e.stack || e.message}`);
+        }
+      };
+      return el('div', { class:'componente tarjeta-ajuste' },
+        el('div', { class:'titulo', onclick: abrirSegura }, icono(icoName||'cubo'), el('span', {}, titulo), el('span',{class:'hueco'}),
+          boton('Abrir', e => { e.stopPropagation(); abrirSegura(); }, { ico:'mover' })),
       el('div', { class:'cuerpo' }, el('div',{class:'aviso'}, desc)));
+    };
 
     const grupo = (titulo, icoName, filas) => componente(titulo, filas, { ico: icoName });
 
@@ -450,7 +459,7 @@ export function montarInspector(ed) {
         ])),
       ],
       'Render': () => [
-        tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran}) => [
+         tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran,lis}) => [
           grupo('Bloom', 'luz', [
             si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01),
             boton('Corregir sobreexposición', () => {
@@ -469,7 +478,7 @@ export function montarInspector(ed) {
         ])),
       ],
       'Audio': () => [
-        tarjeta('Mezcla', 'Volumen general y canales.', 'audio', () => abrirVentana('Audio · Mezcla', ({ran,si}) => [
+         tarjeta('Mezcla', 'Volumen general y canales.', 'audio', () => abrirVentana('Audio · Mezcla', ({ran,si,num}) => [
           grupo('Volumen', 'audio', [ran('audio','Volumen general','maestro',0,1,0.01), ran('audio','Música','musica',0,1,0.01), ran('audio','Efectos','efectos',0,1,0.01), si('audio','Silenciar todo','silencio')]),
           grupo('Audio espacial', 'audio', [si('audio','Audio 3D espacial','espacial'), num('audio','Distancia máxima','distanciaMaxima',1,1000,1), ran('audio','Rolloff','rolloff',0.1,4,0.1), si('audio','Doppler','doppler'), num('audio','Voces máximas','vocesMaximas',4,128,1), si('audio','Baja latencia','latenciaBaja')]),
         ])),
@@ -478,7 +487,7 @@ export function montarInspector(ed) {
         ])),
       ],
       'Rendimiento': () => [
-        tarjeta('Límites y rendimiento', 'FPS y carga.', 'paso', () => abrirVentana('Rendimiento', ({si,num,lis}) => [
+         tarjeta('Límites y rendimiento', 'FPS y carga.', 'paso', () => abrirVentana('Rendimiento', ({si,num,lis,ran}) => [
           grupo('FPS', 'paso', [si('rendimiento','Limitar FPS','limitarFps'), num('rendimiento','FPS objetivo','fpsObjetivo',15,240,1), si('rendimiento','Pausar en segundo plano','pausaSegundoPlano')]),
           grupo('Carga y calidad', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Liberar assets lejanos','liberarAssets'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
           grupo('Mapas grandes', 'mapa', [
