@@ -399,7 +399,7 @@ export function montarEscena(ed) {
 
   // ----- Bucle principal -----
   const tiempos = [];
-  let antes = performance.now(), ultimoPanel = 0;
+  let antes = performance.now(), ultimoPanel = 0, ultimoAdaptativo = 0;
   function cuadro(ahora) {
     let dt = Math.min(0.1, (ahora - antes) / 1000);
     antes = ahora;
@@ -437,11 +437,23 @@ export function montarEscena(ed) {
         pintarEjes();
       }
     }
-    if (ahora - ultimoPanel > 250) { ultimoPanel = ahora; rendimiento(); }
+    if (ahora - ultimoPanel > 250) { ultimoPanel = ahora; rendimiento(ahora); }
   }
-  function rendimiento() {
+  function rendimiento(ahora = performance.now()) {
     const media = tiempos.slice(-30).reduce((a, b) => a + b, 0) / Math.min(30, tiempos.length);
     const i = renderer.info;
+    const cfg = motor.ajustes?.rendimiento || {};
+    if (cfg.calidadAdaptativa && tiempos.length >= 10 && ahora - ultimoAdaptativo > 500) {
+      ultimoAdaptativo = ahora;
+      const fps = 1000 / Math.max(1, media), minimo = +(cfg.fpsMinimo ?? 30);
+      const actual = +(motor.ajustes.vista.resolucion ?? 1);
+      const siguiente = fps < minimo ? Math.max(+(cfg.resolucionMinima ?? 0.6), actual - 0.05)
+        : fps > minimo + 10 ? Math.min(1, actual + 0.05) : actual;
+      if (Math.abs(siguiente - actual) >= 0.049) {
+        motor.ajustes.vista.resolucion = +siguiente.toFixed(2);
+        motor.aplicarAjustes();
+      }
+    }
     const mostrar = op.stats || !!motor.ajustes.depuracion?.mostrarFps;
     const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
     $('estadisticas').hidden = !mostrar;

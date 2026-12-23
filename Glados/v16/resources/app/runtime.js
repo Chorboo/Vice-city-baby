@@ -99,7 +99,7 @@ export const ajustesPorDefecto = () => ({
   reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35, ssr: false, ssrFuerza: 0.45, ssrMaxDist: 30, ssrGrosor: 0.1, ssrDesenfoque: true },
   raytracing: { habilitado: true, backend: 'Vulkan KHR', sombras: true, reflejos: true, iluminacionGlobal: false,
     muestras: 1, rebotes: 1, distancia: 80, denoiser: true, historial: 16, alphaTemporal: 0.0625,
-    clamp: 10, escalaResolucion: 1, actualizarTLAS: 'dinamico', presupuestoVRAM: 4600 },
+    clamp: 10, escalaResolucion: 1, actualizarTLAS: 'dinamico', presupuestoVRAM: 4600, previewSSR: false },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
@@ -829,7 +829,7 @@ export async function crearMotor(contenedor) {
     // El editor sigue usando WebGL para interacción. Mientras la superficie
     // Vulkan no esté integrada en Electron, RT hardware se previsualiza con
     // SSR para que el ajuste no parezca roto ni deje la escena sin reflejos.
-    const previewSSR = !!raytracing?.habilitado && raytracing?.backend !== 'Raster fallback';
+    const previewSSR = !!raytracing?.previewSSR && !!raytracing?.habilitado && raytracing?.backend !== 'Raster fallback';
     ssr.enabled = !!reflejos.ssr || previewSSR;
     ssr.opacity = reflejos.ssrFuerza ?? 0.45;
     ssr.maxDistance = reflejos.ssrMaxDist ?? 30;
@@ -1181,7 +1181,19 @@ export async function crearMotor(contenedor) {
         // Three.js mantiene el frustum culling; este segundo límite evita que
         // mapas enormes acumulen miles de objetos lejanos en el pase.
         const dx = o.x - cam.position.x, dy = o.y - cam.position.y, dz = o.z - cam.position.z;
-        o.malla.visible = !!o.visible && dx * dx + dy * dy + dz * dz <= limite2;
+        const dentro = dx * dx + dy * dy + dz * dz <= limite2;
+        o.malla.visible = !!o.visible && dentro;
+        if (o.malla.userData.objeto) {
+          const sombraLimite = Math.max(10, +(perf.sombrasDistancia ?? 150));
+          const enRangoSombra = dx * dx + dy * dy + dz * dz <= sombraLimite * sombraLimite;
+          const sombraActiva = !!o.sombra && enRangoSombra;
+          if (o.malla.userData._sombraActiva !== sombraActiva) {
+            o.malla.userData._sombraActiva = sombraActiva;
+            o.malla.traverse(n => {
+              if (n.isMesh) { n.castShadow = sombraActiva; n.receiveShadow = sombraActiva; }
+            });
+          }
+        }
       }
     }
     for (const o of objetos) {
