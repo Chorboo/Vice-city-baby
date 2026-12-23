@@ -30,6 +30,9 @@ svg.ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColo
 #menus { display: flex; background: var(--barra); border-bottom: 1px solid var(--borde2); padding: 0 4px; }
 #menus button { background: none; border: 0; border-radius: 0; padding: 3px 9px; }
 #menus button:hover { background: var(--sel); color: var(--selt); }
+#menus button[title="Render RTX"] { color: #8ed8ff; font-weight: 600; }
+#menus button[title="Render RTX"]:before { content: '◈ '; }
+#menus button[title="Archivo"], #menus button[title="Editar"] { opacity: .8; }
 #herramientas { display: flex; align-items: center; gap: 14px; padding: 4px 8px; background: var(--panel); border-bottom: 1px solid var(--borde); height: 34px; }
 .grupo { display: flex; }
 .grupo > * { border-radius: 0; margin-left: -1px; height: 24px; }
@@ -42,6 +45,7 @@ svg.ico { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColo
 .grupo.derecha > * { border-radius: 3px; margin: 0; }
 body.jugando #herramientas, body.jugando .panel { filter: brightness(.93); }
 body.jugando #p-centro { filter: none; }
+.aviso-rt { border-left: 3px solid #68c7ff; background: rgba(54,145,205,.12); }
 
 #principal { flex: 1; min-height: 0; display: grid; grid-template-columns: var(--izq) 3px 1fr 3px var(--der);
   grid-template-rows: 1fr 3px var(--abajo); grid-template-areas: "j d1 c d2 i" "h h h d2 i" "p p p d2 i"; }

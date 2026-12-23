@@ -789,7 +789,7 @@ export async function crearMotor(contenedor) {
   // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
   let claveAssets = '';
   function aplicarAjustes() {
-    const { mundo, vista, reflejos, efectos, jugador, graficos } = ajustes;
+    const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos } = ajustes;
     fisicas.mundo(mundo.gravedad, mundo.salto);
     fisicas.capsula(mundo.radio, mundo.altoCuerpo, mundo.escalon);
     fondo.set(vista.fondo); escena.fog.color.set(vista.nieblaColor ?? vista.fondo);
@@ -815,7 +815,11 @@ export async function crearMotor(contenedor) {
     brillo.enabled = !!efectos.bloom; brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
     ssao.enabled = !!efectos.ssao; ssao.kernelRadius = efectos.ssaoRadio ?? 4; ssao.output = SSAOPass.OUTPUT.Default; ssao.minDistance = 0.005; ssao.maxDistance = 0.1;
     dof.enabled = !!efectos.dof; dof.materialBokeh.uniforms.focus.value = efectos.dofFoco ?? 18; dof.materialBokeh.uniforms.aperture.value = efectos.dofApertura ?? 0.00008; dof.materialBokeh.uniforms.maxblur.value = efectos.dofMax ?? 0.01;
-    ssr.enabled = !!reflejos.ssr;
+    // El editor sigue usando WebGL para interacción. Mientras la superficie
+    // Vulkan no esté integrada en Electron, RT hardware se previsualiza con
+    // SSR para que el ajuste no parezca roto ni deje la escena sin reflejos.
+    const previewSSR = !!raytracing?.habilitado && raytracing?.backend !== 'Raster fallback';
+    ssr.enabled = !!reflejos.ssr || previewSSR;
     ssr.opacity = reflejos.ssrFuerza ?? 0.45;
     ssr.maxDistance = reflejos.ssrMaxDist ?? 30;
     ssr.thickness = reflejos.ssrGrosor ?? 0.1;

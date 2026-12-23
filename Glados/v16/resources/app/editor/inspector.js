@@ -394,6 +394,7 @@ export function montarInspector(ed) {
             si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
             si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
             ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
+            el('div',{class:'aviso aviso-rt'},'RTX hardware se usará en el backend Vulkan nativo. El viewport del editor es WebGL y muestra una previsualización SSR automáticamente; así puedes trabajar sin una ventana externa.'),
           ]),
           grupo('Denoiser temporal', 'camara', [
             si('raytracing','Denoiser temporal','denoiser'), num('raytracing','Frames de historial','historial',1,32,1),

@@ -481,14 +481,19 @@ const menus = {
     { titulo:'Visual', items:[['Iluminación', () => ed.verAjuste('Iluminación')], ['Cielo', () => ed.verAjuste('Cielo')], ['Niebla', () => ed.verAjuste('Niebla')], ['Gráficos', () => ed.verAjuste('Gráficos')], ['Render', () => ed.verAjuste('Render')], ['Rendimiento', () => ed.verAjuste('Rendimiento')]] },
     { titulo:'Sistema', items:[['Audio', () => ed.verAjuste('Audio')], ['Interfaz', () => ed.verAjuste('Interfaz')], ['Depuración', () => ed.verAjuste('Depuración')]] },
     { titulo:'Paneles', items:[['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento panel', () => ed.proyecto.pestana('rendimiento')], ['Inspector', () => { document.querySelector('[data-tab="inspector"]')?.click?.(); }]] },
-    { titulo:'Temas', items:[['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]] },
+     { titulo:'Temas', items:[['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]] },
+  ]),
+  'Render RTX': () => abrirVentanaMenu('Render RTX y calidad', [
+    { titulo:'Ray tracing', items:[['Ray tracing hardware y denoiser', () => ed.verAjuste('Iluminación')], ['Reflejos SSR', () => ed.verAjuste('Iluminación')], ['Sombras y TLAS', () => ed.verAjuste('Render')]] },
+    { titulo:'Calidad', items:[['Texturas y mipmaps', () => ed.verAjuste('Gráficos')], ['Presets de calidad', () => ed.verAjuste('Gráficos')], ['Rendimiento y VRAM', () => ed.verAjuste('Rendimiento')]] },
   ]),
   Ayuda: () => abrirVentanaMenu('Ayuda', [
     { titulo:'Guías', items:[['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]] },
   ])
 };
 for (const [nombre, abrir] of Object.entries(menus)) {
-  const b = el('button', { onclick: () => abrir() }, nombre);
+  const nombres = { Objeto:'Crear', Componente:'Añadir', Herramientas:'Acciones', Ventana:'Configuración' };
+  const b = el('button', { onclick: () => abrir(), title: nombre }, nombres[nombre] ?? nombre);
   $('menus').append(b);
 }
 
