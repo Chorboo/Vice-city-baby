@@ -412,37 +412,83 @@ ed.nuevaEscena = async () => {
   ed.sel = []; ed.refrescar(); ed.anotar('Nueva escena');
 };
 
-// ---------- Menús ----------
-const creacion = () => categorias.flatMap(([cat, nombres], i) => [...(i ? ['-'] : []), ...nombres.map(n => [n, () => ed.crearPlantilla(n)])]);
-ed.menuCrear = (x, y) => menu(x, y, creacion());
-const ventanaAjustes = n => [n, () => ed.verAjuste(n)];
-const menus = {
-  Archivo: () => [['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo],
-    ['Abrir carpeta del proyecto', () => window.disco?.ver()], '-', ['Nueva escena', ed.nuevaEscena], ['Guardar escena como...', () => ed.proyecto.guardarEscena()],
-    '-', ['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Captura de pantalla', ed.captura]],
-  Editar: () => [['Deshacer', () => ed.deshacer(-1), 'Ctrl+Z'], ['Rehacer', () => ed.deshacer(1), 'Ctrl+Y'], ['Historial...', ed.verHistorial], '-',
-    ['Cortar', ed.cortar, 'Ctrl+X'], ['Copiar', ed.copiar, 'Ctrl+C'], ['Pegar', ed.pegar, 'Ctrl+V'], ['Duplicar', ed.duplicar, 'Ctrl+D'], ['Borrar', ed.borrar, 'Supr'], '-',
-    ['Seleccionar todo', () => ed.seleccionar([...motor.objetos]), 'Ctrl+A'], ['Deseleccionar', () => ed.seleccionar([])], '-', ['Preferencias...', preferencias]],
-  Objeto: creacion,
-  Componente: () => ed.inspector.menuComponentes(),
-  Herramientas: () => [['Agrupar en objeto vacío', ed.agrupar, 'Ctrl+G'], ['Apoyar en el suelo', ed.alSuelo, 'Fin'], ['Ajustar a la rejilla', ed.ajustarRejilla], '-',
-    ['Alinear en X', () => ed.alinear('x')], ['Alinear en Y', () => ed.alinear('y')], ['Alinear en Z', () => ed.alinear('z')],
-    ['Distribuir en X', () => ed.distribuir('x')], ['Distribuir en Z', () => ed.distribuir('z')], '-',
-    ['Repetir en matriz...', ed.matriz], ['Repetir en círculo', ed.circulo], ['Esparcir 10 copias', ed.esparcir], ['Color aleatorio', ed.colorAleatorio], '-',
-    ['Guardar como prefab', () => ed.proyecto.crearPrefab()], ['Guardar material', () => ed.proyecto.crearMaterial()]],
-  Ventana: () => [
-    ventanaAjustes('Jugador'), ventanaAjustes('Cámara'), ventanaAjustes('Entrada'), '-',
-    ventanaAjustes('Mundo'), ventanaAjustes('Físicas'), '-',
-    ventanaAjustes('Iluminación'), ventanaAjustes('Cielo'), ventanaAjustes('Niebla'), '-',
-    ventanaAjustes('Gráficos'), ventanaAjustes('Render'), ventanaAjustes('Rendimiento'), '-',
-    ventanaAjustes('Audio'), ventanaAjustes('Jugabilidad'), ventanaAjustes('Interfaz'), '-',
-    ventanaAjustes('Depuración'), '-',
-    ['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento panel', () => ed.proyecto.pestana('rendimiento')], '-',
-    ['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]],
-  Ayuda: () => [['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]]
+// ---------- Menús (ventanas, no listas desplegables) ----------
+function abrirVentanaMenu(titulo, grupos) {
+  const q = el('input', { type:'search', class:'buscador-menu', placeholder:'Buscar opción...' });
+  const cont = el('div', { class:'rejilla-menu' });
+  const render = () => {
+    const term = q.value.trim().toLowerCase();
+    cont.replaceChildren(...grupos.map(g => {
+      const items = g.items.filter(it => !term || it[0].toLowerCase().includes(term) || (it[2]||'').toLowerCase().includes(term));
+      if (!items.length) return null;
+      return el('div', { class:'grupo-menu' }, el('h3', {}, g.titulo),
+        ...items.map(([texto, accion, atajo]) => el('div', { class:'item-menu', onclick: () => { d.close(); accion?.(); } }, el('span', {}, texto), el('small', {}, atajo || ''))));
+    }).filter(Boolean));
+    if (!cont.children.length) cont.append(el('div', { class:'aviso' }, 'No hay resultados.'));
+  };
+  q.oninput = render;
+  const cuerpo = el('div', { class:'ventana-menu' }, q, cont);
+  const d = dialogo(titulo, cuerpo, [['Cerrar']]);
+  render();
+  return d;
+}
+
+ed.exportarAnimaciones = () => {
+  const lista = ed.sel.length ? ed.sel : motor.objetos;
+  const datos = lista.filter(o => (o.anims?.length)).map(o => ({ nombre:o.nombre, uid:o.uid, anims:o.anims }));
+  if (!datos.length) return ed.avisar('No hay animaciones para exportar (selecciona un objeto con animaciones).');
+  ed.descargar('animaciones.json', JSON.stringify({ version:1, animaciones: datos }, null, 2), 'application/json');
+  ed.avisar(`Animaciones exportadas (${datos.length} objeto(s)).`);
 };
-for (const [nombre, entradas] of Object.entries(menus)) {
-  const b = el('button', { onclick: () => menuBajo(b, entradas()) }, nombre);
+ed.importarAnimaciones = () => elegirFichero('.json', false, async ([f]) => {
+  try {
+    const datos = JSON.parse(await leerArchivo(f, true));
+    const lista = Array.isArray(datos?.animaciones) ? datos.animaciones : Array.isArray(datos) ? datos : [];
+    if (!lista.length) throw new Error('formato no reconocido');
+    let aplicadas = 0;
+    for (const item of lista) {
+      const destino = (ed.sel.length ? ed.sel : motor.objetos).find(o => o.uid === item.uid) || motor.objetos.find(o => o.nombre === item.nombre) || ed.activo;
+      if (destino && Array.isArray(item.anims)) { destino.anims = item.anims; aplicadas++; }
+    }
+    ed.refrescar(); ed.anotar('Importar animaciones');
+    ed.avisar(`Animaciones importadas en ${aplicadas} objeto(s).`);
+  } catch (e) { motor.registrar('error', 'No se pudieron importar animaciones: ' + e.message); }
+});
+
+const menus = {
+  Archivo: () => abrirVentanaMenu('Archivo', [
+    { titulo:'Proyecto', items:[['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Abrir carpeta del proyecto', () => window.disco?.ver()]] },
+    { titulo:'Guardar', items:[['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo], ['Guardar escena como...', () => ed.proyecto.guardarEscena()]] },
+    { titulo:'Importar / Exportar', items:[['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Captura de pantalla', ed.captura], ['Exportar animaciones (.json)', ed.exportarAnimaciones], ['Importar animaciones (.json)', ed.importarAnimaciones]] },
+    { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena]] },
+  ]),
+  Editar: () => abrirVentanaMenu('Editar', [
+    { titulo:'Historial', items:[['Deshacer', () => ed.deshacer(-1), 'Ctrl+Z'], ['Rehacer', () => ed.deshacer(1), 'Ctrl+Y'], ['Historial...', ed.verHistorial]] },
+    { titulo:'Portapapeles', items:[['Cortar', ed.cortar, 'Ctrl+X'], ['Copiar', ed.copiar, 'Ctrl+C'], ['Pegar', ed.pegar, 'Ctrl+V'], ['Duplicar', ed.duplicar, 'Ctrl+D'], ['Borrar', ed.borrar, 'Supr']] },
+    { titulo:'Selección', items:[['Seleccionar todo', () => ed.seleccionar([...motor.objetos]), 'Ctrl+A'], ['Deseleccionar', () => ed.seleccionar([])]] },
+    { titulo:'Preferencias', items:[['Preferencias...', preferencias]] },
+  ]),
+  Objeto: () => abrirVentanaMenu('Crear objeto', categorias.map((c) => ({ titulo: c[0], items: c[1].map(n => [n, () => ed.crearPlantilla(n)]) }))),
+  Componente: () => abrirVentanaMenu('Componentes', [{ titulo:'Añadir componente', items:(ed.inspector.menuComponentes?.() ?? []).filter(x=>x!=='-').map(([t,a,atajo])=>[t,a,atajo]) }]),
+  Herramientas: () => abrirVentanaMenu('Herramientas', [
+    { titulo:'Organizar', items:[['Agrupar en objeto vacío', ed.agrupar, 'Ctrl+G'], ['Apoyar en el suelo', ed.alSuelo, 'Fin'], ['Ajustar a la rejilla', ed.ajustarRejilla]] },
+    { titulo:'Alinear / Distribuir', items:[['Alinear en X', () => ed.alinear('x')], ['Alinear en Y', () => ed.alinear('y')], ['Alinear en Z', () => ed.alinear('z')], ['Distribuir en X', () => ed.distribuir('x')], ['Distribuir en Z', () => ed.distribuir('z')]] },
+    { titulo:'Repetir', items:[['Repetir en matriz...', ed.matriz], ['Repetir en círculo', ed.circulo], ['Esparcir 10 copias', ed.esparcir], ['Color aleatorio', ed.colorAleatorio]] },
+    { titulo:'Assets', items:[['Guardar como prefab', () => ed.proyecto.crearPrefab()], ['Guardar material', () => ed.proyecto.crearMaterial()]] },
+  ]),
+  Ventana: () => abrirVentanaMenu('Ventana y configuración', [
+    { titulo:'Juego / Mundo', items:[['Jugador', () => ed.verAjuste('Jugador')], ['Cámara', () => ed.verAjuste('Cámara')], ['Entrada', () => ed.verAjuste('Entrada')], ['Mundo', () => ed.verAjuste('Mundo')], ['Físicas', () => ed.verAjuste('Físicas')], ['Jugabilidad', () => ed.verAjuste('Jugabilidad')]] },
+    { titulo:'Visual', items:[['Iluminación', () => ed.verAjuste('Iluminación')], ['Cielo', () => ed.verAjuste('Cielo')], ['Niebla', () => ed.verAjuste('Niebla')], ['Gráficos', () => ed.verAjuste('Gráficos')], ['Render', () => ed.verAjuste('Render')], ['Rendimiento', () => ed.verAjuste('Rendimiento')]] },
+    { titulo:'Sistema', items:[['Audio', () => ed.verAjuste('Audio')], ['Interfaz', () => ed.verAjuste('Interfaz')], ['Depuración', () => ed.verAjuste('Depuración')]] },
+    { titulo:'Paneles', items:[['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento panel', () => ed.proyecto.pestana('rendimiento')], ['Inspector', () => { document.querySelector('[data-tab="inspector"]')?.click?.(); }]] },
+    { titulo:'Temas', items:[['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]] },
+  ]),
+  Ayuda: () => abrirVentanaMenu('Ayuda', [
+    { titulo:'Guías', items:[['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]] },
+  ])
+};
+for (const [nombre, abrir] of Object.entries(menus)) {
+  const b = el('button', { onclick: () => abrir() }, nombre);
   $('menus').append(b);
 }
 

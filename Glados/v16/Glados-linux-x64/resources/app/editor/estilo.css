@@ -194,3 +194,18 @@ dialog h2 { color: var(--acento); letter-spacing: .2px; }
 .pestana.activa { box-shadow: inset 0 -2px 0 var(--acento); }
 .componente > .titulo { font-weight: 600; }
 button:hover { border-color: var(--acento); }
+
+/* Jerarquía drag & drop */
+#jerarquia .fila.arrastrando { opacity: .45; }
+#jerarquia .fila.soltar { outline: 1px solid var(--acento); background: color-mix(in srgb, var(--sel) 22%, transparent); }
+#jerarquia .fila.soltar-antes { box-shadow: inset 0 2px 0 var(--acento); }
+#jerarquia .fila.soltar-despues { box-shadow: inset 0 -2px 0 var(--acento); }
+/* Diálogos de menú superior (configuración/crear) */
+.ventana-menu { min-width: min(900px, 92vw); max-width: 1100px; }
+.ventana-menu .rejilla-menu { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:10px; }
+.ventana-menu .grupo-menu { border:1px solid var(--borde2); border-radius:8px; background:var(--panel); padding:8px; }
+.ventana-menu .grupo-menu h3 { margin:0 0 8px 0; font-size:12px; color:var(--acento); }
+.ventana-menu .grupo-menu .item-menu { display:flex; justify-content:space-between; gap:8px; padding:6px 8px; border-radius:6px; cursor:pointer; }
+.ventana-menu .grupo-menu .item-menu:hover { background:var(--hover); }
+.ventana-menu .grupo-menu .item-menu small { color:var(--tenue); }
+.ventana-menu .buscador-menu { width:100%; margin-bottom:10px; }

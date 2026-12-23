@@ -1,6 +1,6 @@
 // Panel Inspector: propiedades del objeto, de varios objetos, de un archivo o de la escena.
 import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio } from '../runtime.js';
-import { $, el, boton, menu, pedir, campo, vector, componente } from './ui.js';
+import { $, el, boton, menu, pedir, campo, vector, componente, dialogo, icono } from './ui.js';
 
 const capas = ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'];
 const materiales = {

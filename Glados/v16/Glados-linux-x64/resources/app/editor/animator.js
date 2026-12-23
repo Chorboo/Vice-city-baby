@@ -74,8 +74,11 @@ export function montarAnimator(ed) {
         claves: pasos.map((p, i) => ({ suave: 'suave', ...base, ...p, t: i * 2 / (pasos.length - 1) })) }) - 1;
       t = 0; guardar(o, clips, 'Preajuste ' + n);
     });
-    const arriba = el('div', { class: 'barra' }, el('strong', {}, o.nombre), boton('Nueva animación', nuevo), preajuste);
-    if (!c) return raiz.replaceChildren(arriba, el('div', { class: 'aviso' }, 'Sin animaciones. Elige un preajuste, o crea una, mueve el objeto y graba un fotograma en cada segundo.'));
+    const origen = o.modelo ? `Origen: Blender/modelo (${o.modelo}${o.pieza>=0 ? `, pieza ${o.pieza}` : ''}).` : 'Origen: animaciones creadas en Glados.';
+    const arriba = el('div', { class: 'barra' }, el('strong', {}, o.nombre), boton('Nueva animación', nuevo), preajuste,
+      boton('Exportar JSON', () => ed.exportarAnimaciones()), boton('Importar JSON', () => ed.importarAnimaciones()));
+    if (!c) return raiz.replaceChildren(arriba, el('div', { class: 'aviso' }, origen + ' Sin clips. Puedes crear uno, usar un preajuste, o importar un JSON de animaciones. Si viene de Blender, los clips se cargan al importar el modelo.'),
+      el('div', { class:'aviso' }, 'Consejo: para ver de dónde viene una animación importada de Blender, revisa el nombre del clip y el archivo modelo en el Inspector.'));
     const cambiar = (k, v) => { c[k] = v; guardar(o, clips, 'Animación'); };
     arriba.append(lista(clips.map((x, i) => [i, x.nombre]), indice, v => { parar(); indice = +v; t = 0; pintar(); }),
       el('label', {}, 'Segundos ', el('input', { type: 'number', min: 0.1, step: 0.1, value: c.duracion, onchange: e => cambiar('duracion', Math.max(0.1, +e.target.value || 2)) })),
@@ -97,7 +100,8 @@ export function montarAnimator(ed) {
       lista(curvas.map(x => [x, x]), k.suave, v => { k.suave = v; guardar(o, clips, 'Curva'); }),
       el('span', {}, `posición ${[k.x, k.y, k.z].map(v => v.toFixed(1)).join(', ')}`), el('input', { type: 'color', value: k.color, onchange: e => { k.color = e.target.value; guardar(o, clips, 'Color de fotograma'); } }),
       boton('Quitar', () => { c.claves.splice(i, 1); guardar(o, clips, 'Quitar fotograma'); })));
-    raiz.replaceChildren(arriba, controles, ...filas);
+    const info = el('div', { class:'aviso' }, `${origen} Clip actual: "${c.nombre}". Inicio: ${c.inicio}. Duración: ${c.duracion}s. Fotogramas: ${c.claves.length}.`);
+    raiz.replaceChildren(arriba, info, controles, ...filas);
   }
   $('vista').addEventListener('pointerdown', () => { if (previo) { parar(); pintar(); } }, true);
   return { pintar, parar, get reproduciendo() { return !!cuadro; } };

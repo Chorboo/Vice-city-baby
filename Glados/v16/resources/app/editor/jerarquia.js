@@ -13,24 +13,27 @@ export function montarJerarquia(ed) {
   const tipo = o => conHijos.has(o.uid) ? 'carpeta' : o.luz ? 'luz' : o.forma === 'vacio' ? 'vacio' : 'cubo';
   const esDescendiente = (o, posible) => ed.descendientes([o]).includes(posible);
 
-  function emparentar(destino, ids, indice = null) {
+  function emparentar(destino, ids, antesDeUid = null, alFinal = false) {
     const movidos = motor.objetos.filter(o => ids.includes(o.uid)).filter(o => !destino || !esDescendiente(o, destino));
     if (!movidos.length) return;
     for (const o of movidos) o.padre = destino?.uid ?? '';
-    // reorder
     const base = motor.objetos.filter(o => !movidos.includes(o));
     let pos = base.length;
-    if (indice !== null) {
+    if (antesDeUid) {
+      const ref = base.find(o => o.uid === antesDeUid);
+      pos = ref ? base.indexOf(ref) : base.length;
+    } else if (alFinal) {
       const hermanos = base.filter(x => (x.padre || '') === ((destino?.uid) || ''));
-      const ref = hermanos[Math.max(0, Math.min(indice, hermanos.length))] || null; // insert before ref (or end)
-      pos = ref ? base.indexOf(ref) : (() => {
-        // after last sibling
-        const last = hermanos[hermanos.length - 1];
-        return last ? base.indexOf(last) + 1 : base.length;
-      })();
-      if (pos < 0) pos = base.length;
+      const last = hermanos[hermanos.length - 1];
+      pos = last ? base.indexOf(last) + 1 : base.length;
+    } else if (destino) {
+      // soltar dentro: añadir al final de los hijos del destino
+      const hermanos = base.filter(x => (x.padre || '') === destino.uid);
+      const last = hermanos[hermanos.length - 1];
+      pos = last ? base.indexOf(last) + 1 : base.length;
     }
-    motor.objetos.splice(0, motor.objetos.length, ...base.slice(0,pos), ...movidos, ...base.slice(pos));
+    if (pos < 0) pos = base.length;
+    motor.objetos.splice(0, motor.objetos.length, ...base.slice(0, pos), ...movidos, ...base.slice(pos));
     if (destino) plegados.delete(destino.uid);
     ed.refrescar();
     ed.anotar('Cambiar jerarquía');
@@ -89,16 +92,22 @@ export function montarJerarquia(ed) {
         const y = e.clientY - r.top;
         const ids = JSON.parse(e.dataTransfer.getData('glados/objetos') || '[]');
         e.currentTarget.classList.remove('soltar','soltar-antes','soltar-despues');
-        if (y < r.height * 0.25 || y > r.height * 0.75) {
-          // reordenar antes/después dentro del mismo padre
+        if (y < r.height * 0.25) {
+          // reordenar antes de este objeto (mismo padre)
           const padre = motor.objetos.find(p => p.uid === o.padre) ?? null;
+          emparentar(padre, ids, o.uid, false);
+        } else if (y > r.height * 0.75) {
+          // reordenar después de este objeto (mismo padre)
+          const padre = motor.objetos.find(p => p.uid === o.padre) ?? null;
+          // insertar antes del siguiente hermano; si no hay, al final
           const hermanos = motor.objetos.filter(x => (x.padre || '') === (o.padre || ''));
-          let idx = hermanos.indexOf(o) + (y > r.height * 0.75 ? 1 : 0);
-          emparentar(padre, ids, idx);
+          const sig = hermanos[hermanos.indexOf(o) + 1];
+          if (sig) emparentar(padre, ids, sig.uid, false);
+          else emparentar(padre, ids, null, true);
         } else {
           // soltar dentro: convertir en hijo
           plegados.delete(o.uid);
-          emparentar(o, ids, null);
+          emparentar(o, ids, null, false);
         }
       }
     },

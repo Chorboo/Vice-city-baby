@@ -327,6 +327,12 @@ export function montarEscena(ed) {
   const alambreEncima = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.25, depthWrite: false });
   const luzPlana = new THREE.AmbientLight(0xffffff, 2.5);
   function dibujarEscena(reloj) {
+    const ui = motor.ajustes?.interfaz;
+    if (ui) {
+      const escala = (+(ui.escalaUi ?? 100) / 100);
+      document.documentElement.style.fontSize = (13 * escala) + 'px';
+      document.body.classList.toggle('sin-anim-ui', !ui.animacionesUi);
+    }
     const ocultos = [];
     for (const o of motor.objetos) if (ed.capasOcultas.has(o.capa) && o.malla.visible) {
       o.malla.visible = false; ocultos.push(o);

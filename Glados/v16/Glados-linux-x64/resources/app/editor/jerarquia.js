@@ -13,12 +13,30 @@ export function montarJerarquia(ed) {
   const tipo = o => conHijos.has(o.uid) ? 'carpeta' : o.luz ? 'luz' : o.forma === 'vacio' ? 'vacio' : 'cubo';
   const esDescendiente = (o, posible) => ed.descendientes([o]).includes(posible);
 
-  function emparentar(destino, ids) {
-    const movidos = motor.objetos.filter(o => ids.includes(o.uid));
-    for (const o of movidos) if (!destino || !esDescendiente(o, destino)) o.padre = destino?.uid ?? '';
-    plegados.delete(destino?.uid);
+  function emparentar(destino, ids, antesDeUid = null, alFinal = false) {
+    const movidos = motor.objetos.filter(o => ids.includes(o.uid)).filter(o => !destino || !esDescendiente(o, destino));
+    if (!movidos.length) return;
+    for (const o of movidos) o.padre = destino?.uid ?? '';
+    const base = motor.objetos.filter(o => !movidos.includes(o));
+    let pos = base.length;
+    if (antesDeUid) {
+      const ref = base.find(o => o.uid === antesDeUid);
+      pos = ref ? base.indexOf(ref) : base.length;
+    } else if (alFinal) {
+      const hermanos = base.filter(x => (x.padre || '') === ((destino?.uid) || ''));
+      const last = hermanos[hermanos.length - 1];
+      pos = last ? base.indexOf(last) + 1 : base.length;
+    } else if (destino) {
+      // soltar dentro: añadir al final de los hijos del destino
+      const hermanos = base.filter(x => (x.padre || '') === destino.uid);
+      const last = hermanos[hermanos.length - 1];
+      pos = last ? base.indexOf(last) + 1 : base.length;
+    }
+    if (pos < 0) pos = base.length;
+    motor.objetos.splice(0, motor.objetos.length, ...base.slice(0, pos), ...movidos, ...base.slice(pos));
+    if (destino) plegados.delete(destino.uid);
     ed.refrescar();
-    ed.anotar('Cambiar padre');
+    ed.anotar('Cambiar jerarquía');
   }
 
   const opciones = o => [...(o.modelo && o.pieza < 0 ? [['Separar en piezas', () => ed.separar(o.modelo, null, o)]] : []),
@@ -48,13 +66,50 @@ export function montarJerarquia(ed) {
         }
         ancla = o;
         ed.seleccionar(o, e.ctrlKey || e.metaKey);
+        // Al hacer click, abrir inspector a la derecha
+        ed.ajuste = null; ed.archivo = null;
+        const tab = document.querySelector('[data-tab="inspector"]');
+        if (tab && !tab.classList.contains('activa')) tab.click();
+        ed.inspector?.pintar?.();
       },
       ondblclick: () => ed.escena3d.encuadrar(),
       oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); if (!ed.sel.includes(o)) ed.seleccionar(o); menu(e.clientX, e.clientY, opciones(o)); },
-      ondragstart: e => e.dataTransfer.setData('glados/objetos', JSON.stringify((ed.sel.includes(o) ? ed.sel : [o]).map(s => s.uid))),
-      ondragover: e => { if (e.dataTransfer.types.includes('glados/objetos')) { e.preventDefault(); e.currentTarget.classList.add('soltar'); } },
-      ondragleave: e => e.currentTarget.classList.remove('soltar'),
-      ondrop: e => { e.preventDefault(); e.stopPropagation(); emparentar(o, JSON.parse(e.dataTransfer.getData('glados/objetos') || '[]')); }
+      ondragstart: e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('glados/objetos', JSON.stringify((ed.sel.includes(o) ? ed.sel : [o]).map(s => s.uid))); e.currentTarget.classList.add('arrastrando'); },
+      ondragend: e => e.currentTarget.classList.remove('arrastrando'),
+      ondragover: e => {
+        if (!e.dataTransfer.types.includes('glados/objetos')) return;
+        e.preventDefault();
+        const r = e.currentTarget.getBoundingClientRect();
+        const y = e.clientY - r.top;
+        e.currentTarget.classList.toggle('soltar-antes', y < r.height * 0.25);
+        e.currentTarget.classList.toggle('soltar-despues', y > r.height * 0.75);
+        e.currentTarget.classList.toggle('soltar', y >= r.height * 0.25 && y <= r.height * 0.75);
+      },
+      ondragleave: e => e.currentTarget.classList.remove('soltar','soltar-antes','soltar-despues'),
+      ondrop: e => {
+        e.preventDefault(); e.stopPropagation();
+        const r = e.currentTarget.getBoundingClientRect();
+        const y = e.clientY - r.top;
+        const ids = JSON.parse(e.dataTransfer.getData('glados/objetos') || '[]');
+        e.currentTarget.classList.remove('soltar','soltar-antes','soltar-despues');
+        if (y < r.height * 0.25) {
+          // reordenar antes de este objeto (mismo padre)
+          const padre = motor.objetos.find(p => p.uid === o.padre) ?? null;
+          emparentar(padre, ids, o.uid, false);
+        } else if (y > r.height * 0.75) {
+          // reordenar después de este objeto (mismo padre)
+          const padre = motor.objetos.find(p => p.uid === o.padre) ?? null;
+          // insertar antes del siguiente hermano; si no hay, al final
+          const hermanos = motor.objetos.filter(x => (x.padre || '') === (o.padre || ''));
+          const sig = hermanos[hermanos.indexOf(o) + 1];
+          if (sig) emparentar(padre, ids, sig.uid, false);
+          else emparentar(padre, ids, null, true);
+        } else {
+          // soltar dentro: convertir en hijo
+          plegados.delete(o.uid);
+          emparentar(o, ids, null, false);
+        }
+      }
     },
     el('span', { class: 'plegar', onclick: e => { e.stopPropagation(); plegados.has(o.uid) ? plegados.delete(o.uid) : plegados.add(o.uid); pintar(); } },
       hijos ? (plegados.has(o.uid) ? '\u25B8' : '\u25BE') : ''),
