@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi motor 3D</title>
+  <style>
+    @font-face { font-family: Motor; src: url(fuente.ttf); }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; overflow: hidden; display: grid; background: #18181f; color: #eee; font: 13px Motor, sans-serif;
+      grid: 'barra barra barra' 40px 'arbol vista inspector' 1fr 'arbol codigo inspector' auto / 200px 1fr 300px; }
+    button, select, input { font: 13px Motor, sans-serif; }
+    #barra { grid-area: barra; overflow-x: auto; white-space: nowrap; display: flex; gap: 6px; padding: 6px; align-items: center; }
+    #arbol { grid-area: arbol; overflow: auto; padding: 8px; }
+    #arbol button { display: block; width: 100%; text-align: left; background: none; color: #eee; border: 0; padding: 4px; }
+    #arbol button.activo { background: #35508a; }
+    #vista { grid-area: vista; position: relative; min-height: 0; overflow: hidden; }
+    #vista canvas { position: absolute; display: block; }
+    #inspector { grid-area: inspector; overflow: auto; }
+    .lil-gui { --font-family: Motor, sans-serif; --width: 100%; }
+    #codigo { grid-area: codigo; height: 220px; display: none; flex-direction: column; gap: 6px; padding: 6px; }
+    #codigo div { display: flex; gap: 6px; } #lista { flex: 1; }
+    #texto { flex: 1; background: #0e0e12; color: #d6e2ff; font: 13px monospace; tab-size: 2; }
+    #ventana { position: fixed; left: 220px; top: 60px; width: 720px; height: 460px; resize: both; overflow: hidden; display: none; flex-direction: column; background: #000; border: 1px solid #6d8fe0; box-shadow: 0 8px 30px #000a; }
+    #titulo { display: flex; justify-content: space-between; padding: 5px 8px; background: #35508a; cursor: move; }
+    #ventana iframe { flex: 1; border: 0; }
+    body.juego { display: block; } body.juego > :not(#vista):not(#estado) { display: none !important; }
+    body.juego #vista { height: 100vh; }
+    #estado { position: fixed; bottom: 6px; right: 310px; }
+    body { background: #0d0f14; color: #d7dbe6; grid: 'menu menu menu' 28px 'barra barra barra' 46px 'arbol vista inspector' 1fr 'arbol codigo inspector' auto 'pie pie pie' 24px / 240px 1fr 320px; }
+    #menu { grid-area: menu; display: flex; background: #0a0b0f; padding-left: 8px; }
+    #menu select { background: transparent; border: 0; width: 90px; }
+    #barra { background: linear-gradient(#232733, #191c25); border-bottom: 1px solid #000; }
+    button, select, input { background: #2a2f3d; color: #e6e9f2; border: 1px solid #3a4154; border-radius: 6px; padding: 5px 10px; transition: .15s; }
+    button:hover, select:hover { background: #3b6cf6; border-color: #7da0ff; cursor: pointer; transform: translateY(-1px); box-shadow: 0 4px 12px #3b6cf655; }
+    button:active { transform: scale(.96); }
+    #jugar { background: #1f9d55; } #parar { background: #b83b46; }
+    #arbol, #inspector, #codigo { background: #151821; border: 1px solid #262b38; }
+    #arbol input { width: 100%; margin: 8px 0; }
+    #arbol button { border-radius: 4px; padding: 6px 8px; box-shadow: none; transform: none; }
+    #arbol button.activo { background: linear-gradient(90deg, #3b6cf6, #27407f); }
+    #pie { grid-area: pie; display: flex; gap: 20px; padding: 4px 10px; background: #0a0b0f; color: #8e97ad; font-size: 12px; }
+    .lil-gui { --background-color: #151821; --title-background-color: #202532; --widget-color: #2a2f3d; --hover-color: #3a4154; --number-color: #6fb3ff; --string-color: #8fe3a2; --row-height: 27px; }
+    .lil-gui .title { border-left: 3px solid #3b6cf6; transition: .2s; }
+    #estado { bottom: 30px; right: 332px; background: #000a; padding: 5px 12px; border-radius: 20px; }
+    #ventana { border-radius: 10px; animation: entrar .25s ease-out; }
+    @keyframes entrar { from { opacity: 0; transform: scale(.9); } }
+  </style>
+  <script type="importmap">
+    { "imports": { "three": "./node_modules/three/build/three.module.js", "three/addons/": "./node_modules/three/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <div id="menu"></div>
+  <div id="barra">
+    <button id="jugar">▶ Jugar (Enter)</button><button id="parar">■ Parar (Esc)</button>
+    <button id="exportar">Exportar juego</button><button id="importar">Importar juego</button>
+    <button id="ver">Código</button>
+  </div>
+  <div id="arbol"><b>JERARQUÍA</b><input id="buscar" placeholder="Buscar objeto…"><div id="objetos"></div></div>
+  <div id="vista"></div>
+  <div id="inspector"></div>
+  <div id="codigo">
+    <div><select id="lista"></select><button id="nuevo">Nuevo</button><button id="abrir">Incluir archivo</button><button id="borrar">Borrar</button></div>
+    <textarea id="texto" spellcheck="false"></textarea>
+  </div>
+  <div id="ventana"><div id="titulo"><span>Juego (Esc para parar)</span><button id="cerrar">✕</button></div></div>
+  <div id="pie"></div>
+  <div id="estado">Editando</div>
+  <script type="module">
+    const fuente = document.documentElement.outerHTML; // copia limpia para exportar
+    const datos = document.getElementById('datos');
+    const modoJuego = !!datos || location.hash === '#juego';
+    document.body.classList.toggle('juego', modoJuego);
+    import * as THREE from 'three';
+    import { Reflector } from 'three/addons/objects/Reflector.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { TransformControls } from 'three/addons/controls/TransformControls.js';
+    import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+    import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+    import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+    import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+    import GUI from 'three/addons/libs/lil-gui.module.min.js';
+
+    // El núcleo del motor: escena, cámara, renderizador y bucle
+    class Motor {
+      constructor() {
+        this.escena = new THREE.Scene();
+        this.escena.background = new THREE.Color(0x202030);
+
+        this.camara = new THREE.PerspectiveCamera(75, innerWidth / innerHeight, 0.1, 1000);
+        this.camara.position.z = 3;
+
+        this.renderer = new THREE.WebGLRenderer({ antialias: true });
+        this.renderer.setSize(innerWidth, innerHeight);
+        document.getElementById('vista').appendChild(this.renderer.domElement);
+
+        this.reloj = new THREE.Clock();
+        this.objetos = [];
+
+        const vista = document.getElementById('vista');
+        new ResizeObserver(() => {
+          const w = vista.clientWidth, h = vista.clientHeight;
+          if (!w || !h) return;
+          this.camara.aspect = w / h;
+          this.camara.updateProjectionMatrix();
+          this.renderer.setSize(w, h);
+        }).observe(vista);
+      }
+
+      // Todo objeto del juego tiene una malla y, si quiere, un actualizar(dt)
+      agregar(objeto) {
+        this.objetos.push(objeto);
+        this.escena.add(objeto.malla);
+      }
+
+      iniciar() {
+        this.renderer.setAnimationLoop(() => {
+          const dt = this.reloj.getDelta(); // segundos desde el último fotograma
+          for (const o of this.objetos) o.actualizar?.(dt);
+          this.dibujar ? this.dibujar() : this.renderer.render(this.escena, this.camara);
+        });
+      }
+    }
+
+    // Físicas en C++ (fisicas.cpp) compiladas a WebAssembly
+    const bytes = Uint8Array.from(atob('AGFzbQEAAAABTg1gAAF/YAF/AGANf319fX19fX9/fX19fQBgAn19AGAEfX1/fQBgA39/fQBgA399fQBgAAF9YAF/AX1gAABgBH99fX0AYAF9AGADfX19AAMSEQABAgMEBQYHBwcICAgJCgsMBAUBcAEBAQUDAQACBggBfwFBsPgECweAARAGbWVtb3J5AgAFY3JlYXIAAAZxdWl0YXIAAQZjb25maWcAAgVtdW5kbwADBHBhc28ABARwb3NYAAcEcG9zWQAIBHBvc1oACQJjeAAKAmN5AAsCY3oADAlyZWluaWNpYXIADQZsYW56YXIADgdpbXB1bHNvAA8HY29sb2NhcgAQCpEWEdkBAQN/QQAhAEEDIQFBgJB/IQICQAJAAkACQANAAkAgAkHE+ICAAGotAAANACAAQThsQcSIgIAAaiECIAFBfWohAQwFCyACQfz4gIAAai0AAEUNAyACQbT5gIAAai0AAEUNAiACQez5gIAAai0AAEUNASABQQRqIQEgAEEEaiEAIAJB4AFqIgINAAtBfw8LIAJB7PmAgABqIQIMAgsgAEECckE4bEHEiICAAGohAiABQX9qIQEMAQsgAEEBckE4bEHEiICAAGohAiABQX5qIQELIAJBAToAACABCxMAIABBOGxBxIiAgABqQQA6AAAL3wEAIABBOGwiAEHGiICAAGogCEEARzoAACAAQcWIgIAAaiAHQQBHOgAAIABBxIiAgABqQQE6AAAgAEHAiICAAGogDDgCACAAQbyIgIAAaiALOAIAIABBuIiAgABqIAo4AgAgAEG0iICAAGogCTgCACAAQbCIgIAAakEANgIAIABBqIiAgABqQgA3AwAgAEGkiICAAGogBjgCACAAQaCIgIAAaiAFOAIAIABBnIiAgABqIAQ4AgAgAEGYiICAAGogAzgCACAAQZSIgIAAaiACOAIAIABBkIiAgABqIAE4AgALGABBACABOAKEiICAAEEAIAA4AoCIgIAAC7sFAgJ/B31DzcxMPSADIANDzcxMPV4bIQNBrIiAgAAhBEEAIQUDQAJAIARBGGotAABFDQAgBEEZai0AAEUNACAEQQAqAoCIgIAAIARBCGoqAgCUIAOUIAQqAgCSOAIAIAVBACADEIWAgIAAIAVBAiADEIWAgIAAIAVBASADEIWAgIAACyAEQThqIQQgBUEBaiIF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'), c => c.charCodeAt(0));
+    const fisicas = (await WebAssembly.instantiate(bytes)).instance.exports;
+
+    const motor = new Motor();
+    const { escena, camara, renderer } = motor;
+
+    // Luces y suelo
+    const sol = new THREE.DirectionalLight(0xffffff, 2);
+    sol.position.set(5, 10, 4);
+    escena.add(sol, new THREE.AmbientLight(0xffffff, 0.5));
+    const suelo = new THREE.Mesh(
+      new THREE.PlaneGeometry(60, 60),
+      new THREE.MeshStandardMaterial({ color: 0x3a6b45 })
+    );
+    suelo.rotation.x = -Math.PI / 2;
+    escena.add(suelo, new THREE.GridHelper(60, 60, 0x555555, 0x555555));
+
+    function caja(w, h, d, color) {
+      return new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color })
+      );
+    }
+
+    // Texturas generadas por código
+    function textura(tipo) {
+      const lienzo = document.createElement('canvas');
+      lienzo.width = lienzo.height = 128;
+      const g = lienzo.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+      g.fillStyle = '#777';
+      if (tipo === 'ajedrez') { g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64); }
+      if (tipo === 'ladrillos') for (let f = 0; f < 4; f++) {
+        g.fillRect(0, f * 32, 128, 4);
+        for (let x = (f % 2) * 32; x < 128; x += 64) g.fillRect(x, f * 32, 4, 32);
+      }
+      if (tipo === 'ruido') for (let i = 0; i < 2000; i++) g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
+      const t = new THREE.CanvasTexture(lienzo);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+
+    const formas = {
+      caja: () => new THREE.BoxGeometry(1, 1, 1),
+      cono: () => new THREE.ConeGeometry(0.5, 1, 32),
+      piramide: () => new THREE.ConeGeometry(0.7, 1, 4),
+      toro: () => new THREE.TorusGeometry(0.35, 0.15, 16, 48),
+      capsula: () => new THREE.CapsuleGeometry(0.3, 0.4, 8, 16),
+      gema: () => new THREE.OctahedronGeometry(0.5),
+      esfera: () => new THREE.SphereGeometry(0.5, 32, 16),
+      cilindro: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32)
+    };
+    const objetos = [];
+    let sel = null, carpeta = null;
+
+    function aplicarFisica(o) {
+      fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.dinamico, o.solido,
+        o.gravedad, o.rebote, o.friccion, o.masa);
+      o.malla.position.set(o.x, o.y, o.z);
+      o.malla.scale.set(o.ancho, o.alto, o.fondo);
+    }
+
+    function aplicarAspecto(o) {
+      const m = o.malla.material;
+      m.color.set(o.color); m.emissive.set(o.emision);
+      m.roughness = o.rugosidad; m.metalness = o.metalico;
+      m.opacity = o.opacidad; m.transparent = o.opacidad < 1;
+      m.wireframe = o.alambre; m.flatShading = o.facetado;
+      if (m.map) m.map.dispose();
+      m.map = o.textura === 'ninguna' ? null
+        : o.textura === 'imagen' ? o.imagen.clone() : textura(o.textura);
+      if (m.map) {
+        m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping;
+        m.map.repeat.set(o.repetir, o.repetir);
+        m.map.needsUpdate = true;
+      }
+      m.clearcoat = o.barniz; m.transmission = o.transmision; m.ior = o.ior; m.thickness = o.transmision;
+      m.iridescence = o.iridiscencia; m.sheen = o.terciopelo; m.emissiveIntensity = o.brilloEmision;
+      m.bumpMap = m.map; m.bumpScale = o.relieve;
+      if (m.map) { m.map.rotation = o.texGiro; m.map.offset.set(o.texX, o.texY); }
+      m.needsUpdate = true;
+      o.malla.castShadow = o.malla.receiveShadow = o.sombra;
+      o.malla.visible = o.visible;
+      let luz = o.malla.userData.luz;
+      if (o.luz && !luz) o.malla.add(luz = o.malla.userData.luz = new THREE.PointLight());
+      if (luz) { luz.intensity = o.luz; luz.color.set(o.colorLuz); luz.distance = o.alcanceLuz; }
+    }
+
+    function crear(props = {}) {
+      const id = fisicas.crear();
+      if (id < 0) return null;
+      const o = {
+        id, nombre: 'Objeto ' + (id + 1), forma: 'caja', x: 0, y: 0.5, z: 0, ancho: 1, alto: 1, fondo: 1,
+        dinamico: false, solido: true, comportamiento: 'ninguno', luz: 0, colorLuz: '#ffddaa', alcanceLuz: 0,
+        barniz: 0, transmision: 0, ior: 1.5, iridiscencia: 0, terciopelo: 0, relieve: 0, brilloEmision: 1,
+        texGiro: 0, texX: 0, texY: 0, velocidad: 2, alcance: 12, dano: 30, fuerza: 13, puntos: 1, rot: [0, 0, 0], gravedad: 1, rebote: 0.3, friccion: 5, masa: 1,
+        color: '#b5793a', emision: '#000000', rugosidad: 0.7, metalico: 0, opacidad: 1,
+        textura: 'ninguna', repetir: 1, alambre: false, facetado: false, sombra: true, visible: true,
+        ...props
+      };
+      o.malla = new THREE.Mesh(formas[o.forma](), new THREE.MeshPhysicalMaterial());
+      o.malla.userData.objeto = o;
+      o.malla.rotation.set(...o.rot);
+      escena.add(o.malla);
+      objetos.push(o);
+      aplicarFisica(o); aplicarAspecto(o);
+      return o;
+    }
+
+    for (let i = 0; i < 20; i++) {
+      const ang = i * 2.4, r = 5 + i;
+      crear({ x: Math.cos(ang) * r, z: Math.sin(ang) * r, dinamico: i % 2 === 0 });
+    }
+
+    // Personaje
+    const personaje = new THREE.Group();
+    const torso = caja(0.7, 0.8, 0.4, 0x3366dd);
+    torso.position.y = 1.15;
+    const cabeza = caja(0.45, 0.45, 0.45, 0xf1c27d);
+    cabeza.position.y = 1.8;
+    const nariz = caja(0.1, 0.1, 0.1, 0xc98c5a); // marca el frente
+    nariz.position.set(0, 1.78, 0.27);
+    personaje.add(torso, cabeza, nariz);
+
+    // Cada extremidad gira desde su parte de arriba (cadera u hombro)
+    function extremidad(x, y, color) {
+      const pivote = new THREE.Group();
+      pivote.position.set(x, y, 0);
+      const malla = caja(0.22, 0.75, 0.25, color);
+      malla.position.y = -0.375;
+      pivote.add(malla);
+      personaje.add(pivote);
+      return pivote;
+    }
+    const piernaI = extremidad(-0.18, 0.75, 0x222233);
+    const piernaD = extremidad(0.18, 0.75, 0x222233);
+    const brazoI = extremidad(-0.47, 1.5, 0xf1c27d);
+    const brazoD = extremidad(0.47, 1.5, 0xf1c27d);
+
+    // Entrada: teclado y ratón
+    const teclas = new Set();
+    addEventListener('keydown', e => {
+      if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.code === 'Enter' && !modoJuego) { e.preventDefault(); document.activeElement.blur(); abrirJuego(); return; }
+      if (e.code === 'Escape') return modoJuego ? parent.postMessage('parar', '*') : cerrar();
+      if (!jugando) return;
+      if (e.code === 'Space') { e.preventDefault(); document.activeElement.blur(); }
+      teclas.add(e.code);
+    });
+    addEventListener('keyup', e => teclas.delete(e.code));
+    addEventListener('blur', () => teclas.clear());
+
+    let giro = 0, inclinacion = 0.35;
+    addEventListener('mousemove', e => {
+      if (e.buttons !== 1 || e.target !== renderer.domElement) return; // solo con el botón izquierdo pulsado
+      giro -= e.movementX * 0.005;
+      inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * 0.005, 0.05, 1.2);
+    });
+
+    let paso = 0;
+    motor.agregar({
+      malla: personaje,
+      actualizar(dt) {
+        const avance = (teclas.has('KeyW') ? 1 : 0) - (teclas.has('KeyS') ? 1 : 0);
+        const lado = (teclas.has('KeyD') ? 1 : 0) - (teclas.has('KeyA') ? 1 : 0);
+
+        // Dirección relativa a la cámara
+        const dir = new THREE.Vector3(
+          -Math.sin(giro) * avance + Math.cos(giro) * lado,
+          0,
+          -Math.cos(giro) * avance - Math.sin(giro) * lado
+        );
+        const andando = dir.lengthSq() > 0;
+        let velocidad = 0;
+        const corriendo = teclas.has('ShiftLeft');
+
+        if (andando) {
+          velocidad = corriendo ? jugador.correr : jugador.andar;
+          dir.normalize();
+          
+          // Girar suavemente hacia donde camina, por el lado corto
+          const objetivo = Math.atan2(dir.x, dir.z);
+          const dif = Math.atan2(
+            Math.sin(objetivo - personaje.rotation.y),
+            Math.cos(objetivo - personaje.rotation.y)
+          );
+          personaje.rotation.y += dif * Math.min(1, 12 * dt);
+          paso += dt * velocidad * 2.5;
+        }
+
+        // C++ calcula dónde acaba el personaje
+        if (jugando) ejecutar(dt);
+        fisicas.paso(dir.x * velocidad, dir.z * velocidad, teclas.has('Space') ? 1 : 0, jugando ? dt : 0);
+        personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
+
+        for (const o of objetos) {
+          if (!o.dinamico) continue;
+          o.x = fisicas.cx(o.id); o.y = fisicas.cy(o.id); o.z = fisicas.cz(o.id);
+          o.malla.position.set(o.x, o.y, o.z);
+        }
+
+        const balanceo = andando ? Math.sin(paso) * 0.7 : 0;
+        piernaI.rotation.x = brazoD.rotation.x = balanceo;
+        piernaD.rotation.x = brazoI.rotation.x = -balanceo;
+
+        // Cámara en órbita alrededor del personaje
+        const d = jugador.distancia, p = personaje.position;
+        if (!modoJuego) return;
+        camara.position.set(
+          p.x + Math.sin(giro) * Math.cos(inclinacion) * d,
+          p.y + 1.2 + Math.sin(inclinacion) * d,
+          p.z + Math.cos(giro) * Math.cos(inclinacion) * d
+        );
+        camara.lookAt(p.x, p.y + 1.2, p.z);
+      }
+    });
+
+    // Selección con clic
+    const rayo = new THREE.Raycaster();
+    let inicio = null;
+    renderer.domElement.addEventListener('pointerdown', e => inicio = [e.clientX, e.clientY]);
+    renderer.domElement.addEventListener('pointerup', e => {
+      if (!inicio || Math.hypot(e.clientX - inicio[0], e.clientY - inicio[1]) > 5) return;
+      const r = renderer.domElement.getBoundingClientRect();
+      rayo.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camara);
+      const golpe = rayo.intersectObjects(objetos.map(o => o.malla))[0];
+      if (golpe) seleccionar(golpe.object.userData.objeto);
+    });
+
+    const gui = new GUI({ title: 'Inspector', container: document.getElementById('inspector') });
+
+    function listar() {
+      const busca = document.getElementById('buscar').value.toLowerCase();
+      const icono = o => o.comportamiento === 'enemigo' ? '☠ ' : o.luz ? '☀ ' : o.comportamiento !== 'ninguno' ? '★ ' : o.dinamico ? '● ' : '■ ';
+      document.getElementById('objetos').replaceChildren(...objetos.filter(o => o.nombre.toLowerCase().includes(busca)).map(o => {
+        const b = document.createElement('button');
+        b.textContent = icono(o) + o.nombre;
+        b.className = o === sel ? 'activo' : '';
+        b.onclick = () => seleccionar(o);
+        return b;
+      }));
+    }
+
+    function seleccionar(o) {
+      sel = o;
+      listar();
+      window.alElegir?.(o);
+      queueMicrotask(() => sel === o && o && window.masOpciones?.(o));
+      carpeta?.destroy();
+      carpeta = null;
+      if (!o) return;
+      carpeta = gui.addFolder(o.nombre);
+      carpeta.add(o, 'nombre').onFinishChange(() => seleccionar(o));
+      const fisica = () => aplicarFisica(o), aspecto = () => aplicarAspecto(o);
+
+      const t = carpeta.addFolder('Transformación');
+      for (const k of ['x', 'y', 'z']) t.add(o, k, -30, 30, 0.1).listen().onChange(fisica);
+      for (const k of ['ancho', 'alto', 'fondo']) t.add(o, k, 0.2, 10, 0.1).onChange(fisica);
+      t.add(o, 'forma', Object.keys(formas)).onChange(v => {
+        o.malla.geometry.dispose();
+        o.malla.geometry = formas[v]();
+      });
+
+      const f = carpeta.addFolder('Físicas');
+      f.add(o, 'dinamico').name('se mueve').onChange(fisica);
+      f.add(o, 'solido').name('colisiona').onChange(fisica);
+      f.add(o, 'gravedad', -1, 3, 0.1).onChange(fisica);
+      f.add(o, 'rebote', 0, 0.95, 0.05).onChange(fisica);
+      f.add(o, 'friccion', 0, 20, 0.5).name('fricción').onChange(fisica);
+      f.add(o, 'masa', 0.5, 10, 0.5).onChange(fisica);
+
+      carpeta.add(o, 'comportamiento', ['ninguno', 'girar', 'flotar', 'moneda', 'enemigo', 'trampolin', 'portal', 'meta', 'peligro']);
+      carpeta.add(o, 'luz', 0, 50, 1).name('emite luz').onChange(() => aplicarAspecto(o));
+
+      const a = carpeta.addFolder('Textura y material');
+      a.addColor(o, 'color').onChange(aspecto);
+      a.add(o, 'textura', ['ninguna', 'ajedrez', 'ladrillos', 'ruido', ...(o.imagen ? ['imagen'] : [])]).onChange(aspecto);
+      a.add({ cargar() {
+        const entrada = document.createElement('input');
+        entrada.type = 'file'; entrada.accept = 'image/*';
+        entrada.onchange = () => leer(entrada.files[0], 'readAsDataURL', datos => {
+          o.imagenData = datos; o.textura = 'imagen'; o.color = '#ffffff';
+          cargarImagen(o, () => seleccionar(o));
+        });
+        entrada.click();
+      } }, 'cargar').name('Cargar imagen…');
+      a.add(o, 'repetir', 1, 8, 1).onChange(aspecto);
+      a.add(o, 'rugosidad', 0, 1, 0.05).onChange(aspecto);
+      a.add(o, 'metalico', 0, 1, 0.05).name('metálico').onChange(aspecto);
+      a.addColor(o, 'emision').name('emisión').onChange(aspecto);
+      a.add(o, 'opacidad', 0.1, 1, 0.05).onChange(aspecto);
+
+      const r = carpeta.addFolder('Renderizado');
+      r.add(o, 'visible').onChange(aspecto);
+      r.add(o, 'alambre').onChange(aspecto);
+      r.add(o, 'facetado').onChange(aspecto);
+      r.add(o, 'sombra').name('sombras').onChange(aspecto);
+
+      carpeta.add({ borrar() {
+        fisicas.quitar(o.id);
+        escena.remove(o.malla);
+        objetos.splice(objetos.indexOf(o), 1);
+        seleccionar(null);
+      } }, 'borrar').name('Borrar objeto');
+    }
+
+    gui.add({ nuevo() {
+      const p = personaje.position;
+      const o = crear({ x: p.x - Math.sin(giro) * 3, y: p.y + 3, z: p.z - Math.cos(giro) * 3, dinamico: true });
+      if (o) seleccionar(o);
+    } }, 'nuevo').name('+ Nuevo objeto');
+
+    // Ajustes globales
+    renderer.shadowMap.enabled = true;
+    sol.castShadow = true;
+    sol.position.set(15, 30, 12);
+    Object.assign(sol.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30 });
+    sol.shadow.mapSize.set(2048, 2048);
+    sol.shadow.camera.updateProjectionMatrix();
+    suelo.receiveShadow = true;
+    personaje.traverse(m => { if (m.isMesh) m.castShadow = true; });
+
+    const mundo = { gravedad: -20, salto: 7 };
+    const gm = gui.addFolder('Mundo').close();
+    const aplicarMundo = () => fisicas.mundo(mundo.gravedad, mundo.salto);
+    gm.add(mundo, 'gravedad', -40, -1, 1).onChange(aplicarMundo);
+    gm.add(mundo, 'salto', 1, 20, 0.5).onChange(aplicarMundo);
+
+    const vista = { fondo: '#202030', niebla: 0, sombras: true, exposicion: 1, resolucion: 1 };
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    escena.fog = new THREE.FogExp2(0x202030, 0);
+    const gr = gui.addFolder('Renderizado global').close();
+    gr.addColor(vista, 'fondo').onChange(v => { escena.background.set(v); escena.fog.color.set(v); });
+    gr.add(vista, 'niebla', 0, 0.1, 0.005).onChange(v => escena.fog.density = v);
+    gr.add(vista, 'sombras').onChange(v => sol.castShadow = v);
+    gr.add(vista, 'exposicion', 0.2, 3, 0.1).name('exposición').onChange(v => renderer.toneMappingExposure = v);
+    gr.add(vista, 'resolucion', 0.5, 2, 0.25).name('resolución').onChange(v => renderer.setPixelRatio(v));
+    gr.add(sol, 'intensity', 0, 6, 0.1).name('luz del sol');
+    gr.add(camara, 'fov', 40, 110, 1).name('campo de visión').onChange(() => camara.updateProjectionMatrix());
+
+    // Reflejos: entorno para materiales metálicos y suelo espejo
+    escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+    escena.environmentIntensity = 0.4;
+    const espejo = new Reflector(new THREE.PlaneGeometry(60, 60), { textureWidth: 1024, textureHeight: 1024, color: 0x889099 });
+    espejo.rotation.x = -Math.PI / 2;
+    espejo.position.y = 0.01;
+    espejo.visible = false;
+    escena.add(espejo);
+    const reflejos = { espejo: false, entorno: 0.4 };
+    const rf = gui.addFolder('Reflejos');
+    rf.add(reflejos, 'espejo').name('suelo espejo').onChange(v => espejo.visible = v);
+    rf.add(reflejos, 'entorno', 0, 2, 0.1).name('brillo del entorno').onChange(v => escena.environmentIntensity = v);
+
+    // Archivos, guardar y jugar
+    const $ = id => document.getElementById(id);
+    let archivos = { 'juego.js': '// Se ejecuta en cada fotograma al jugar.\n// Variables: dt, objetos, personaje, teclas, estado\n' };
+    let actual = 'juego.js', jugando = false, copia = null, funciones = [], estado = {};
+
+    function leer(archivo, metodo, alTerminar) {
+      const r = new FileReader();
+      r.onload = () => alTerminar(r.result);
+      r[metodo](archivo);
+    }
+    function elegir(tipo, alElegir) {
+      const e = document.createElement('input');
+      e.type = 'file'; e.accept = tipo;
+      e.onchange = () => leer(e.files[0], 'readAsText', t => alElegir(t, e.files[0].name));
+      e.click();
+    }
+    function cargarImagen(o, despues) {
+      new THREE.TextureLoader().load(o.imagenData, t => {
+        t.colorSpace = THREE.SRGBColorSpace;
+        o.imagen = t; aplicarAspecto(o); despues?.();
+      });
+    }
+    function mostrar(nombre) {
+      actual = nombre;
+      $('lista').replaceChildren(...Object.keys(archivos).map(n => new Option(n, n, false, n === nombre)));
+      $('texto').value = archivos[nombre] ?? '';
+    }
+    const foto = () => JSON.stringify({
+      objetos: objetos.map(({ id, malla, imagen, ...resto }) => resto),
+      mundo, vista, reflejos, efectos, jugador, graficos, sol: sol.intensity, fov: camara.fov, archivos
+    });
+    function restaurar(texto) {
+      const d = JSON.parse(texto);
+      seleccionar(null);
+      for (const o of objetos) { fisicas.quitar(o.id); escena.remove(o.malla); }
+      objetos.length = 0;
+      for (const p of d.objetos) {
+        const o = crear({ ...p, textura: p.textura === 'imagen' ? 'ninguna' : p.textura });
+        if (p.textura === 'imagen') { o.textura = 'imagen'; cargarImagen(o); }
+      }
+      Object.assign(mundo, d.mundo); Object.assign(vista, d.vista); Object.assign(reflejos, d.reflejos);
+      Object.assign(efectos, d.efectos); Object.assign(jugador, d.jugador); Object.assign(graficos, d.graficos); sol.intensity = d.sol; camara.fov = d.fov;
+      gui.controllersRecursive().forEach(c => { if (typeof c.getValue() !== 'function') c.setValue(c.getValue()); });
+      archivos = d.archivos;
+      listar();
+      mostrar(archivos[actual] !== undefined ? actual : Object.keys(archivos)[0]);
+    }
+    function jugar() {
+      if (jugando) return;
+      try {
+        funciones = Object.values(archivos).map(c => new Function('dt', 'objetos', 'personaje', 'teclas', 'estado', c));
+      } catch (e) { return $('estado').textContent = 'Error en el código: ' + e.message; }
+      copia = foto(); estado = {}; jugando = true;
+      $('codigo').style.display = 'none';
+      $('estado').textContent = 'Jugando';
+    }
+    function parar(mensaje = 'Editando') {
+      if (!jugando) return;
+      jugando = false; teclas.clear();
+      restaurar(copia);
+      fisicas.reiniciar(); personaje.rotation.y = 0;
+      $('estado').textContent = mensaje;
+    }
+    function ejecutar(dt) {
+      try {
+        comportamientos(dt);
+        for (const f of funciones) f(dt, objetos, personaje, teclas, estado);
+        // Lo que el código cambie en un objeto fijo también se ve
+        for (const o of objetos) if (!o.dinamico) aplicarFisica(o);
+      } catch (e) { parar('Error en el código: ' + e.message); }
+    }
+
+    function abrirJuego() {
+      cerrar();
+      const marco = document.createElement('iframe');
+      marco.src = 'index.html#juego';
+      marco.onload = () => { marco.contentWindow.postMessage(foto(), '*'); marco.focus(); };
+      $('ventana').appendChild(marco);
+      $('ventana').style.display = 'flex';
+    }
+    function cerrar() {
+      $('ventana').querySelector('iframe')?.remove();
+      $('ventana').style.display = 'none';
+    }
+    addEventListener('message', e => {
+      const marco = $('ventana').querySelector('iframe');
+      if (modoJuego && parent !== window && e.source === parent) { restaurar(e.data); jugar(); }
+      else if (marco && e.source === marco.contentWindow && e.data === 'parar') cerrar();
+    });
+    $('titulo').onpointerdown = e => {
+      if (e.target.tagName === 'BUTTON') return;
+      const v = $('ventana'), t = $('titulo'), dx = e.clientX - v.offsetLeft, dy = e.clientY - v.offsetTop;
+      t.setPointerCapture(e.pointerId);
+      t.onpointermove = m => { v.style.left = m.clientX - dx + 'px'; v.style.top = m.clientY - dy + 'px'; };
+      t.onpointerup = () => t.onpointermove = null;
+    };
+    $('jugar').onclick = e => { e.target.blur(); abrirJuego(); };
+    $('parar').onclick = $('cerrar').onclick = cerrar;
+    $('ver').onclick = () => $('codigo').style.display = $('codigo').style.display === 'flex' ? 'none' : 'flex';
+    $('lista').onchange = e => mostrar(e.target.value);
+    $('texto').oninput = e => archivos[actual] = e.target.value;
+    $('nuevo').onclick = () => {
+      let i = 1;
+      while (archivos[`script${i}.js`] !== undefined) i++;
+      archivos[`script${i}.js`] = ''; mostrar(`script${i}.js`);
+    };
+    $('abrir').onclick = () => elegir('.js,.txt', (t, nombre) => { archivos[nombre] = t; mostrar(nombre); });
+    $('borrar').onclick = () => {
+      delete archivos[actual];
+      if (!Object.keys(archivos).length) archivos['juego.js'] = '';
+      mostrar(Object.keys(archivos)[0]);
+    };
+    $('exportar').onclick = () => {
+      const json = foto().replace(/</g, '\\u003c');
+      const html = '<!DOCTYPE html>' + fuente
+        .replaceAll('./node_modules/three/', 'https://cdn.jsdelivr.net/npm/three@0.170.0/')
+        .replace('</head>', () => '<script type="application/json" id="datos">' + json + '<\/script></head>');
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
+      a.download = 'mi-juego.html'; a.click();
+    };
+    $('importar').onclick = () => elegir('.html,.json', texto => {
+      const d = new DOMParser().parseFromString(texto, 'text/html').getElementById('datos');
+      cerrar(); restaurar(d ? d.textContent : texto);
+    });
+    // Postprocesado y ciclo de día
+    const efectos = { bloom: false, fuerza: 0.6, hora: 14 };
+    const composer = new EffectComposer(renderer);
+    const brillo = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.6, 0.4, 0.85);
+    composer.addPass(new RenderPass(escena, camara));
+    composer.addPass(brillo);
+    composer.addPass(new OutputPass());
+    const tam = new THREE.Vector2(), previo = new THREE.Vector2();
+    motor.dibujar = () => {
+      if (!efectos.bloom) return renderer.render(escena, camara);
+      renderer.getSize(tam);
+      if (!tam.equals(previo)) { composer.setSize(tam.x, tam.y); previo.copy(tam); }
+      composer.render();
+    };
+    const fx = gui.addFolder('Efectos y cielo').close();
+    fx.add(efectos, 'bloom');
+    fx.add(efectos, 'fuerza', 0, 3, 0.1).onChange(v => brillo.strength = v);
+    fx.add(efectos, 'hora', 0, 24, 0.5).onChange(h => {
+      const a = (h - 6) / 12 * Math.PI, dia = Math.max(0, Math.sin(a));
+      sol.position.set(Math.cos(a) * 30, Math.max(2, dia * 30), 12);
+      sol.intensity = 0.1 + dia * 2;
+      escena.background.setHex(0x05060f).lerp(new THREE.Color(0x87b5e8), dia);
+      escena.fog.color.copy(escena.background);
+    });
+
+    // Lógica de juego (componentes)
+    let t = 0;
+    function comportamientos(dt) {
+      t += dt;
+      estado.vida ??= 100; estado.puntos ??= 0;
+      const p = personaje.position;
+      for (const o of objetos) {
+        const c = o.comportamiento, m = o.malla;
+        const cerca = Math.hypot(p.x - o.x, p.z - o.z) < o.ancho / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
+        if (c === 'girar' || c === 'moneda') m.rotation.y += dt * o.velocidad;
+        if (c === 'flotar') { o.base ??= o.y; o.y = o.base + Math.sin(t * 2) * 0.5; }
+        if (c === 'moneda' && cerca && m.visible) { m.visible = false; estado.puntos += o.puntos; }
+        if (c === 'enemigo') {
+          const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
+          if (d < o.alcance && d > 0.6) { o.x += dx / d * o.velocidad * dt; o.z += dz / d * o.velocidad * dt; }
+        }
+        if ((c === 'enemigo' || c === 'peligro') && cerca) estado.vida -= o.dano * dt;
+        if (c === 'trampolin' && cerca) fisicas.impulso(o.fuerza);
+        if (c === 'portal' && cerca) fisicas.colocar(0, 8, 0);
+        if (c === 'meta' && cerca) estado.ganado = true;
+      }
+      if (estado.vida <= 0) { estado.vida = 100; fisicas.colocar(0, 0, 0); }
+      $('estado').textContent = `❤ ${Math.ceil(estado.vida)}  ★ ${estado.puntos}  ${estado.ganado ? '¡Has ganado!' : ''} · Q dispara · G empuja`;
+    }
+    // Disparo y pistola de gravedad
+    addEventListener('keydown', e => {
+      if (!jugando || e.repeat) return;
+      const p = personaje.position, x = Math.sin(personaje.rotation.y), z = Math.cos(personaje.rotation.y);
+      if (e.code === 'KeyQ' && objetos.length < 200) {
+        const b = crear({ nombre: 'Bala', forma: 'esfera', x: p.x + x, y: p.y + 1.3, z: p.z + z,
+          ancho: 0.4, alto: 0.4, fondo: 0.4, dinamico: true, color: '#ffcc33', masa: 0.5 });
+        if (b) fisicas.lanzar(b.id, x * 18, 3, z * 18);
+      }
+      if (e.code === 'KeyG') for (const o of objetos)
+        if (o.dinamico && Math.hypot(o.x - p.x, o.z - p.z) < 5) fisicas.lanzar(o.id, x * 12, 8, z * 12);
+    });
+
+    // Editor: cámara libre, gizmos, prefabs e historial
+    if (!modoJuego) {
+      camara.position.set(8, 7, 12);
+      const orbita = new OrbitControls(camara, renderer.domElement);
+      orbita.target.set(0, 1, 0); orbita.update();
+      const gizmo = new TransformControls(camara, renderer.domElement);
+      escena.add(gizmo.getHelper());
+      window.alElegir = o => o ? gizmo.attach(o.malla) : gizmo.detach();
+      gizmo.addEventListener('dragging-changed', e => orbita.enabled = !e.value);
+      gizmo.addEventListener('objectChange', () => {
+        const m = gizmo.object, o = m.userData.objeto;
+        Object.assign(o, { x: m.position.x, y: m.position.y, z: m.position.z,
+          ancho: Math.abs(m.scale.x), alto: Math.abs(m.scale.y), fondo: Math.abs(m.scale.z),
+          rot: [m.rotation.x, m.rotation.y, m.rotation.z] });
+        aplicarFisica(o);
+      });
+
+      const historial = [foto()];
+      let pos = 0;
+      const guardar = () => {
+        const f = foto();
+        if (f === historial[pos]) return;
+        historial.splice(pos + 1, 99, f);
+        if (historial.length > 40) historial.shift();
+        pos = historial.length - 1;
+      };
+      const viajar = n => { if (historial[pos + n]) restaurar(historial[pos += n]); };
+      gizmo.addEventListener('mouseUp', guardar);
+      gui.onFinishChange(guardar);
+
+      function poner(lista) {
+        const c = orbita.target;
+        let o;
+        for (const p of lista) o = crear({ ...p, x: c.x + (p.x || 0), z: c.z + (p.z || 0) });
+        if (o) seleccionar(o);
+        guardar();
+      }
+      const borrar = () => {
+        if (!sel) return;
+        fisicas.quitar(sel.id); escena.remove(sel.malla);
+        objetos.splice(objetos.indexOf(sel), 1);
+        seleccionar(null); guardar();
+      };
+      const duplicar = () => {
+        if (!sel) return;
+        const { id, malla, imagen, ...copiaObj } = sel;
+        const o = crear({ ...copiaObj, textura: 'ninguna', nombre: sel.nombre + ' copia', x: sel.x + 1.5 });
+        if (!o) return;
+        if (copiaObj.textura === 'imagen') { o.textura = 'imagen'; cargarImagen(o); }
+        seleccionar(o); guardar();
+      };
+
+      const prefabs = {
+        'Cubo físico': [{ nombre: 'Cubo', y: 3, dinamico: true }],
+        'Muro': [{ nombre: 'Muro', y: 1.5, ancho: 6, alto: 3, fondo: 0.5, textura: 'ladrillos', repetir: 3 }],
+        'Plataforma flotante': [{ nombre: 'Plataforma', y: 1, ancho: 3, alto: 0.3, fondo: 3, comportamiento: 'flotar' }],
+        'Escalera': [0, 1, 2, 3, 4].map(i => ({ nombre: 'Escalón ' + (i + 1), x: i, y: (i + 1) * 0.4, alto: (i + 1) * 0.8, color: '#888899' })),
+        'Torre de cajas': [0, 1, 2, 3, 4].map(i => ({ nombre: 'Caja torre', y: 0.5 + i, dinamico: true, rebote: 0 })),
+        'Lámpara': [{ nombre: 'Lámpara', forma: 'esfera', y: 3, color: '#ffeeaa', emision: '#ffcc66', luz: 20, solido: false }],
+        'Moneda': [{ nombre: 'Moneda', forma: 'gema', y: 1, color: '#ffd700', metalico: 1, rugosidad: 0.2, solido: false, comportamiento: 'moneda' }],
+        'Enemigo': [{ nombre: 'Enemigo', forma: 'capsula', y: 1, alto: 2, color: '#dd2222', solido: false, comportamiento: 'enemigo' }],
+        'Trampolín': [{ nombre: 'Trampolín', y: 0.1, ancho: 2, alto: 0.2, fondo: 2, color: '#22ddaa', solido: false, comportamiento: 'trampolin' }],
+        'Portal': [{ nombre: 'Portal', forma: 'toro', y: 1.2, ancho: 2, alto: 2, color: '#aa44ff', emision: '#6611cc', solido: false, comportamiento: 'portal' }],
+        'Meta': [{ nombre: 'Meta', forma: 'cono', y: 1, alto: 2, color: '#22ff55', emision: '#117722', solido: false, comportamiento: 'meta' }]
+      };
+      const menu = document.createElement('select');
+      menu.append(new Option('+ Crear…', ''), ...Object.keys(prefabs).map(n => new Option(n)));
+      menu.onchange = () => { poner(prefabs[menu.value]); menu.value = ''; menu.blur(); };
+      $('barra').append(menu);
+      for (const [texto, accion] of [['↶', () => viajar(-1)], ['↷', () => viajar(1)],
+        ['Mover (W)', () => gizmo.setMode('translate')], ['Rotar (E)', () => gizmo.setMode('rotate')],
+        ['Escalar (R)', () => gizmo.setMode('scale')], ['Duplicar', duplicar], ['Borrar', borrar]]) {
+        const b = document.createElement('button');
+        b.textContent = texto;
+        b.onclick = () => { b.blur(); accion(); };
+        $('barra').append(b);
+      }
+      addEventListener('keydown', e => {
+        if (['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+        if (e.ctrlKey) {
+          if (e.code === 'KeyZ') viajar(-1);
+          if (e.code === 'KeyY') viajar(1);
+          if (e.code === 'KeyD') { e.preventDefault(); duplicar(); }
+          return;
+        }
+        if (e.code === 'KeyW') gizmo.setMode('translate');
+        if (e.code === 'KeyE') gizmo.setMode('rotate');
+        if (e.code === 'KeyR') gizmo.setMode('scale');
+        if (e.code === 'Delete') borrar();
+        if (e.code === 'KeyF' && sel) { orbita.target.copy(sel.malla.position); orbita.update(); }
+      });
+    }
+
+    window.masOpciones = o => {
+      const ap = () => aplicarAspecto(o);
+      const grupo = nombre => carpeta.addFolder(nombre).close();
+      const m = grupo('Material avanzado');
+      for (const [k, n, a, b] of [['barniz', 'barniz', 0, 1], ['transmision', 'cristal', 0, 1], ['ior', 'refracción', 1, 2.3],
+        ['iridiscencia', 'iridiscencia', 0, 1], ['terciopelo', 'terciopelo', 0, 1], ['relieve', 'relieve', 0, 10],
+        ['brilloEmision', 'fuerza emisión', 0, 10], ['texGiro', 'girar textura', 0, 6.28],
+        ['texX', 'mover textura X', 0, 1], ['texY', 'mover textura Y', 0, 1]]) m.add(o, k, a, b, 0.01).name(n).onChange(ap);
+      const l = grupo('Luz');
+      l.addColor(o, 'colorLuz').name('color').onChange(ap);
+      l.add(o, 'alcanceLuz', 0, 50, 1).name('alcance (0 = sin límite)').onChange(ap);
+      const c = grupo('Parámetros de juego');
+      c.add(o, 'velocidad', 0, 10, 0.1);
+      c.add(o, 'alcance', 1, 40, 1).name('detección enemigo');
+      c.add(o, 'dano', 0, 200, 5).name('daño por segundo');
+      c.add(o, 'fuerza', 5, 30, 1).name('fuerza trampolín');
+      c.add(o, 'puntos', 1, 100, 1).name('puntos moneda');
+    };
+
+    const jugador = { andar: 3.5, correr: 7, distancia: 6, escala: 1, camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d' };
+    const j = gui.addFolder('Jugador').close();
+    j.add(jugador, 'andar', 1, 10, 0.5); j.add(jugador, 'correr', 2, 20, 0.5);
+    j.add(jugador, 'distancia', 2, 20, 0.5).name('distancia cámara');
+    j.add(jugador, 'escala', 0.5, 2, 0.1).name('tamaño visual').onChange(v => personaje.scale.setScalar(v));
+    j.addColor(jugador, 'camisa').onChange(v => torso.material.color.set(v));
+    j.addColor(jugador, 'pantalon').name('pantalón').onChange(v => [piernaI, piernaD].forEach(x => x.children[0].material.color.set(v)));
+    j.addColor(jugador, 'piel').onChange(v => [cabeza, brazoI.children[0], brazoD.children[0]].forEach(x => x.material.color.set(v)));
+
+    const ambiente = escena.children.find(x => x.isAmbientLight), rejilla = escena.children.find(x => x.type === 'GridHelper');
+    const graficos = { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', rejilla: true, sombraSuave: 2, umbral: 0.85, radio: 0.4 };
+    const tonos = { ACES: THREE.ACESFilmicToneMapping, AgX: THREE.AgXToneMapping, Neutro: THREE.NeutralToneMapping, Cine: THREE.CineonToneMapping, Ninguno: THREE.NoToneMapping };
+    const g = gui.addFolder('Gráficos avanzados').close();
+    g.add(graficos, 'tono', Object.keys(tonos)).onChange(v => renderer.toneMapping = tonos[v]);
+    g.addColor(graficos, 'colorSol').name('color del sol').onChange(v => sol.color.set(v));
+    g.add(graficos, 'ambiente', 0, 3, 0.1).name('luz ambiente').onChange(v => ambiente.intensity = v);
+    g.addColor(graficos, 'suelo').onChange(v => suelo.material.color.set(v));
+    g.add(graficos, 'rejilla').onChange(v => rejilla.visible = v);
+    g.add(graficos, 'sombraSuave', 0, 10, 0.5).name('suavidad sombras').onChange(v => sol.shadow.radius = v);
+    g.add(graficos, 'umbral', 0, 1, 0.05).name('umbral bloom').onChange(v => brillo.threshold = v);
+    g.add(graficos, 'radio', 0, 1, 0.05).name('radio bloom').onChange(v => brillo.radius = v);
+
+    if (!modoJuego) {
+      $('buscar').oninput = listar;
+      const clic = id => () => $(id).click();
+      const tecla = code => () => dispatchEvent(new KeyboardEvent('keydown', { code, ctrlKey: true }));
+      for (const [titulo, acciones] of Object.entries({
+        Archivo: { 'Importar juego': clic('importar'), 'Exportar juego': clic('exportar') },
+        Editar: { Deshacer: tecla('KeyZ'), Rehacer: tecla('KeyY'), Duplicar: tecla('KeyD') },
+        Ventana: { 'Editor de código': clic('ver'), Jugar: clic('jugar') },
+        Ayuda: { Controles: () => alert('W/E/R: mover, rotar, escalar\nF: enfocar\nSupr: borrar\nEnter: jugar\nEsc: parar\nQ: disparar\nG: empujar') }
+      })) {
+        const menu = document.createElement('select');
+        menu.append(new Option(titulo, ''), ...Object.keys(acciones).map(n => new Option(n)));
+        menu.onchange = () => { const a = acciones[menu.value]; menu.value = ''; menu.blur(); a(); };
+        $('menu').append(menu);
+      }
+      let cuadros = 0;
+      const contar = () => { cuadros++; requestAnimationFrame(contar); };
+      contar();
+      setInterval(() => {
+        $('pie').textContent = `FPS: ${cuadros}   Objetos: ${objetos.length}   Seleccionado: ${sel?.nombre ?? 'ninguno'}`;
+        cuadros = 0;
+      }, 1000);
+    }
+
+    listar();
+    if (datos) { restaurar(datos.textContent); jugar(); }
+    mostrar(actual);
+
+    motor.iniciar();
+  </script>
+</body>
+</html>
