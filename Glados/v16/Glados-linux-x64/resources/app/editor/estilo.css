@@ -1,11 +1,15 @@
 :root {
-  --fondo: #a2a2a2; --panel: #c2c2c2; --barra: #cbcbcb; --campo: #dfdfdf; --borde: #8e8e8e; --borde2: #adadad;
-  --texto: #141414; --tenue: #555; --sel: #3d6fb4; --selt: #fff; --hover: #b4b4b4; --boton: #dcdcdc; --cab: #cacaca;
-  --izq: 230px; --der: 330px; --abajo: 240px;
+  /* Tema "Cobre" (claro) - identidad propia, nada Unity */
+  --fondo: #e7dfd4; --panel: #f7f1e8; --barra: #efe5d7; --campo: #fffaf2; --borde: #b8a792; --borde2: #d7cabb;
+  --texto: #2b241d; --tenue: #75685c; --sel: #b85c38; --selt: #fff8f2; --hover: #efe0d2; --boton: #f0e4d5; --cab: #eadac7;
+  --acento: #d96c3f; --acento2: #6c8a6b; --peligro: #c54b4b;
+  --izq: 250px; --der: 370px; --abajo: 260px;
 }
 :root.oscuro {
-  --fondo: #191919; --panel: #383838; --barra: #3c3c3c; --campo: #2a2a2a; --borde: #1c1c1c; --borde2: #2d2d2d;
-  --texto: #d8d8d8; --tenue: #949494; --sel: #2c5d87; --selt: #fff; --hover: #474747; --boton: #515151; --cab: #3e3e3e;
+  /* Tema "Violeta Noir" (oscuro) - violeta/ámbar */
+  --fondo: #14121a; --panel: #1d1a26; --barra: #211d2d; --campo: #17141f; --borde: #0d0b12; --borde2: #3a344a;
+  --texto: #e9e3da; --tenue: #a89fb8; --sel: #8b5cf6; --selt: #f7f3ff; --hover: #2b2540; --boton: #2a2438; --cab: #262033;
+  --acento: #ffb454; --acento2: #8b5cf6; --peligro: #ff6b6b;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -178,3 +182,15 @@ dialog td { padding: 2px 8px; border-bottom: 1px solid var(--borde2); }
 
 /* Las filas fuera de la vista no se calculan: listas largas sin tirones */
 #jerarquia .fila { content-visibility: auto; contain-intrinsic-size: auto 22px; }
+
+/* Ventanas de configuración */
+.ajustes-ventana { min-width: min(760px, 86vw); max-width: 980px; }
+.ajustes-ventana .componente { margin-bottom: 8px; border: 1px solid var(--borde2); border-radius: 6px; overflow: hidden; }
+.ajustes-ventana .titulo { background: linear-gradient(90deg, var(--cab), transparent); }
+.tarjeta-ajuste > .cuerpo { display: flex; flex-direction: column; gap: 8px; }
+.tarjeta-ajuste .aviso { margin: 0; }
+dialog h2 { color: var(--acento); letter-spacing: .2px; }
+#menu button, .menu button { border-radius: 4px; }
+.pestana.activa { box-shadow: inset 0 -2px 0 var(--acento); }
+.componente > .titulo { font-weight: 600; }
+button:hover { border-color: var(--acento); }

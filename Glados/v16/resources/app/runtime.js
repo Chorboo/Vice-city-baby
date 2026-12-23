@@ -92,8 +92,8 @@ export function muestrear(clip, t) {
 }
 
 export const ajustesPorDefecto = () => ({
-  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02 },
-  vista: { fondo: '#1a2230', niebla: 0, nieblaColor: '#1a2230', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
+  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1 },
+  vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
   reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35 },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
@@ -102,15 +102,18 @@ export const ajustesPorDefecto = () => ({
     grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1,
     nitidez: 0, scanlines: 0, posterizar: 0, tinte: '#ffffff', tinteFuerza: 0 },
   jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
-    camisa: '#2f8f8b', pantalon: '#1f2a36', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true,
-    sensibilidad: 0.005, invertirY: false, zoomMin: 2, zoomMax: 30, fovPrimera: 80, bob: 1 },
-  graficos: { tono: 'ACES', colorSol: '#fff2d6', ambiente: 0.55, colorAmbiente: '#9ec7ff', suelo: '#4a7a63', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
+    camisa: '#7c5cff', pantalon: '#232136', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true,
+    sensibilidad: 0.005, invertirY: false, zoomMin: 2, zoomMax: 30, fovPrimera: 80, bob: 1, inercia: 0.1, alturaOjos: 1.75, velocidadAgachado: 1.8 },
+  graficos: { tono: 'ACES', colorSol: '#ffdca8', ambiente: 0.55, colorAmbiente: '#9ea7ff', suelo: '#4d6a58', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
     umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
     sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
     cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8,
-    rejillaColor: '#6a7a8a', rejillaOpacidad: 0.45 },
+    rejillaColor: '#7d7396', rejillaOpacidad: 0.45 },
   audio: { maestro: 1, musica: 0.8, efectos: 1, silencio: false },
   depuracion: { mostrarFps: false, mostrarFisicas: false, mostrarLuces: false, mostrarEjes: true, pausaAlPerderFoco: false },
+  rendimiento: { modoCalidad: 'Alto', limitarFps: false, fpsObjetivo: 60, pausaSegundoPlano: true, preCargarModelos: true, sombrasDinamicas: true, distanciaDibujado: 500 },
+  interfaz: { escalaUi: 100, densidad: 'comoda', animacionesUi: true, mostrarConsejos: true, confirmarBorrado: true, idioma: 'es' },
+  jugabilidad: { dificultad: 'Normal', vidas: 3, reintentos: true, autoguardado: true, tiempoLimite: 0, mostrarHud: true, mostrarPuntero: true },
   sol: 2, fov: 75
 });
 
@@ -883,7 +886,7 @@ export async function crearMotor(contenedor) {
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
     const base = ajustesPorDefecto();
-    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion']) Object.assign(ajustes[k], base[k], d[k] ?? {});
+    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion', 'rendimiento', 'interfaz', 'jugabilidad']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
     asegurarBase((d.version ?? 1) < 2);

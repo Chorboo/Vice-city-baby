@@ -434,10 +434,11 @@ const menus = {
     ventanaAjustes('Jugador'), ventanaAjustes('Cámara'), ventanaAjustes('Entrada'), '-',
     ventanaAjustes('Mundo'), ventanaAjustes('Físicas'), '-',
     ventanaAjustes('Iluminación'), ventanaAjustes('Cielo'), ventanaAjustes('Niebla'), '-',
-    ventanaAjustes('Gráficos'), ventanaAjustes('Render'), ventanaAjustes('Audio'), '-',
+    ventanaAjustes('Gráficos'), ventanaAjustes('Render'), ventanaAjustes('Rendimiento'), '-',
+    ventanaAjustes('Audio'), ventanaAjustes('Jugabilidad'), ventanaAjustes('Interfaz'), '-',
     ventanaAjustes('Depuración'), '-',
-    ['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento', () => ed.proyecto.pestana('rendimiento')], '-',
-    ['Tema Aurora (claro)', () => ed.tema('claro')], ['Tema Nebula (oscuro)', () => ed.tema('oscuro')]],
+    ['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento panel', () => ed.proyecto.pestana('rendimiento')], '-',
+    ['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]],
   Ayuda: () => [['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]]
 };
 for (const [nombre, entradas] of Object.entries(menus)) {
