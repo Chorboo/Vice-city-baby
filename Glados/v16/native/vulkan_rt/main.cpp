@@ -5,6 +5,8 @@
 
 #include <chrono>
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <atomic>
 #include <cerrno>
 #include <cstdio>
@@ -13,6 +15,7 @@
 #include <iterator>
 #include <mutex>
 #include <regex>
+#include <sstream>
 #include <string>
 #include <sys/socket.h>
 #include <sys/un.h>
@@ -60,12 +63,40 @@ float number(const std::string& object, const char* key, float fallback) {
   return std::regex_search(object, match, pattern) ? std::stof(match[1].str()) : fallback;
 }
 
+std::array<float, 3> rotation(const std::string& object) {
+  const auto start = object.find("\"rot\"");
+  if (start == std::string::npos) return {0, 0, 0};
+  const auto begin = object.find('[', start);
+  const auto end = object.find(']', begin);
+  if (begin == std::string::npos || end == std::string::npos) return {0, 0, 0};
+  std::array<float, 3> result{};
+  std::string values = object.substr(begin + 1, end - begin - 1);
+  std::replace(values.begin(), values.end(), ',', ' ');
+  std::istringstream stream(values);
+  stream >> result[0] >> result[1] >> result[2];
+  return result;
+}
+
 glados::vkrt::Scene parseScene(const std::string& json) {
   glados::vkrt::Scene scene;
   const auto objectsStart = json.find("\"objetos\"");
   if (objectsStart == std::string::npos) return scene;
   const auto arrayStart = json.find('[', objectsStart);
-  const auto arrayEnd = json.find(']', arrayStart);
+  std::size_t arrayEnd = std::string::npos;
+  int depth = 0;
+  bool quoted = false, escaped = false;
+  for (std::size_t i = arrayStart; i < json.size(); ++i) {
+    const char c = json[i];
+    if (quoted) {
+      if (escaped) escaped = false;
+      else if (c == '\\') escaped = true;
+      else if (c == '"') quoted = false;
+      continue;
+    }
+    if (c == '"') { quoted = true; continue; }
+    if (c == '[') ++depth;
+    else if (c == ']' && --depth == 0) { arrayEnd = i; break; }
+  }
   if (arrayStart == std::string::npos || arrayEnd == std::string::npos) return scene;
   const std::string array = json.substr(arrayStart + 1, arrayEnd - arrayStart - 1);
   std::size_t cursor = 0;
@@ -80,6 +111,7 @@ glados::vkrt::Scene parseScene(const std::string& json) {
     const float w = std::max(0.05f, number(object, "ancho", 1));
     const float h = std::max(0.05f, number(object, "alto", 1));
     const float d = std::max(0.05f, number(object, "fondo", 1));
+    const auto rot = rotation(object);
     glados::vkrt::Mesh mesh;
     const glados::vkrt::Vertex vertices[] = {
       {{-w/2,-h/2,-d/2},{0,0,-1},{0,0}}, {{w/2,-h/2,-d/2},{0,0,-1},{1,0}},
@@ -92,10 +124,21 @@ glados::vkrt::Scene parseScene(const std::string& json) {
                     1,5,6, 1,6,2, 3,2,6, 3,6,7, 4,5,1, 4,1,0};
     scene.meshes.push_back(std::move(mesh));
     glados::vkrt::Instance instance;
-    instance.transform[3] = x;
-    instance.transform[7] = y;
-    instance.transform[11] = z;
+    const float cx = std::cos(rot[1]), sx = std::sin(rot[1]);
+    const float cy = std::cos(rot[0]), sy = std::sin(rot[0]);
+    const float cz = std::cos(rot[2]), sz = std::sin(rot[2]);
+    instance.transform[0] = (cz * cx - sz * sy * sx) * 1.0f;
+    instance.transform[1] = (-sz * cy) * 1.0f;
+    instance.transform[2] = (cz * sx + sz * sy * cx) * 1.0f;
+    instance.transform[4] = (sz * cx + cz * sy * sx);
+    instance.transform[5] = (cz * cy);
+    instance.transform[6] = (sz * sx - cz * sy * cx);
+    instance.transform[8] = (-cy * sx);
+    instance.transform[9] = sy;
+    instance.transform[10] = cy * cx;
+    instance.transform[3] = x; instance.transform[7] = y; instance.transform[11] = z;
     instance.mesh = static_cast<std::uint32_t>(scene.meshes.size() - 1);
+    instance.customIndex = static_cast<std::uint32_t>(scene.instances.size());
     scene.instances.push_back(instance);
     cursor = end + 1;
   }
