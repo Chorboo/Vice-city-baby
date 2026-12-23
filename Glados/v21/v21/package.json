@@ -1,0 +1,9 @@
+{
+  "name": "glados-engine",
+  "version": "21.0.0",
+  "description": "Glados Engine - editor de escritorio y motor 3D",
+  "main": "app/main.js",
+  "scripts": { "start": "electron .", "dev": "electron ." },
+  "dependencies": { "three": "0.170.0" },
+  "devDependencies": { "electron": "33.2.0" }
+}

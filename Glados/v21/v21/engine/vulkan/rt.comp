@@ -1,0 +1,55 @@
+#version 460
+#extension GL_EXT_ray_query : require
+layout(local_size_x=8,local_size_y=8) in;
+layout(binding=0) uniform accelerationStructureEXT tlas;
+layout(binding=1,rgba8) uniform writeonly image2D img;
+struct Mat { vec4 color, emis; uvec4 info; };
+layout(std430,binding=2) readonly buffer M { Mat mats[]; };
+layout(std430,binding=3) readonly buffer N { vec4 normales[]; };
+layout(push_constant) uniform P { vec4 ojo, delante, derecha, arriba; };
+
+const vec3 SOL = normalize(vec3(0.5,0.8,0.3));
+vec3 cielo(vec3 d){ return mix(vec3(.55,.6,.7), vec3(.12,.25,.55), clamp(d.y,0.,1.)); }
+bool tapado(vec3 o, vec3 d){
+  rayQueryEXT q;
+  rayQueryInitializeEXT(q,tlas,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT,0xFF,o,.001,d,1000.);
+  while(rayQueryProceedEXT(q)){}
+  return rayQueryGetIntersectionTypeEXT(q,true)!=gl_RayQueryCommittedIntersectionNoneEXT;
+}
+void main(){
+  ivec2 size=imageSize(img), px=ivec2(gl_GlobalInvocationID.xy);
+  if(any(greaterThanEqual(px,size))) return;
+  vec2 uv=(vec2(px)+.5)/vec2(size)*2.-1.;
+  vec3 o=ojo.xyz, d=normalize(delante.xyz+uv.x*derecha.xyz-uv.y*arriba.xyz);
+  vec3 total=vec3(0), peso=vec3(1);
+  for(int rebote=0; rebote<4; rebote++){
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q,tlas,gl_RayFlagsOpaqueEXT,0xFF,o,.001,d,1000.);
+    while(rayQueryProceedEXT(q)){}
+    if(rayQueryGetIntersectionTypeEXT(q,true)==gl_RayQueryCommittedIntersectionNoneEXT){ total+=peso*cielo(d); break; }
+    Mat m=mats[rayQueryGetIntersectionInstanceCustomIndexEXT(q,true)];
+    vec3 p=o+d*rayQueryGetIntersectionTEXT(q,true);
+    mat4x3 w2o=rayQueryGetIntersectionWorldToObjectEXT(q,true);
+    vec3 nl = m.info.y==1u ? w2o*vec4(p,1) : normales[m.info.x+rayQueryGetIntersectionPrimitiveIndexEXT(q,true)].xyz;
+    vec3 n=normalize(nl*mat3(w2o));
+    if(dot(n,d)>0.) n=-n;
+    vec3 s=p+n*.002;
+    // sombra suave: varios rayos hacia un sol con tamaño
+    float luz=0.;
+    for(int i=0;i<8;i++){
+      float a=float(i)*2.399, r=.03*sqrt((float(i)+.5)/8.);
+      if(!tapado(s,normalize(SOL+vec3(cos(a),0,sin(a))*r))) luz+=.125;
+    }
+    float metal=m.emis.w, liso=1.-m.color.w;
+    vec3 base=m.color.rgb;
+    vec3 difuso=base*(vec3(.25)+max(dot(n,SOL),0.)*luz*vec3(1.2,1.1,1.));
+    vec3 f0=mix(vec3(.04),base,metal);
+    vec3 F=(f0+(1.-f0)*pow(1.-max(dot(n,-d),0.),5.))*liso*liso;
+    total+=peso*(difuso*(1.-metal*liso)*(1.-F)+m.emis.rgb);
+    peso*=F;
+    if(max(peso.r,max(peso.g,peso.b))<.02) break;
+    o=s; d=reflect(d,n);
+  }
+  total=total/(1.+total*.25);
+  imageStore(img,px,vec4(pow(total,vec3(1./2.2)),1));
+}
