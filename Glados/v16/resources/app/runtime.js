@@ -974,6 +974,11 @@ export async function crearMotor(contenedor) {
   function jugar() {
     if (jugando) return true;
     if (pendientes) { motor.registrar('aviso', 'Espera a que terminen de cargar los modelos'); return false; }
+    const escalaTiempo = Number(ajustes.mundo?.escalaTiempo);
+    if (!Number.isFinite(escalaTiempo) || escalaTiempo < 0.25) {
+      ajustes.mundo.escalaTiempo = 1;
+      motor.registrar('aviso', 'La escala de tiempo era demasiado baja; se restableció a 1x.');
+    }
     copia = serializar(false);
     try {
       const usados = new Set(objetos.flatMap(o => o.scripts));
@@ -1119,7 +1124,8 @@ export async function crearMotor(contenedor) {
   const _padresSet = new Set();
   const _moveIntent = { x: 0, z: 0, velocidad: 0 };
   function simular(dt) {
-    dt = Math.min(dt, 0.05) * ajustes.mundo.escalaTiempo;
+    const escala = Number(ajustes.mundo?.escalaTiempo);
+    dt = Math.min(dt, 0.05) * (Number.isFinite(escala) && escala > 0 ? escala : 1);
     tiempo += dt;
     _padresSet.clear();
     for (const o of objetos) if (o.padre) _padresSet.add(o.uid);

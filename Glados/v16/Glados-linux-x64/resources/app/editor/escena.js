@@ -455,7 +455,8 @@ export function montarEscena(ed) {
       }
     }
     const mostrar = op.stats || !!motor.ajustes.depuracion?.mostrarFps;
-    const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
+    const escala = Number(motor.ajustes?.mundo?.escalaTiempo ?? 1);
+    const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nTiempo juego ${escala.toFixed(2)}x\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
     $('estadisticas').hidden = !mostrar;
     if (mostrar) $('estadisticas').textContent = texto;
     if ($('rendimiento').hidden) return;
