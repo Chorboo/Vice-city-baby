@@ -160,6 +160,37 @@ function dibujarTextura(tipo) {
   return t;
 }
 
+// El límite regula la entrega de imágenes; la simulación usa tiempo transcurrido.
+export function crearReloj() {
+  let anterior, proximo, limite;
+  return (ahora, cfg, suspendido = false) => {
+    const fps = cfg.limitarFps ? Math.max(15, Math.min(240, +cfg.fpsObjetivo || 60)) : 0;
+    if (suspendido) { anterior = undefined; return null; }
+    if (anterior === undefined || limite !== fps) {
+      anterior = proximo = ahora;
+      limite = fps;
+    }
+    if (ahora + 0.1 < proximo) return null;
+    const dt = Math.max(0, ahora - anterior) / 1000;
+    anterior = ahora;
+    const periodo = 1000 / fps;
+    proximo = fps ? Math.max(proximo, ahora - periodo + 0.2) + periodo : ahora;
+    return dt;
+  };
+}
+
+export function perfilGrafico(a, nivel) {
+  const i = ['Bajo','Medio','Alto','Ultra'].indexOf(nivel);
+  if (i < 0) return;
+  a.rendimiento.modoCalidad = nivel;
+  a.vista.resolucion = [0.7,0.85,1,1][i];
+  a.vista.sombras = i > 0;
+  Object.assign(a.graficos, { sombraTam: [512,1024,2048,4096][i], dprMax: [1,1,1.5,2][i], sombraTipo: i < 2 ? 'pcf' : 'suave' });
+  Object.assign(a.efectos, { bloom: i >= 2, fuerza: 0.25, ssao: i === 3, dof: false, fxaa: true });
+  Object.assign(a.reflejos, { espejo: false, ssr: i === 3 });
+  a.raytracing.previewSSR = false;
+}
+
 export async function crearMotor(contenedor) {
   const bytes = Uint8Array.from(atob(window.FISICAS_WASM), c => c.charCodeAt(0));
   const fisicas = (await WebAssembly.instantiate(bytes)).instance.exports;
@@ -170,15 +201,19 @@ export async function crearMotor(contenedor) {
   escena.fog = new THREE.FogExp2(0x202030, 0);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
+  renderer.info.autoReset = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   contenedor.appendChild(renderer.domElement);
   const camara = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
   camara.position.set(0, 4, 8);
-  escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+  const generador = new THREE.PMREMGenerator(renderer), sala = new RoomEnvironment();
+  escena.environment = generador.fromScene(sala).texture;
+  sala.dispose(); generador.dispose();
 
   const cielo = new Sky();
-  cielo.scale.setScalar(450000);
+  cielo.scale.setScalar(100);
+  cielo.frustumCulled = false;
   cielo.visible = false;
   escena.add(cielo);
 
@@ -253,7 +288,8 @@ export async function crearMotor(contenedor) {
   });
   const ssr = new SSRPass({ renderer, scene: escena, camera: camara, width: innerWidth || 1, height: innerHeight || 1, groundReflector: null, selects: null });
   ssr.opacity = 0.35; ssr.maxDistance = 20; ssr.thickness = 0.1; ssr.infiniteThick = false; ssr.bouncing = false; ssr.blur = true;
-  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(ssr); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
+  // SSRPass genera su propio pase de color. Evitar dibujar la escena dos veces.
+  for (const pass of [pasoRender, ssr, ssao, dof, brillo, aberracionPass, colorPass, fxaa, vineta, granoPass, new OutputPass()]) composer.addPass(pass);
   ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false; ssr.enabled = false;
 
   const objetos = [];
@@ -270,7 +306,16 @@ export async function crearMotor(contenedor) {
     alEstado: () => {}, alCrearse: () => {}, alModelo: () => {}, alCarga: () => {}, alInteraccion: () => {},
     listo: () => cadena, get cargando() { return pendientes > 0; },
     get archivos() { return archivos; }, set archivos(a) { archivos = a; },
-    get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) { pausado = v; if (v) pararSonidos(); },
+    get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) {
+      if (pausado === v) return;
+      pausado = v; teclas.clear();
+      for (const a of sonando) {
+        if (v) { a.reanudar = !a.paused; a.pause(); }
+        else if (a.reanudar) a.play().catch(() => {});
+      }
+      if (audioCtx) (v ? audioCtx.suspend() : audioCtx.resume()).catch(() => {});
+      motor.alPausar?.(v);
+    },
     get estado() { return estado; }, get tiempo() { return tiempo; }
   };
 
@@ -284,7 +329,9 @@ export async function crearMotor(contenedor) {
     const vol = Math.min(1, volumen * (cfg.maestro ?? 1) * (cfg.efectos ?? 1));
     if (archivos[clip]) {
       const a = new Audio(archivos[clip]);
-      a.volume = vol; a.loop = bucle; a.muted = silencio;
+      a.volumenBase = volumen;
+      a.volume = Math.min(1, volumen * cfg.maestro * (bucle ? cfg.musica : cfg.efectos)); a.loop = bucle; a.muted = silencio;
+      a.onended = () => { const i = sonando.indexOf(a); if (i >= 0) sonando.splice(i, 1); };
       a.play().catch(() => {});
       sonando.push(a);
       return;
@@ -606,7 +653,7 @@ export async function crearMotor(contenedor) {
     escena.add(o.malla);
     objetos.push(o);
     delete o.listo;
-    colocarMarcadores();
+    if (esFijo(o)) colocarMarcadores();
     aplicarFisica(o); o.listo = true; aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
     if (o.modelo) encolar(o);
     motor.alCrearse(o);
@@ -808,7 +855,11 @@ export async function crearMotor(contenedor) {
   // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
   let claveAssets = '';
   function aplicarAjustes() {
-    const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos } = ajustes;
+    const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos, audio } = ajustes;
+    for (const a of sonando) {
+      a.muted = motor.silencio || audio.silencio;
+      a.volume = Math.min(1, a.volumenBase * audio.maestro * (a.loop ? audio.musica : audio.efectos));
+    }
     fisicas.mundo(mundo.gravedad, mundo.salto);
     fisicas.capsula(mundo.radio, mundo.altoCuerpo, mundo.escalon);
     fondo.set(vista.fondo); escena.fog.color.set(vista.nieblaColor ?? vista.fondo);
@@ -816,7 +867,14 @@ export async function crearMotor(contenedor) {
     else { escena.fog = new THREE.FogExp2(vista.nieblaColor ?? vista.fondo, vista.niebla); }
     renderer.toneMapping = tonos[graficos.tono] ?? THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = THREE.MathUtils.clamp(Number(vista.exposicion) || 1, 0.1, 1.5);
-    renderer.setPixelRatio(Math.min(graficos.dprMax ?? 2, (vista.resolucion ?? 1) * (window.devicePixelRatio || 1)));
+    ajustarResolucion(1);
+    renderer.shadowMap.enabled = !!vista.sombras;
+    renderer.shadowMap.needsUpdate = true;
+    sol.shadow.normalBias = graficos.sesgoNormal ?? 0.025;
+    sol.shadow.bias = graficos.sesgo ?? -0.00015;
+    const radio = graficos.radioSombras ?? 40;
+    Object.assign(sol.shadow.camera, { left: -radio, right: radio, top: radio, bottom: -radio });
+    sol.shadow.camera.updateProjectionMatrix();
     sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
     sol.shadow.radius = graficos.sombraSuave;
     const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
@@ -844,7 +902,8 @@ export async function crearMotor(contenedor) {
     // Vulkan no esté integrada en Electron, RT hardware se previsualiza con
     // SSR para que el ajuste no parezca roto ni deje la escena sin reflejos.
     const previewSSR = !!raytracing?.previewSSR && !!raytracing?.habilitado && raytracing?.backend !== 'Raster fallback';
-    ssr.enabled = !!reflejos.ssr || previewSSR;
+    ssr.enabled = !!reflejos.ssr || (previewSSR && raytracing.reflejos);
+    pasoRender.enabled = !ssr.enabled;
     ssr.opacity = reflejos.ssrFuerza ?? 0.45;
     ssr.maxDistance = reflejos.ssrMaxDist ?? 30;
     ssr.thickness = reflejos.ssrGrosor ?? 0.1;
@@ -985,7 +1044,7 @@ export async function crearMotor(contenedor) {
     if (jugando) return true;
     if (pendientes) { motor.registrar('aviso', 'Espera a que terminen de cargar los modelos'); return false; }
     const escalaTiempo = Number(ajustes.mundo?.escalaTiempo);
-    if (!Number.isFinite(escalaTiempo) || escalaTiempo < 0.25) {
+    if (!Number.isFinite(escalaTiempo) || escalaTiempo <= 0) {
       ajustes.mundo.escalaTiempo = 1;
       motor.registrar('aviso', 'La escala de tiempo era demasiado baja; se restableció a 1x.');
     }
@@ -994,7 +1053,7 @@ export async function crearMotor(contenedor) {
       const usados = new Set(objetos.flatMap(o => o.scripts));
       porObjeto = objetos.flatMap(o => o.scripts.filter(n => n in archivos)
         .map(n => ({ o, ...compilar(n, ['objeto', 'dt', 'objetos', 'personaje', 'teclas', 'estado']) })));
-      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && !usados.has(n))
+      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && n !== controladorJugador && !usados.has(n))
         .map(n => compilar(n, ['dt', 'objetos', 'personaje', 'teclas', 'estado']));
     } catch (e) { motor.registrar('error', 'Error de sintaxis en ' + e.message); return false; }
     tiempo = 0; cronometros = new Map();
@@ -1008,7 +1067,7 @@ export async function crearMotor(contenedor) {
   }
   function parar() {
     if (!jugando) return;
-    jugando = false; pausado = false; teclas.clear(); pararSonidos();
+    jugando = false; pararSonidos(); motor.pausado = false; teclas.clear(); motor.alParar?.();
     if (document.pointerLockElement) document.exitPointerLock();
     cargar(copia);
   }
@@ -1138,7 +1197,7 @@ export async function crearMotor(contenedor) {
     dt = Math.min(dt, 0.05) * (Number.isFinite(escala) && escala > 0 ? escala : 1);
     tiempo += dt;
     _padresSet.clear();
-    for (const o of objetos) if (o.padre) _padresSet.add(o.uid);
+    for (const o of objetos) if (o.padre) _padresSet.add(o.padre);
     const antes = [];
     for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
     const yo = objetos.find(o => o.tipo === 'jugador');
