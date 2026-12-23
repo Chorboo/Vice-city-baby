@@ -7,20 +7,30 @@ layout(set = 0, binding = 1, rgba16f) uniform image2D outputImage;
 layout(push_constant) uniform Push {
   float time;
   float raysPerPixel;
-  float width;
-  float height;
+  float focal;
+  float shadows;
 } pc;
 
 layout(location = 0) rayPayloadEXT vec4 payload;
 
 void main() {
-  const vec2 pixel = vec2(gl_LaunchIDEXT.xy) + vec2(0.5);
-  const vec2 uv = pixel / vec2(gl_LaunchSizeEXT.xy);
-  const vec2 ndc = uv * 2.0 - 1.0;
-  const vec3 origin = vec3(0.0, 0.0, 2.5);
-  const vec3 direction = normalize(vec3(ndc.x, -ndc.y, -1.7));
-  payload = vec4(0.03, 0.04, 0.06, 1.0);
-  traceRayEXT(topLevelAS, gl_RayFlagsOpaqueEXT, 0xff, 0, 0, 0,
-              origin, 0.001, direction, 100.0, 0);
-  imageStore(outputImage, ivec2(gl_LaunchIDEXT.xy), payload);
+  vec2 size=vec2(gl_LaunchSizeEXT.xy);
+  vec3 origin=vec3(0.,0.,2.5), sum=vec3(0.);
+  int samples=clamp(int(pc.raysPerPixel),1,8);
+  for(int s=0;s<samples;s++){
+    vec2 jitter=fract((floor(pc.time*120.)+float(s)*17.)*vec2(.75487766,.56984029));
+    vec2 ndc=(2.*(vec2(gl_LaunchIDEXT.xy)+jitter)-size)/size.y;
+    vec3 direction=normalize(vec3(ndc.x,-ndc.y,-pc.focal));
+    traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT,0xff,0,0,0,origin,.005,direction,10000.,0);
+    vec3 color=payload.rgb;
+    if(payload.a>0. && pc.shadows>0.){
+      vec3 point=origin+direction*(payload.a-.001);
+      payload=vec4(1.);
+      traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsSkipClosestHitShaderEXT,
+                  0xff,0,0,0,point,.002,normalize(vec3(-.4,.7,.5)),10000.,0);
+      if(payload.a>0.) color*=.35;
+    }
+    sum+=color;
+  }
+  imageStore(outputImage,ivec2(gl_LaunchIDEXT.xy),vec4(sum/float(samples),1.));
 }

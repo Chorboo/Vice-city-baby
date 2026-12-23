@@ -94,6 +94,80 @@ export function muestrear(clip, t) {
   return v;
 }
 
+// Port WebGL 2 de AMD FidelityFX FSR 1 (ffx_fsr1.h, EASU y RCAS).
+// Copyright (c) 2021 Advanced Micro Devices, Inc. All rights reserved.
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+function crearFSR() {
+  const paso = fragmentShader => new ShaderPass({
+    uniforms:{ tDiffuse:{value:null}, fuerza:{value:0.6} },
+    vertexShader:'varying vec2 vUv; void main(){vUv=uv; gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`uniform sampler2D tDiffuse; uniform float fuerza; varying vec2 vUv;
+      vec3 leer(ivec2 p){return texelFetch(tDiffuse,clamp(p,ivec2(0),textureSize(tDiffuse,0)-1),0).rgb;}
+      ${fragmentShader}`
+  });
+  const easu=paso(`
+    const ivec2 off[12]=ivec2[12](ivec2(0,-1),ivec2(1,-1),ivec2(-1,0),ivec2(0),ivec2(1,0),ivec2(2,0),
+      ivec2(-1,1),ivec2(0,1),ivec2(1,1),ivec2(2,1),ivec2(0,2),ivec2(1,2));
+    void main(){
+      vec2 p=vUv*vec2(textureSize(tDiffuse,0))-.5, f=fract(p);
+      vec3 c[12]; float l[12];
+      for(int i=0;i<12;i++){ c[i]=leer(ivec2(floor(p))+off[i]); l[i]=dot(c[i],vec3(.5,1.,.5)); }
+      vec2 dir=vec2(0.); float len=0.;
+      for(int i=0;i<4;i++){
+        int j=3+i%2+4*(i/2);
+        vec2 a=vec2(l[j-1],l[i<2?i:j-4]), b=vec2(l[j+1],l[i<2?j+4:i+8]);
+        float w=(i%2==0?1.-f.x:f.x)*(i<2?1.-f.y:f.y);
+        dir+=(b-a)*w;
+        vec2 r=min(vec2(1.),abs(b-a)/max(vec2(1e-6),max(abs(b-l[j]),abs(l[j]-a))));
+        len+=dot(r,r)*w;
+      }
+      dir=dot(dir,dir)<1./32768.?vec2(1.,0.):normalize(dir);
+      len*=len*.25;
+      vec2 scale=mix(vec2(1.),vec2(1./max(abs(dir.x),abs(dir.y)),.5),len);
+      float lob=.5-.29*len, total=0.; vec3 sum=vec3(0.);
+      for(int i=0;i<12;i++){
+        vec2 d=vec2(off[i])-f;
+        vec2 v=vec2(dot(d,dir),dot(d,vec2(-dir.y,dir.x)))*scale;
+        float r=min(dot(v,v),1./lob), b=.4*r-1., a=lob*r-1.;
+        float w=(1.5625*b*b-.5625)*a*a;
+        sum+=w*c[i]; total+=w;
+      }
+      vec3 lo=min(min(c[3],c[4]),min(c[7],c[8])), hi=max(max(c[3],c[4]),max(c[7],c[8]));
+      gl_FragColor=vec4(clamp(sum/max(total,1e-6),lo,hi),1.);
+    }`);
+  const rcas=paso(`
+    void main(){
+      ivec2 p=ivec2(gl_FragCoord.xy),x=ivec2(1,0),y=ivec2(0,1);
+      vec3 a=leer(p-x),b=leer(p+x),c=leer(p-y),d=leer(p+y),e=leer(p);
+      vec3 lo=min(min(a,b),min(c,d)),hi=max(max(a,b),max(c,d));
+      vec3 l=max(-min(lo,e)/max(4.*hi,vec3(1e-6)),(1.-max(hi,e))/min(4.*lo-4.,vec3(-1e-6)));
+      float w=clamp(max(l.x,max(l.y,l.z)),-.1875,0.)*fuerza;
+      gl_FragColor=vec4((e+w*(a+b+c+d))/(1.+4.*w),1.);
+    }`);
+  const intermedio=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
+  rcas.renderToScreen=true;
+  return (renderer,entrada,nitidez)=>{
+    intermedio.setSize(renderer.domElement.width,renderer.domElement.height);
+    easu.render(renderer,intermedio,entrada);
+    rcas.uniforms.fuerza.value=nitidez;
+    rcas.render(renderer,null,intermedio);
+  };
+}
+export const escaladores = {'Manual':1,'FSR 1 · Ultra calidad':1/1.3,'FSR 1 · Calidad':1/1.5,'FSR 1 · Equilibrado':1/1.7,'FSR 1 · Rendimiento':0.5};
 export const accionesBase = () => ({
   avanzar:['KeyW',12], retroceder:['KeyS',13], izquierda:['KeyA',14], derecha:['KeyD',15],
   saltar:['Space',0], correr:['ShiftLeft',1], usar:['KeyE',2], disparar:['KeyQ',7], empujar:['KeyG',3]
@@ -120,6 +194,7 @@ export const ajustesPorDefecto = () => ({
     umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
     sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
     sesgoNormal: 0.025, sesgo: -0.00015, radioSombras: 40,
+    escalador:'Manual', nitidezFSR:0.6,
     cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8,
     rejillaColor: '#7d7396', rejillaOpacidad: 0.45, filtroTextura: 'anisotropico', mipmaps: true,
     compresionTexturas: false, resolucionTextura: 2048, reflectionProbes: true, probeResolucion: 256,
@@ -1447,15 +1522,19 @@ export async function crearMotor(contenedor) {
     } else if (camara.fov !== ajustes.fov) { camara.fov = ajustes.fov; camara.updateProjectionMatrix(); }
   }
 
-  let escalaActual = 1, acumulado = 0, muestras = 0;
+  let escalaActual = 1, acumulado = 0, muestras = 0, fsr, prInterno=1;
   function ajustarResolucion(escala) {
     escalaActual = escala;
     acumulado = muestras = 0;
-    const ratio = Math.min(+ajustes.graficos.dprMax || 2, (+ajustes.vista.resolucion || 1) * (window.devicePixelRatio || 1)) * escala;
-    if (renderer.getPixelRatio() === ratio) return;
+    const factor=escaladores[ajustes.graficos.escalador] ?? 1;
+    composer.renderToScreen = factor===1;
+    const ratio = Math.min(+ajustes.graficos.dprMax || 2, (factor<1?1:(+ajustes.vista.resolucion || 1)) * (window.devicePixelRatio || 1)) * (factor<1?1:escala);
+    const interno=ratio*factor*(factor<1?escala:1);
+    if (renderer.getPixelRatio() === ratio && prInterno===interno) return;
+    prInterno=interno;
     const tam = renderer.getSize(new THREE.Vector2());
     renderer.setPixelRatio(ratio);
-    composer.setPixelRatio(ratio);
+    composer.setPixelRatio(interno);
     redimensionar(tam.x, tam.y);
   }
   motor.avanzarTiempo = dt => {
@@ -1477,6 +1556,39 @@ export async function crearMotor(contenedor) {
   };
 
   const ocultados = [];
+  motor.mallaRT = cam => {
+    if (!cam.isPerspectiveCamera) throw Error('Selecciona una cámara en perspectiva.');
+    cam.updateMatrixWorld(true);
+    const rt=ajustes.raytracing, piezas=[];
+    let caras=0;
+    for (const o of objetos) {
+      if (esFijo(o) || !o.activo || o.oculto || !o.visible) continue;
+      o.malla.updateMatrixWorld(true);
+      o.malla.traverseVisible(m=>{
+        if (!m.isMesh || m.isInstancedMesh || m.material.visible===false) return;
+        const g=m.geometry, n=g.index?.count ?? g.attributes.position?.count ?? 0;
+        const start=g.drawRange.start, fin=Math.min(n,start+g.drawRange.count);
+        caras+=Math.floor((fin-start)/3);
+        piezas.push({m,g,start,fin});
+      });
+    }
+    if (!caras || caras>1e6) throw Error('La vista RTX admite de 1 a 1 000 000 de triángulos. Oculta parte del mapa si es necesario.');
+    const datos=new Float32Array(5+10*caras), p=new THREE.Vector3(), vista=new THREE.Matrix4();
+    datos.set([caras,rt.muestras,+rt.denoiser,cam.projectionMatrix.elements[5],+rt.sombras]);
+    let pos=5;
+    for (const {m,g,start,fin} of piezas) {
+      vista.multiplyMatrices(cam.matrixWorldInverse,m.matrixWorld);
+      for(let i=start;i+2<fin;i+=3) {
+        for(let j=0;j<3;j++){
+          m.getVertexPosition(g.index?g.index.getX(i+j):i+j,p).applyMatrix4(vista);
+          datos[pos++]=p.x; datos[pos++]=p.y; datos[pos++]=p.z+2.5;
+        }
+        const mat=Array.isArray(m.material)?m.material[g.groups.find(group=>i>=group.start && i<group.start+group.count)?.materialIndex]:m.material;
+        datos[pos++]=mat?.color?.getHex() ?? 0xaaaaaa;
+      }
+    }
+    return datos;
+  };
   function dibujar(cam, reloj, efectos = true) {
     renderer.info.reset();
     if (cielo.visible) cielo.position.copy(cam.position);
@@ -1550,7 +1662,7 @@ export async function crearMotor(contenedor) {
     const e = ajustes.efectos;
     const post = efectos && (e.bloom || e.ssao || e.dof || ssr.enabled || fxaa.enabled || vineta.enabled || granoPass.enabled || aberracionPass.enabled || colorPass.enabled);
     if (jugando && cam === camara) mostrarLotes();
-    if (!post) return renderer.render(escena, cam);
+    if (!post && (composer.renderToScreen || !efectos)) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam; ssr.camera = cam;
     for (const pass of [ssr, ssao]) {
@@ -1562,12 +1674,14 @@ export async function crearMotor(contenedor) {
       u.cameraInverseProjectionMatrix.value.copy(cam.projectionMatrixInverse);
     }
     composer.render();
+    if (!composer.renderToScreen) (fsr ??= crearFSR())(renderer,composer.readBuffer,ajustes.graficos.nitidezFSR);
   }
   function redimensionar(w, h) {
     if (!w || !h) return;
     camara.aspect = w / h; camara.updateProjectionMatrix();
     renderer.setSize(w, h); composer.setSize(w, h);
-    const pr = renderer.getPixelRatio();
+    const pr = prInterno;
+    motor.resolucionInterna = `${Math.floor(w*pr)} × ${Math.floor(h*pr)}`;
     fxaa.material.uniforms['resolution'].value.set(1 / (w * pr), 1 / (h * pr));
     colorPass.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
     // El mapa de sombras solo se actualiza cuando la escena cambia (lo activa el editor)
@@ -1699,6 +1813,17 @@ export function interfazJuego(motor, salir) {
     actualizarAviso();
   };
   const opciones = [];
+  const selectorFSR=document.createElement('select');
+  for (const n of Object.keys(escaladores)) selectorFSR.add(new Option(n,n));
+  const filaFSR=document.createElement('label');
+  filaFSR.className='fila'; filaFSR.append('Escalado',selectorFSR);
+  pausa.querySelector('[data-panel="graficos"]').prepend(filaFSR);
+  const mostrarEscala=()=>{
+    selectorFSR.value=motor.ajustes.graficos.escalador;
+    pausa.querySelector('#pause-resolucion').disabled=selectorFSR.value!=='Manual';
+  };
+  opciones.push(mostrarEscala);
+  selectorFSR.onchange=()=>{motor.ajustes.graficos.escalador=selectorFSR.value; mostrarEscala(); motor.aplicarAjustes();};
   function opcion(tab, etiqueta, seccion, clave, min, max, step) {
     const fila = document.createElement('label'), control = document.createElement('input');
     fila.className = 'fila';
@@ -1721,6 +1846,7 @@ export function interfazJuego(motor, salir) {
     pausa.querySelector(`[data-panel="${tab}"]`).append(fila);
   }
   opcion('graficos','Sombras','vista','sombras');
+  opcion('graficos','Nitidez FSR','graficos','nitidezFSR',0,1,0.05);
   opcion('graficos','Oclusión ambiental','efectos','ssao');
   opcion('graficos','Antialiasing FXAA','efectos','fxaa');
   opcion('graficos','Exposición','vista','exposicion',0.1,1.5,0.05);

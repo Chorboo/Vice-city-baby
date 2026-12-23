@@ -469,6 +469,7 @@ export function montarEscena(ed) {
   return {
     marcar, encuadrar, redibujar,
     centro: () => orbita.target.clone(),
+    get camara() { return camara; },
     get volando() { return !!volando; },
     alCambiarVista() { orbita.enabled = ed.vistaCentro === 'escena'; redimensionar(); colocarPivote(); },
     iniciar() { redimensionar(); renderer.setAnimationLoop(cuadro); }

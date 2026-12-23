@@ -10,10 +10,11 @@ layout(set = 0, binding = 2, rgba16f) uniform image2D historyImage;
 // for the 2060: one fresh sample plus 15 frames of history.
 void main() {
   ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  if (any(greaterThanEqual(pixel,imageSize(currentImage)))) return;
   vec4 current = imageLoad(currentImage, pixel);
   vec4 history = imageLoad(historyImage, pixel);
-  const float alpha = 0.0625;
-  vec4 result = mix(history, current, alpha);
+  float count = min(history.a+1.0,16.0);
+  vec4 result = vec4(mix(history.rgb,current.rgb,1.0/count),1.0);
   imageStore(currentImage, pixel, result);
-  imageStore(historyImage, pixel, result);
+  imageStore(historyImage, pixel, vec4(result.rgb,count));
 }

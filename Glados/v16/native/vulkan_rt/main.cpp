@@ -154,11 +154,14 @@ glados::vkrt::Scene parseScene(const std::string& json) {
 }
 
 int main(int argc, char** argv) {
+  const bool snapshot = argc>1 && std::string(argv[1])=="--mesh";
+  const bool test = argc>2 && std::string(argv[2])=="--test";
   if (!glfwInit()) {
     std::cerr << "GLFW initialization failed\n";
     return 1;
   }
   glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);
+  if (snapshot) glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
   GLFWwindow* window = glfwCreateWindow(1280, 720, "Glados - Vulkan RT", nullptr, nullptr);
   if (!window) {
     glfwTerminate();
@@ -170,18 +173,50 @@ int main(int argc, char** argv) {
     config.width = 1280;
     config.height = 720;
     config.raysPerPixel = 1; // RTX 2060 target: add temporal accumulation before raising this.
+    glados::vkrt::Scene preview;
+    if(snapshot) {
+      // Float32: número de caras, muestras, temporal, focal, sombras; luego XYZ × 3 y RGB24.
+      auto read=[](float* data,size_t n) {
+        if(!std::cin.read(reinterpret_cast<char*>(data),sizeof(float)*n)) throw std::runtime_error("Malla incompleta");
+        for(size_t i=0;i<n;++i) if(!std::isfinite(data[i])) throw std::runtime_error("Valor no finito");
+      };
+      float header[5]; read(header,5);
+      if(header[0]<1 || header[0]>1000000 || std::floor(header[0])!=header[0]) throw std::runtime_error("Limite de caras");
+      config.raysPerPixel=std::clamp(header[1],1.f,8.f);
+      config.enableTemporalDenoiser=header[2]!=0;
+      config.focal=std::clamp(header[3],.05f,50.f);
+      config.shadows=header[4]!=0;
+      auto& mesh=preview.meshes.emplace_back();
+      const auto count=static_cast<size_t>(header[0]);
+      mesh.vertices.resize(count*3); mesh.indices.resize(count*3); mesh.colors.resize(count);
+      std::cin.tie(nullptr);
+      for(size_t i=0;i<count;++i) {
+        float face[10]; read(face,10);
+        for(int j=0;j<3;j++){
+          auto k=3*i+j;
+          std::copy_n(face+3*j,3,mesh.vertices[k].position);
+          mesh.indices[k]=k;
+        }
+        mesh.colors[i]=std::clamp(face[9],0.f,16777215.f);
+      }
+      preview.instances.emplace_back();
+    }
     glados::vkrt::RtRenderer renderer(window, config);
     if (!renderer.supportsHardwareRayTracing())
       throw std::runtime_error("Hardware ray tracing is not available");
 
     std::string socketPath = "/tmp/glados-vulkan.sock";
     if (argc > 1) socketPath = argv[1];
-    std::thread server(socketServer, socketPath);
-    server.detach();
+    if(snapshot) {
+      renderer.uploadEditorPreview(preview);
+      if(!test) glfwShowWindow(window);
+    } else std::thread(socketServer, socketPath).detach();
+    unsigned frames=0;
     const auto start = std::chrono::steady_clock::now();
     std::string lastMessage;
     while (!glfwWindowShouldClose(window)) {
       glfwPollEvents();
+      if(glfwGetKey(window,GLFW_KEY_ESCAPE)==GLFW_PRESS) break;
       {
         std::lock_guard lock(messageMutex);
         if (!pendingMessage.empty() && pendingMessage != lastMessage) {
@@ -198,7 +233,9 @@ int main(int argc, char** argv) {
       if (width > 0 && height > 0) {
         renderer.drawFrame(std::chrono::duration<float>(
           std::chrono::steady_clock::now() - start).count());
-      }
+        if(++frames==1) std::cout<<"READY"<<std::endl;
+        if(test && frames==5) break;
+      } else glfwWaitEventsTimeout(.1);
     }
   } catch (const std::exception& error) {
     std::cerr << "Glados Vulkan RT error: " << error.what() << '\n';

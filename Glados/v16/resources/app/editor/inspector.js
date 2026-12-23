@@ -1,6 +1,7 @@
 // Panel Inspector: propiedades del objeto, de varios objetos, de un archivo o de la escena.
 import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio, ajustesPorDefecto, perfilGrafico } from '../runtime.js';
 import { $, el, boton, menu, pedir, campo, vector, componente, dialogo, icono } from './ui.js';
+import { accionesBase, escaladores } from '../runtime.js';
 
 const capas = ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'];
 const materiales = {
@@ -62,7 +63,54 @@ export function montarInspector(ed) {
     ed.proyecto.pintar();
     ed.proyecto.editar(ruta);
   };
+  function asignaciones(o) {
+    const global = motor.ajustes.entrada;
+    const mapa = structuredClone(o ? o.acciones ?? {} : global.acciones);
+    const filas = el('div'), aviso = el('div',{class:'aviso'});
+    const nuevo = el('input',{placeholder:'Ej. abrirPuerta'});
+    let captura;
+    const pintar = () => {
+      captura = null;
+      filas.replaceChildren();
+      const lista = o ? {...global.acciones,...mapa} : mapa;
+      for (const [n,[k,b]] of Object.entries(lista)) {
+        const tecla = boton(k || 'Sin tecla',()=>{ captura={n,b,tecla}; tecla.textContent='Pulsa una tecla…'; });
+        const pad=el('select',{onchange:()=>{ mapa[n]=[k,+pad.value]; pintar(); }});
+        for(let i=-1;i<32;i++) pad.add(new Option(i<0?'Sin mando':`B${i} ${['A / ×','B / ○','X / □','Y / △','LB','RB','LT','RT','Select','Start · pausa','L3','R3','↑','↓','←','→'][i]??''}`,i));
+        pad.value=b;
+        pad.options[10].disabled=true;
+        const fila=el('div',{style:'display:grid;grid-template-columns:1fr 145px 120px 90px;gap:6px;margin:6px 0;align-items:center'},
+          el('span',{},n+(o && !Object.hasOwn(mapa,n)?' · global':'')),tecla,pad,
+          boton(o?'Heredar':'Restaurar',()=>{
+            if(!o && Object.hasOwn(accionesBase(),n)) mapa[n]=accionesBase()[n]; else delete mapa[n];
+            pintar();
+          }));
+        filas.append(fila);
+      }
+    };
+    const agregar=()=> {
+      const n=nuevo.value.trim();
+      if(!/^[a-zA-Z][\w]{0,39}$/.test(n) || n in mapa || (o && n in global.acciones)) { aviso.textContent='Usa un nombre nuevo, sin espacios, que empiece por una letra.'; return; }
+      mapa[n]=['',-1]; nuevo.value=''; pintar();
+    };
+    const cuerpo=el('div',{style:'min-width:520px;max-height:65vh;overflow:auto'},
+      el('p',{},'Pulsa la tecla para cambiarla. Supr la borra. Start pausa la partida.'),
+      el('p',{},'En el script: api.pulsada("abrirPuerta", objeto)'),
+      filas,nuevo,boton('Añadir acción',agregar),aviso);
+    const d=dialogo(o?'Acciones · '+o.nombre:'Teclado y mando · Proyecto',cuerpo,[['Cancelar'],['Aplicar',()=>{
+      if(o) o.acciones=mapa; else global.acciones=mapa;
+      ed.anotar('Asignar controles'); ed.refrescar();
+    }]]);
+    d.addEventListener('keydown',e=>{
+      if(!captura || e.code==='Escape') return;
+      e.preventDefault(); e.stopPropagation();
+      if(e.ctrlKey || e.metaKey || e.repeat) return;
+      mapa[captura.n]=[e.code==='Delete'?'':e.code,captura.b]; pintar();
+    },true);
+    pintar();
+  }
   const anadibles = o => [
+    ['Script: acción de teclado y mando',()=>adjuntarPlantilla(o,'accion',`// Configura "usar" en Acciones del objeto.\nif (api.pulsada('usar', objeto)) {\n  api.mensaje(objeto.nombre, 2);\n  api.vibrar(100, 0.3);\n}\nif (api.accion('usar', objeto)) objeto.rot[1] += dt;\n`)],
     ['Cuerpo físico dinámico', () => { o.dinamico = true; o.solido = true; }],
     ['Luz', () => { o.luz = 15; }],
     ['Partículas', () => { o.particulas ??= componentesNuevos.particulas(); motor.montarParticulas(o); }],
@@ -118,7 +166,8 @@ export function montarInspector(ed) {
 
   function objeto(lista) {
     const o = lista.at(-1);
-    if (motor.esFijo(o)) return ajuste(o.tipo === 'jugador' ? 'Jugador' : 'Cámara');
+    const entradas=boton('Acciones del objeto · teclado y mando',()=>asignaciones(o));
+    if (motor.esFijo(o)) return [entradas,...o.scripts.map(ruta=>boton('Editar '+ruta,()=>ed.proyecto.editar(ruta))),...ajuste(o.tipo === 'jugador' ? 'Jugador' : 'Cámara')];
     const n = (nombre, clave, min, max, paso = 0.1, despues) => crearCampo(lista, nombre, 'numero', clave, { min, max, paso }, despues);
     const r = (nombre, clave, min, max, paso = 0.05) => crearCampo(lista, nombre, 'rango', clave, { min, max, paso });
     const c = (nombre, clave) => crearCampo(lista, nombre, 'color', clave);
@@ -127,7 +176,14 @@ export function montarInspector(ed) {
     const sobre = (dato, nombre, tipo, clave, op, despues = () => {}) =>
       campo(nombre, tipo, () => o[dato][clave], v => { o[dato][clave] = v; despues(o); }, cambiado(nombre), op);
 
-    const partes = [cabecera(lista)];
+    const partes = [cabecera(lista),entradas];
+    if (o.modelo && o.pieza<0) partes.push(comp('Animaciones del modelo',[
+      boton('Importar clips FBX / GLB / glTF / BVH',()=>ed.importarClips(o)),
+      campo('Al iniciar','lista',()=>o.clipInicial??'',v=>o.clipInicial=v,cambiado('Clip inicial'),{opciones:['',...motor.clips(o)]}),
+      campo('Repetir','booleano',()=>o.clipBucle!==false,v=>o.clipBucle=v,cambiado('Bucle')),
+      campo('Velocidad','numero',()=>o.clipVelocidad??1,v=>o.clipVelocidad=v,cambiado('Velocidad'),{min:0.01,max:10,paso:0.1}),
+      el('div',{class:'aviso'},'Usa un esqueleto compatible. Por script: api.reproducir(objeto, "Correr")')
+    ],'jugar'));
     const ejes = (nombre, ks, escala = 1, min) => vector(nombre, ['X', 'Y', 'Z'],
       k => (ks ? o[ks[k]] : o.rot[k]) * escala,
       (k, v) => lista.forEach(x => {
@@ -391,6 +447,10 @@ export function montarInspector(ed) {
         ])),
       ],
       'Entrada': () => [
+        tarjeta('Teclado y mando','Configura acciones globales y botones.','mover',()=>asignaciones()),
+        tarjeta('Mando y ejes','Zona muerta, dispositivo y flechas.','mover',()=>abrirVentana('Entrada · Mando',({ran,num,si})=>[
+          grupo('Mando','mover',[ran('entrada','Zona muerta','zona',0,0.8,0.01),num('entrada','Índice (-1 automático)','indice',-1,15,1),si('entrada','Mover con flechas','flechas')])
+        ])),
         tarjeta('Ratón y controles', 'Sensibilidad y opciones de entrada.', 'mover', () => abrirVentana('Entrada · Ratón', ({ran,si,num}) => [
           grupo('Ratón', 'mover', [ran('jugador','Sensibilidad','sensibilidad',0.001,0.02,0.001), si('jugador','Invertir eje Y','invertirY')]),
           grupo('Zoom', 'camara', [num('jugador','Zoom mínimo','zoomMin',1,20,0.5), num('jugador','Zoom máximo','zoomMax',5,80,0.5), ran('jugador','FOV primera persona','fovPrimera',40,120,1)]),
@@ -459,7 +519,9 @@ export function montarInspector(ed) {
       ],
       'Gráficos': () => [
         tarjeta('Calidad y pantalla', 'Resolución, DPR, tono y texturas.', 'luz', () => abrirVentana('Gráficos · Calidad', ({lis,ran,num,si}) => [
-          grupo('Imagen', 'camara', [lis('graficos','Mapa de tonos','tono',Object.keys(tonos||{ACES:'',AgX:'',Neutro:'',Lineal:'',Cineon:'',Realista:''})), ran('vista','Exposición','exposicion',0.1,3,0.01), ran('vista','Resolución interna','resolucion',0.5,2,0.05), lis('graficos','Límite DPR','dprMax',[1,1.5,2,3])]),
+          grupo('Imagen', 'camara', [lis('graficos','Mapa de tonos','tono',Object.keys(tonos)), ran('vista','Exposición','exposicion',0.1,1.5,0.01), ran('vista','Resolución manual','resolucion',0.5,2,0.05), lis('graficos','Límite DPR','dprMax',[1,1.5,2,3])]),
+          grupo('Escalado','camara',[lis('graficos','Método','escalador',Object.keys(escaladores)),ran('graficos','Nitidez RCAS','nitidezFSR',0,1,0.05),
+            el('div',{class:'aviso'},'FSR 1 sustituye la resolución manual. DLSS, FSR 3/4 y XeSS no están disponibles en este renderizador WebGL.')]),
           grupo('Texturas / detalle', 'material', [lis('graficos','Anisotropía','anisotropia',[1,2,4,8,16]), lis('graficos','Filtro textura','filtroTextura',['nearest','bilinear','trilinear','anisotropico']), si('graficos','Mipmaps','mipmaps'), si('graficos','Compresión BC7/ASTC','compresionTexturas'), ran('graficos','Resolución máxima textura','resolucionTextura',256,8192,256), si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas')]),
           grupo('Iluminación avanzada', 'luz', [si('graficos','Reflection probes','reflectionProbes'), num('graficos','Resolución probes','probeResolucion',64,1024,64), ran('graficos','Actualización probes','probeActualizacion',0,1,0.05), si('graficos','Oclusión por distancia','occlusionDistancia')]),
         ])),

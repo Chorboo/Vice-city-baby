@@ -156,6 +156,24 @@ function enviarEscenaVulkan(escena) {
   return true;
 }
 ipcMain.handle('vulkan-iniciar', () => iniciarVulkan());
+ipcMain.handle('vulkan-malla', async (event, datos) => {
+  const binario=localizarVulkan();
+  if (!binario) throw Error('No se encontró el ejecutable Vulkan.');
+  if (vulkanProcess) throw Error('Cierra la vista Vulkan anterior con Esc.');
+  if (!(datos instanceof Float32Array) || datos.length<15 || datos.length>10000005 || datos.length!==5+datos[0]*10)
+    throw Error('Malla no válida.');
+  return new Promise((resolve,reject)=>{
+    const p=vulkanProcess=spawn(binario,['--mesh'],{env:{...process.env,GLADOS_SHADER_DIR:path.join(path.dirname(binario),'shaders')}});
+    let log='';
+    const timer=setTimeout(()=>{p.kill();reject(Error('Tiempo agotado al inicializar Vulkan.'));},45000);
+    p.stderr.on('data',d=>{log=(log+d).slice(-2000);});
+    p.stdout.on('data',d=>{if(d.toString().includes('READY')) {clearTimeout(timer);resolve(log.match(/Glados Vulkan RT GPU: (.+)/)?.[1] || 'Vulkan KHR');}});
+    p.on('error',reject);
+    p.on('close',()=>{clearTimeout(timer); if(vulkanProcess===p)vulkanProcess=null; reject(Error(log || 'No se pudo iniciar Vulkan'));});
+    p.stdin.on('error',()=>{});
+    p.stdin.end(Buffer.from(datos.buffer,datos.byteOffset,datos.byteLength));
+  });
+});
 ipcMain.handle('vulkan-escena', (e, escena) => enviarEscenaVulkan(escena));
 ipcMain.handle('vulkan-estado', () => ({
   activo: !!(vulkanProcess && !vulkanProcess.killed), binario: localizarVulkan(), socket: vulkanSocketPath

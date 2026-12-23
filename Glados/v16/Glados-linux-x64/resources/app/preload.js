@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('disco', {
   motor: () => ipc.invoke('motor')
   ,exportarSteam: (html, nombre) => ipc.invoke('exportar-steam-linux', html, nombre)
   ,vulkan: {
+    malla: datos => ipc.invoke('vulkan-malla', datos),
     iniciar: () => ipc.invoke('vulkan-iniciar'),
     escena: escena => ipc.invoke('vulkan-escena', escena),
     estado: () => ipc.invoke('vulkan-estado')

@@ -16,6 +16,7 @@ struct Vertex {
 };
 
 struct Mesh {
+  std::vector<std::uint32_t> colors;
   std::vector<Vertex> vertices;
   std::vector<std::uint32_t> indices;
   bool dynamic = false;
@@ -44,6 +45,8 @@ struct RendererConfig {
   std::uint32_t raysPerPixel = 1;
   bool enableValidation = true;
   bool enableTemporalDenoiser = true;
+  float focal = 1.7f;
+  bool shadows = true;
 };
 
 class RtRenderer {

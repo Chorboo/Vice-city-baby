@@ -472,6 +472,25 @@ ed.exportarAnimaciones = () => {
   ed.descargar('animaciones.json', JSON.stringify({ version:1, animaciones: datos }, null, 2), 'application/json');
   ed.avisar(`Animaciones exportadas (${datos.length} objeto(s)).`);
 };
+ed.vistaRTX = async () => {
+  try {
+    if (!window.disco?.vulkan?.malla) throw Error('La vista RTX requiere Glados para Linux.');
+    if (motor.cargando) throw Error('Espera a que se carguen los modelos.');
+    const datos=motor.mallaRT(ed.vistaCentro==='juego'?motor.camara:ed.escena3d.camara);
+    const gpu=await window.disco.vulkan.malla(datos);
+    ed.avisar(`${gpu} · ${datos[0]} triángulos · Esc para cerrar`);
+  } catch(e) { ed.avisar(e.message); motor.registrar('error',e.message); }
+};
+ed.importarClips = o => elegirFichero('.glb,.gltf,.fbx,.bvh', true, async archivos => {
+  for (const f of archivos) {
+    try {
+      if (!o || motor.jugando || !motor.objetos.includes(o)) throw Error('Selecciona un modelo completo fuera de la partida.');
+      const nombres = await motor.importarClips(o,f.name,await f.arrayBuffer());
+      ed.anotar('Importar animaciones'); ed.refrescar();
+      ed.avisar('Clips añadidos: '+nombres.join(', '));
+    } catch (e) { ed.avisar(e.message); motor.registrar('error',f.name+': '+e.message); }
+  }
+});
 ed.importarAnimaciones = () => elegirFichero('.json', false, async ([f]) => {
   try {
     const datos = JSON.parse(await leerArchivo(f, true));
@@ -492,17 +511,18 @@ const menus = {
     { titulo:'Proyecto', items:[['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Abrir carpeta del proyecto', () => window.disco?.ver()]] },
     { titulo:'Guardar', items:[['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo], ['Guardar escena como...', () => ed.proyecto.guardarEscena()]] },
     { titulo:'Importar / Exportar', items:[['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Exportar build para Steam (Linux)', ed.exportarSteam], ['Captura de pantalla', ed.captura], ['Exportar animaciones (.json)', ed.exportarAnimaciones], ['Importar animaciones (.json)', ed.importarAnimaciones]] },
-    { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena]] },
+    { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena],['Importar clips al modelo seleccionado (FBX, GLB, glTF, BVH)',()=>ed.importarClips(ed.activo)]] },
   ]),
   Editar: () => abrirVentanaMenu('Editar', [
     { titulo:'Historial', items:[['Deshacer', () => ed.deshacer(-1), 'Ctrl+Z'], ['Rehacer', () => ed.deshacer(1), 'Ctrl+Y'], ['Historial...', ed.verHistorial]] },
     { titulo:'Portapapeles', items:[['Cortar', ed.cortar, 'Ctrl+X'], ['Copiar', ed.copiar, 'Ctrl+C'], ['Pegar', ed.pegar, 'Ctrl+V'], ['Duplicar', ed.duplicar, 'Ctrl+D'], ['Borrar', ed.borrar, 'Supr']] },
     { titulo:'Selección', items:[['Seleccionar todo', () => ed.seleccionar([...motor.objetos]), 'Ctrl+A'], ['Deseleccionar', () => ed.seleccionar([])]] },
-    { titulo:'Preferencias', items:[['Preferencias...', preferencias]] },
+    { titulo:'Preferencias', items:[['Teclado y mando',()=>ed.inspector.abrir('Entrada')],['Preferencias...', preferencias]] },
   ]),
   Objeto: () => abrirVentanaMenu('Crear objeto', categorias.map((c) => ({ titulo: c[0], items: c[1].map(n => [n, () => ed.crearPlantilla(n)]) }))),
   Componente: () => abrirVentanaMenu('Componentes', [{ titulo:'Añadir componente', items:(ed.inspector.menuComponentes?.() ?? []).filter(x=>x!=='-').map(([t,a,atajo])=>[t,a,atajo]) }]),
   Herramientas: () => abrirVentanaMenu('Herramientas', [
+    { titulo:'Vulkan RTX', items:[['Vista RTX de la escena · instantánea', ed.vistaRTX]] },
     { titulo:'Organizar', items:[['Agrupar en objeto vacío', ed.agrupar, 'Ctrl+G'], ['Apoyar en el suelo', ed.alSuelo, 'Fin'], ['Ajustar a la rejilla', ed.ajustarRejilla]] },
     { titulo:'Alinear / Distribuir', items:[['Alinear en X', () => ed.alinear('x')], ['Alinear en Y', () => ed.alinear('y')], ['Alinear en Z', () => ed.alinear('z')], ['Distribuir en X', () => ed.distribuir('x')], ['Distribuir en Z', () => ed.distribuir('z')]] },
     { titulo:'Repetir', items:[['Repetir en matriz...', ed.matriz], ['Repetir en círculo', ed.circulo], ['Esparcir 10 copias', ed.esparcir], ['Color aleatorio', ed.colorAleatorio]] },

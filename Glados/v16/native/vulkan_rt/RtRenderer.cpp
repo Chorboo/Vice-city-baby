@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdlib>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -235,6 +236,14 @@ void RtRenderer::selectPhysicalDevice() {
         return name == e.extensionName;
       });
     if (!supported) continue;
+    VkPhysicalDeviceSynchronization2Features sync{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES};
+    VkPhysicalDeviceBufferDeviceAddressFeatures addr{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_BUFFER_DEVICE_ADDRESS_FEATURES,&sync};
+    VkPhysicalDeviceAccelerationStructureFeaturesKHR accel{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR,&addr};
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR rt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR,&accel};
+    VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,&rt};
+    vkGetPhysicalDeviceFeatures2(candidate,&features);
+    if (props.apiVersion < VK_API_VERSION_1_3 || !rt.rayTracingPipeline || !accel.accelerationStructure ||
+        !addr.bufferDeviceAddress || !sync.synchronization2) continue;
     physicalDevice_ = candidate;
     graphicsFamily_ = *graphics;
     presentFamily_ = *present;
@@ -479,7 +488,7 @@ void RtRenderer::createOutputImages() {
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
     info.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
-                 VK_IMAGE_USAGE_SAMPLED_BIT;
+                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
     check(vkCreateImage(device_, &info, nullptr, &image), "vkCreateImage");
     VkMemoryRequirements req{};
     vkGetImageMemoryRequirements(device_, image, &req);
@@ -512,10 +521,11 @@ void RtRenderer::createOutputImages() {
 }
 
 void RtRenderer::createDescriptors() {
-  std::array<VkDescriptorSetLayoutBinding, 3> bindings{};
+  std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
   bindings[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
                  VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR};
-  bindings[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR};
+  bindings[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT};
+  bindings[3] = {3, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR};
   bindings[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
                  VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT};
   VkDescriptorSetLayoutCreateInfo layout{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -523,7 +533,8 @@ void RtRenderer::createDescriptors() {
   layout.pBindings = bindings.data();
   check(vkCreateDescriptorSetLayout(device_, &layout, nullptr, &rtSetLayout_),
         "vkCreateDescriptorSetLayout");
-  std::array<VkDescriptorPoolSize, 2> sizes = {
+  std::array<VkDescriptorPoolSize, 3> sizes = {
+    VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
     VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
     VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2}
   };
@@ -668,6 +679,30 @@ void RtRenderer::createTriangleFallbackScene() {
 void RtRenderer::uploadScene(const Scene& scene) {
   vkDeviceWaitIdle(device_);
   destroySceneResources();
+  historyInitialized_ = false;
+  struct Face { float x,y,z; std::uint32_t color; };
+  std::vector<Face> faces;
+  std::vector<std::uint32_t> offsets;
+  for (const auto& mesh : scene.meshes) {
+    offsets.push_back(faces.size());
+    for (size_t i=0;i+2<mesh.indices.size();i+=3) {
+      const auto* a=mesh.vertices.at(mesh.indices[i]).position;
+      const auto* b=mesh.vertices.at(mesh.indices[i+1]).position;
+      const auto* c=mesh.vertices.at(mesh.indices[i+2]).position;
+      const float x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2];
+      const float u=c[0]-a[0],v=c[1]-a[1],w=c[2]-a[2];
+      faces.push_back({y*w-z*v,z*u-x*w,x*v-y*u,mesh.colors.empty()?0xb8a080u:mesh.colors.at(i/3)});
+    }
+  }
+  const VkDeviceSize bytes=faces.size()*sizeof(Face);
+  auto faceBuffer=createBuffer(bytes,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT|VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT,0);
+  uploadBuffer(faces.data(),bytes,faceBuffer);
+  meshBuffers_.push_back(faceBuffer);
+  VkDescriptorBufferInfo faceInfo{faceBuffer.handle,0,bytes};
+  VkWriteDescriptorSet faceWrite{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,rtSet_,3,0,1,
+    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,nullptr,&faceInfo,nullptr};
+  vkUpdateDescriptorSets(device_,1,&faceWrite,0,nullptr);
   for (const auto& mesh : scene.meshes) {
     const VkDeviceSize vertexSize = mesh.vertices.size() * sizeof(Vertex);
     const VkDeviceSize indexSize = mesh.indices.size() * sizeof(std::uint32_t);
@@ -741,7 +776,7 @@ void RtRenderer::uploadScene(const Scene& scene) {
   for (const auto& instance : scene.instances) {
     VkAccelerationStructureInstanceKHR gpu{};
     std::memcpy(gpu.transform.matrix, instance.transform, sizeof(instance.transform));
-    gpu.instanceCustomIndex = instance.customIndex;
+    gpu.instanceCustomIndex = offsets.at(instance.mesh);
     gpu.mask = instance.mask;
     gpu.instanceShaderBindingTableRecordOffset = 0;
     gpu.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
@@ -895,12 +930,16 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     historyInitialized_ = true;
+  } else if (config_.enableTemporalDenoiser) {
+    barrierImage(command,historyImage_,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,VK_ACCESS_2_SHADER_STORAGE_READ_BIT|VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   }
   vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipeline_);
   vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipelineLayout_,
                           0, 1, &rtSet_, 0, nullptr);
   std::array<float, 4> push = {timeSeconds, static_cast<float>(config_.raysPerPixel),
-                               static_cast<float>(extent_.width), static_cast<float>(extent_.height)};
+                               config_.focal, config_.shadows ? 1.f : 0.f};
   vkCmdPushConstants(command, rtPipelineLayout_, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0,
                      sizeof(push), push.data());
   pfnCmdTraceRays(command, &raygenRegion_, &missRegion_, &hitRegion_, &callableRegion_,
@@ -953,12 +992,12 @@ void RtRenderer::drawFrame(float timeSeconds) {
   if (!hasScene_) return;
   Frame& frame = frames_[frameIndex_];
   check(vkWaitForFences(device_, 1, &frame.fence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-  check(vkResetFences(device_, 1, &frame.fence), "vkResetFences");
   std::uint32_t imageIndex = 0;
   VkResult acquire = vkAcquireNextImageKHR(device_, swapchain_, UINT64_MAX,
                                            frame.imageAvailable, VK_NULL_HANDLE, &imageIndex);
-  if (acquire == VK_ERROR_OUT_OF_DATE_KHR) return;
-  check(acquire, "vkAcquireNextImageKHR");
+  if (acquire == VK_ERROR_OUT_OF_DATE_KHR) { resize(config_.width,config_.height); return; }
+  if (acquire != VK_SUBOPTIMAL_KHR) check(acquire, "vkAcquireNextImageKHR");
+  check(vkResetFences(device_, 1, &frame.fence), "vkResetFences");
   check(vkResetCommandBuffer(frame.commandBuffer, 0), "vkResetCommandBuffer");
   VkCommandBufferBeginInfo begin{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
   check(vkBeginCommandBuffer(frame.commandBuffer, &begin), "vkBeginCommandBuffer");
@@ -974,7 +1013,9 @@ void RtRenderer::drawFrame(float timeSeconds) {
   VkPresentInfoKHR present{VK_STRUCTURE_TYPE_PRESENT_INFO_KHR};
   present.waitSemaphoreCount = 1; present.pWaitSemaphores = &frame.renderFinished;
   present.swapchainCount = 1; present.pSwapchains = &swapchain_; present.pImageIndices = &imageIndex;
-  vkQueuePresentKHR(presentQueue_, &present);
+  auto result=vkQueuePresentKHR(presentQueue_, &present);
+  if (result==VK_ERROR_OUT_OF_DATE_KHR || result==VK_SUBOPTIMAL_KHR) resize(config_.width,config_.height);
+  else check(result,"vkQueuePresentKHR");
   frameIndex_ = (frameIndex_ + 1) % static_cast<std::uint32_t>(frames_.size());
 }
 
