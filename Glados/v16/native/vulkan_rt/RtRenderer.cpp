@@ -595,7 +595,10 @@ void RtRenderer::createRayTracingPipeline() {
   const std::uint32_t stride = (handleSize + rtProperties_.shaderGroupHandleAlignment - 1) /
                                rtProperties_.shaderGroupHandleAlignment *
                                rtProperties_.shaderGroupHandleAlignment;
-  const VkDeviceSize sbtSize = stride * groups.size();
+  // `shaderGroupBaseAlignment` aligns the start of every SBT region. On
+  // Turing it is commonly 64 bytes while the handle stride is 32 bytes.
+  const std::uint32_t regionAlignment = rtProperties_.shaderGroupBaseAlignment;
+  const VkDeviceSize sbtSize = static_cast<VkDeviceSize>(regionAlignment) * groups.size();
   sbtBuffer_ = createBuffer(sbtSize, VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR |
                             VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                             VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
@@ -609,12 +612,12 @@ void RtRenderer::createRayTracingPipeline() {
   void* mapped = nullptr;
   check(vkMapMemory(device_, sbtBuffer_.memory, 0, sbtSize, 0, &mapped), "vkMapMemory");
   for (std::size_t i = 0; i < groups.size(); ++i)
-    std::memcpy(static_cast<std::uint8_t*>(mapped) + stride * i,
+    std::memcpy(static_cast<std::uint8_t*>(mapped) + regionAlignment * i,
                 handles.data() + handleSize * i, handleSize);
   vkUnmapMemory(device_, sbtBuffer_.memory);
   raygenRegion_ = {sbtBuffer_.address, stride, stride};
-  missRegion_ = {sbtBuffer_.address + stride, stride, stride};
-  hitRegion_ = {sbtBuffer_.address + stride * 2, stride, stride};
+  missRegion_ = {sbtBuffer_.address + regionAlignment, stride, stride};
+  hitRegion_ = {sbtBuffer_.address + regionAlignment * 2, stride, stride};
   callableRegion_ = {};
   vkDestroyShaderModule(device_, raygen, nullptr);
   vkDestroyShaderModule(device_, miss, nullptr);
@@ -904,12 +907,20 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
                                                   : VK_IMAGE_LAYOUT_UNDEFINED,
                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT,
                VK_PIPELINE_STAGE_2_TRANSFER_BIT, 0, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-  VkImageCopy copy{};
-  copy.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  copy.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  copy.extent = {extent_.width, extent_.height, 1};
-  vkCmdCopyImage(command, outputImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                 swapchainImages_[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &copy);
+  // The RT target is HDR (R16G16B16A16_SFLOAT), while the swapchain is usually
+  // BGRA8_SRGB. A raw vkCmdCopyImage between those formats is invalid and
+  // produces the striped/corrupted image seen on the first prototype. Blit
+  // performs the required format conversion and keeps the RT target HDR.
+  VkImageBlit blit{};
+  blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.srcOffsets[1] = {static_cast<std::int32_t>(extent_.width),
+                        static_cast<std::int32_t>(extent_.height), 1};
+  blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+  blit.dstOffsets[1] = {static_cast<std::int32_t>(extent_.width),
+                        static_cast<std::int32_t>(extent_.height), 1};
+  vkCmdBlitImage(command, outputImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                 swapchainImages_[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                 1, &blit, VK_FILTER_NEAREST);
   barrierImage(command, swapchainImages_[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, 0);

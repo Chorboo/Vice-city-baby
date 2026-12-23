@@ -1,0 +1,1 @@
+/usr/bin/c++ -Wl,--dependency-file=CMakeFiles/glados_vkrt.dir/link.d CMakeFiles/glados_vkrt.dir/main.cpp.o CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o -o glados_vkrt  /usr/lib/libvulkan.so /usr/lib/libglfw.so.3.5
