@@ -92,20 +92,25 @@ export function muestrear(clip, t) {
 }
 
 export const ajustesPorDefecto = () => ({
-  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20 },
-  vista: { fondo: '#202030', niebla: 0, nieblaColor: '#202030', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1 },
-  reflejos: { espejo: false, entorno: 0.4 },
+  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02 },
+  vista: { fondo: '#1a2230', niebla: 0, nieblaColor: '#1a2230', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
+  reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35 },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
     fxaa: true, vineta: true, vinetaOscuridad: 1.1, vinetaOffset: 0.1,
-    grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1 },
+    grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1,
+    nitidez: 0, scanlines: 0, posterizar: 0, tinte: '#ffffff', tinteFuerza: 0 },
   jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
-    camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true },
-  graficos: { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
+    camisa: '#2f8f8b', pantalon: '#1f2a36', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true,
+    sensibilidad: 0.005, invertirY: false, zoomMin: 2, zoomMax: 30, fovPrimera: 80, bob: 1 },
+  graficos: { tono: 'ACES', colorSol: '#fff2d6', ambiente: 0.55, colorAmbiente: '#9ec7ff', suelo: '#4a7a63', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
     umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
     sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
-    cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8 },
+    cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8,
+    rejillaColor: '#6a7a8a', rejillaOpacidad: 0.45 },
+  audio: { maestro: 1, musica: 0.8, efectos: 1, silencio: false },
+  depuracion: { mostrarFps: false, mostrarFisicas: false, mostrarLuces: false, mostrarEjes: true, pausaAlPerderFoco: false },
   sol: 2, fov: 75
 });
 
@@ -219,10 +224,14 @@ export async function crearMotor(contenedor) {
     fragmentShader: 'uniform sampler2D tDiffuse; uniform float cantidad; varying vec2 vUv; void main(){ vec2 d = (vUv - 0.5) * cantidad; gl_FragColor = vec4(texture2D(tDiffuse, vUv + d).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d).b, 1.0); }'
   });
   const colorPass = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, brillo: { value: 0 }, contraste: { value: 1 }, saturacion: { value: 1 } },
+    uniforms: { tDiffuse: { value: null }, brillo: { value: 0 }, contraste: { value: 1 }, saturacion: { value: 1 }, tinte: { value: new THREE.Color('#ffffff') }, tinteFuerza: { value: 0 }, posterizar: { value: 0 }, scanlines: { value: 0 }, tiempo: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float brillo; uniform float contraste; uniform float saturacion; varying vec2 vUv;
-      void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 rgb = c.rgb + brillo; rgb = (rgb - 0.5) * contraste + 0.5; float l = dot(rgb, vec3(0.2126,0.7152,0.0722)); rgb = mix(vec3(l), rgb, saturacion); gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float brillo; uniform float contraste; uniform float saturacion; uniform vec3 tinte; uniform float tinteFuerza; uniform float posterizar; uniform float scanlines; uniform float tiempo; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 rgb = c.rgb + brillo; rgb = (rgb - 0.5) * contraste + 0.5; float l = dot(rgb, vec3(0.2126,0.7152,0.0722)); rgb = mix(vec3(l), rgb, saturacion);
+      if (posterizar > 1.0) { float p = floor(posterizar); rgb = floor(rgb * p) / p; }
+      rgb = mix(rgb, rgb * tinte, clamp(tinteFuerza,0.0,1.0));
+      if (scanlines > 0.0) { float s = sin((vUv.y + tiempo*0.02) * 800.0) * 0.5 + 0.5; rgb *= 1.0 - s * scanlines * 0.25; }
+      gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
   });
   composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
   ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false;
@@ -249,21 +258,24 @@ export async function crearMotor(contenedor) {
     portal: [200, 900, 0.5], victoria: [523, 1046, 0.6], alarma: [700, 500, 0.4] };
   motor.sonidos = Object.keys(presets);
   function sonar(clip, volumen = 0.5, bucle = false) {
+    const cfg = ajustes.audio ?? { maestro: 1, efectos: 1, silencio: false };
+    const silencio = motor.silencio || !!cfg.silencio;
+    const vol = Math.min(1, volumen * (cfg.maestro ?? 1) * (cfg.efectos ?? 1));
     if (archivos[clip]) {
       const a = new Audio(archivos[clip]);
-      a.volume = Math.min(1, volumen); a.loop = bucle; a.muted = motor.silencio;
+      a.volume = vol; a.loop = bucle; a.muted = silencio;
       a.play().catch(() => {});
       sonando.push(a);
       return;
     }
     const p = presets[clip];
-    if (!p || motor.silencio) return;
+    if (!p || silencio || vol <= 0) return;
     audioCtx ??= new AudioContext();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
     o.type = 'square';
     o.frequency.setValueAtTime(p[0], t);
     o.frequency.exponentialRampToValueAtTime(p[1], t + p[2]);
-    g.gain.setValueAtTime(volumen * 0.2, t);
+    g.gain.setValueAtTime(vol * 0.2, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + p[2]);
     o.connect(g).connect(audioCtx.destination);
     o.start(t); o.stop(t + p[2]);
@@ -778,10 +790,12 @@ export async function crearMotor(contenedor) {
     const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
     if (sol.shadow.mapSize.x !== mapa) { sol.shadow.mapSize.set(mapa, mapa); sol.shadow.map?.dispose(); sol.shadow.map = null; }
     renderer.shadowMap.type = graficos.sombraTipo === 'dura' ? THREE.BasicShadowMap : graficos.sombraTipo === 'pcf' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    ambiente.intensity = graficos.ambiente;
+    ambiente.intensity = graficos.ambiente; ambiente.color.set(graficos.colorAmbiente ?? '#ffffff');
     escena.environmentIntensity = reflejos.entorno;
     const t = graficos.tamanoSuelo;
     suelo.scale.set(t, t, 1); espejo.scale.set(t, t, 1); rejilla.scale.set(t, 1, t);
+    rejilla.material.color?.set?.(graficos.rejillaColor ?? '#6a7a8a');
+    rejilla.material.opacity = graficos.rejillaOpacidad ?? 0.45; rejilla.material.transparent = (graficos.rejillaOpacidad ?? 0.45) < 1;
     suelo.visible = false;
     colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
@@ -792,9 +806,11 @@ export async function crearMotor(contenedor) {
     vineta.enabled = efectos.vineta !== false; vineta.uniforms.darkness.value = efectos.vinetaOscuridad ?? 1.1; vineta.uniforms.offset.value = efectos.vinetaOffset ?? 0.1;
     granoPass.enabled = !!efectos.grano; granoPass.uniforms.cantidad.value = Math.min(0.3, (efectos.grano ?? 0) / 100);
     aberracionPass.enabled = !!efectos.aberracion; aberracionPass.uniforms.cantidad.value = Math.min(0.02, (efectos.aberracion ?? 0) / 5000);
-    colorPass.enabled = !!(efectos.brilloImg || efectos.contraste !== 1 || efectos.saturacion !== 1);
+    colorPass.enabled = !!(efectos.brilloImg || efectos.contraste !== 1 || efectos.saturacion !== 1 || efectos.posterizar > 1 || efectos.scanlines > 0 || (efectos.tinteFuerza ?? 0) > 0);
     colorPass.uniforms.brillo.value = efectos.brilloImg ?? 0; colorPass.uniforms.contraste.value = efectos.contraste ?? 1; colorPass.uniforms.saturacion.value = efectos.saturacion ?? 1;
-    camara.fov = ajustes.fov; camara.updateProjectionMatrix();
+    colorPass.uniforms.tinte.value.set(efectos.tinte ?? '#ffffff'); colorPass.uniforms.tinteFuerza.value = efectos.tinteFuerza ?? 0;
+    colorPass.uniforms.posterizar.value = efectos.posterizar ?? 0; colorPass.uniforms.scanlines.value = efectos.scanlines ?? 0;
+    camara.fov = ajustes.fov; camara.near = vista.near ?? 0.1; camara.far = vista.far ?? 1000; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
     [piernaI, piernaD].forEach(x => x.children[0].material.color.set(jugador.pantalon));
@@ -858,7 +874,7 @@ export async function crearMotor(contenedor) {
   // Serialización (compatible con proyecto.json)
   const datosEscena = () => {
     const { sol: s, fov, ...resto } = ajustes;
-    return { version: 2, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
+    return { version: 3, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
   };
   const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
   function cargar(texto) {
@@ -867,7 +883,7 @@ export async function crearMotor(contenedor) {
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
     const base = ajustesPorDefecto();
-    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
+    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
     asegurarBase((d.version ?? 1) < 2);
@@ -1100,9 +1116,10 @@ export async function crearMotor(contenedor) {
     camara.lookAt(p.x, p.y + j.altura, p.z);
     camara.translateX(j.hombro);
     if (j.primera) {
+      camara.fov = j.fovPrimera ?? ajustes.fov; camara.updateProjectionMatrix();
       camara.position.set(p.x, p.y + 1.75 * j.escala, p.z);
       camara.rotation.set(-inclinacion + 0.35, giro, 0, 'YXZ');
-    }
+    } else if (camara.fov !== ajustes.fov) { camara.fov = ajustes.fov; camara.updateProjectionMatrix(); }
   }
 
   // Sincroniza efectos visuales y dibuja con la cámara indicada
@@ -1117,7 +1134,9 @@ export async function crearMotor(contenedor) {
     }
     personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
     if (granoPass.enabled) granoPass.uniforms.tiempo.value = reloj;
-    const post = efectos && (ajustes.efectos.bloom || ajustes.efectos.ssao || ajustes.efectos.dof || ajustes.efectos.fxaa !== false || ajustes.efectos.vineta !== false || ajustes.efectos.grano || ajustes.efectos.aberracion || ajustes.efectos.brilloImg || (ajustes.efectos.contraste ?? 1) !== 1 || (ajustes.efectos.saturacion ?? 1) !== 1);
+    if (colorPass.enabled) colorPass.uniforms.tiempo.value = reloj;
+    const e = ajustes.efectos;
+    const post = efectos && (e.bloom || e.ssao || e.dof || e.fxaa !== false || e.vineta !== false || e.grano || e.aberracion || e.brilloImg || (e.contraste ?? 1) !== 1 || (e.saturacion ?? 1) !== 1 || (e.posterizar ?? 0) > 1 || (e.scanlines ?? 0) > 0 || (e.tinteFuerza ?? 0) > 0);
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam;
@@ -1159,11 +1178,16 @@ export async function crearMotor(contenedor) {
   addEventListener('mousemove', e => {
     if (!jugando || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
     if (!document.pointerLockElement && e.buttons !== 1) return;
-    giro -= e.movementX * 0.005;
-    inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * 0.005, 0.05, 1.2);
+    const sens = ajustes.jugador.sensibilidad ?? 0.005;
+    const inv = ajustes.jugador.invertirY ? -1 : 1;
+    giro -= e.movementX * sens;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * sens * inv, 0.05, 1.2);
   });
   renderer.domElement.addEventListener('wheel', e => {
-    if (jugando) ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, 2, 30);
+    if (jugando) {
+      const min = ajustes.jugador.zoomMin ?? 2, max = ajustes.jugador.zoomMax ?? 30;
+      ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, min, max);
+    }
   }, { passive: true });
 
   Object.assign(motor, { crear, quitar, cambiarForma, aplicarFisica, aplicarAspecto, aplicarAjustes, montarParticulas,

@@ -111,11 +111,13 @@ export function montarEscena(ed) {
     new THREE.Vector3(Math.cos(i / 32 * Math.PI), 0, Math.sin(i / 32 * Math.PI))));
   let ayudaClave = '';
   function actualizarAyudas() {
-    const clave = [op.colisiones, op.gizmos, motor.objetos.length, ed.sel.map(o => `${o.uid}:${o.luz}:${o.alcanceLuz}:${o.comportamiento}:${o.alcance}`).join('|')].join('/');
+    const verCol = op.colisiones || !!motor.ajustes.depuracion?.mostrarFisicas;
+    const verGizmos = op.gizmos && (motor.ajustes.depuracion?.mostrarLuces !== false);
+    const clave = [verCol, verGizmos, motor.objetos.length, ed.sel.map(o => `${o.uid}:${o.luz}:${o.alcanceLuz}:${o.comportamiento}:${o.alcance}`).join('|')].join('/');
     if (clave === ayudaClave && !motor.arrastrando) return;
     ayudaClave = clave;
     colisiones.clear();
-    if (op.colisiones) for (const o of motor.objetos) {
+    if (verCol) for (const o of motor.objetos) {
       if (!o.solido || !o.activo || o.forma === 'vacio' || motor.esFijo(o)) continue;
       const exacta = (o.malla.userData.cajas?.length ?? 0) > 0;
       if (!exacta) { const l = new THREE.LineSegments(cubo, verde); l.position.set(o.x, o.y, o.z); l.scale.set(o.ancho, o.alto, o.fondo); colisiones.add(l); continue; }
@@ -126,11 +128,11 @@ export function montarEscena(ed) {
         l.matrixAutoUpdate = false; l.matrix.copy(h.matrixWorld); colisiones.add(l);
       });
     }
-    const sinMalla = op.gizmos ? motor.objetos.filter(o => o.forma === 'vacio' && o.activo && !o.oculto) : [];
+    const sinMalla = verGizmos ? motor.objetos.filter(o => o.forma === 'vacio' && o.activo && !o.oculto) : [];
     while (ayudas.children.length < sinMalla.length) ayudas.add(new THREE.LineSegments(cruz, lineaAyuda));
     ayudas.children.forEach((c, i) => { c.visible = !!sinMalla[i]; if (sinMalla[i]) c.position.copy(sinMalla[i].malla.position); });
     ejesLuz.clear();
-    if (!op.gizmos) return;
+    if (!verGizmos) return;
     for (const o of ed.sel) {
       const radio = o.luz ? o.alcanceLuz : o.comportamiento === 'enemigo' ? o.alcance : 0;
       if (!radio) continue;
@@ -330,7 +332,7 @@ export function montarEscena(ed) {
       o.malla.visible = false; ocultos.push(o);
     }
     const verRejilla = rejilla.visible;
-    rejilla.visible = verRejilla && op.rejilla;
+    rejilla.visible = verRejilla && op.rejilla && (motor.ajustes.graficos?.rejilla ?? true);
     const apagadas = [];
     if (!op.luces || op.modo === 'Sin luz') {
       escena.traverse(x => { if (x.isLight && x.visible) { x.visible = false; apagadas.push(x); } });
@@ -422,9 +424,10 @@ export function montarEscena(ed) {
   function rendimiento() {
     const media = tiempos.slice(-30).reduce((a, b) => a + b, 0) / Math.min(30, tiempos.length);
     const i = renderer.info;
+    const mostrar = op.stats || !!motor.ajustes.depuracion?.mostrarFps;
     const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
-    $('estadisticas').hidden = !op.stats;
-    if (op.stats) $('estadisticas').textContent = texto;
+    $('estadisticas').hidden = !mostrar;
+    if (mostrar) $('estadisticas').textContent = texto;
     if ($('rendimiento').hidden) return;
     $('datos-rendimiento').textContent = texto;
     const c = $('grafica'), x = c.getContext('2d');

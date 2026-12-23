@@ -430,7 +430,12 @@ const menus = {
     ['Distribuir en X', () => ed.distribuir('x')], ['Distribuir en Z', () => ed.distribuir('z')], '-',
     ['Repetir en matriz...', ed.matriz], ['Repetir en círculo', ed.circulo], ['Esparcir 10 copias', ed.esparcir], ['Color aleatorio', ed.colorAleatorio], '-',
     ['Guardar como prefab', () => ed.proyecto.crearPrefab()], ['Guardar material', () => ed.proyecto.crearMaterial()]],
-  Ventana: () => [ventanaAjustes('Jugador'), ventanaAjustes('Cámara'), ventanaAjustes('Mundo'), ventanaAjustes('Físicas'), ventanaAjustes('Iluminación'), ventanaAjustes('Gráficos'), ventanaAjustes('Render'), ventanaAjustes('Audio'), ventanaAjustes('Entrada'), ventanaAjustes('Depuración'), '-',
+  Ventana: () => [
+    ventanaAjustes('Jugador'), ventanaAjustes('Cámara'), ventanaAjustes('Entrada'), '-',
+    ventanaAjustes('Mundo'), ventanaAjustes('Físicas'), '-',
+    ventanaAjustes('Iluminación'), ventanaAjustes('Cielo'), ventanaAjustes('Niebla'), '-',
+    ventanaAjustes('Gráficos'), ventanaAjustes('Render'), ventanaAjustes('Audio'), '-',
+    ventanaAjustes('Depuración'), '-',
     ['Proyecto', () => ed.proyecto.pestana('proyecto')], ['Consola', () => ed.proyecto.pestana('consola')], ['Rendimiento', () => ed.proyecto.pestana('rendimiento')], '-',
     ['Tema Aurora (claro)', () => ed.tema('claro')], ['Tema Nebula (oscuro)', () => ed.tema('oscuro')]],
   Ayuda: () => [['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]]

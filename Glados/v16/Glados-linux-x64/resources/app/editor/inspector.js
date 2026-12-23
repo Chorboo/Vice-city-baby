@@ -265,6 +265,16 @@ export function montarInspector(ed) {
           si('vista', 'Usar niebla lineal', 'nieblaLineal'), num('vista', 'Niebla cerca', 'nieblaCerca', 0, 500, 1), num('vista', 'Niebla lejos', 'nieblaLejos', 1, 2000, 1)], 'escena'),
         s('Tiempo y ciclo', [ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día automático', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'paso')],
 
+      'Cielo': () => [
+        s('Fondo', [col('vista', 'Color de fondo', 'fondo'), f('graficos', 'Imagen HDR/skybox', 'lista', 'cieloImg', { opciones: imagenes })], 'escena'),
+        s('Cielo procedural', [si('graficos', 'Activar cielo procedural', 'cieloProcedural'), ran('graficos', 'Turbidez', 'turbidez', 0, 20, 0.1), ran('graficos', 'Rayleigh', 'rayleigh', 0, 4, 0.1), ran('graficos', 'Mie', 'mie', 0, 0.1, 0.001), ran('graficos', 'Dirección Mie', 'mieDir', 0, 1, 0.01)], 'sol'),
+        s('Hora solar', [ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo automático', 'cicloDia'), ran('efectos', 'Velocidad (horas/s)', 'velocidadDia', 0, 4, 0.1)], 'paso')],
+
+      'Niebla': () => [
+        s('Niebla exponencial', [ran('vista', 'Densidad', 'niebla', 0, 0.1, 0.002), col('vista', 'Color', 'nieblaColor')], 'escena'),
+        s('Niebla lineal', [si('vista', 'Activar modo lineal', 'nieblaLineal'), num('vista', 'Inicio (cerca)', 'nieblaCerca', 0, 500, 1), num('vista', 'Fin (lejos)', 'nieblaLejos', 1, 2000, 1)], 'escena'),
+        s('Consejo', [el('div', { class: 'aviso' }, 'Usa niebla lineal para niveles cerrados y exponencial para exteriores. El color suele combinar con el fondo/cielo.')], 'material')],
+
       'Gráficos': () => [
         s('Presets de calidad', [
           boton('Bajo (rendimiento)', () => { Object.assign(A.vista,{resolucion:0.75,sombras:true}); Object.assign(A.graficos,{dprMax:1,sombraTam:1024,sombraTipo:'dura',anisotropia:2}); Object.assign(A.efectos,{bloom:false,ssao:false,dof:false,fxaa:false,vineta:false,grano:0,aberracion:0}); motor.aplicarAjustes(); redibujar('Preset gráfico')(); }),
