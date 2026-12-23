@@ -4,7 +4,7 @@ import { muestrear, fotograma } from '../runtime.js';
 
 const curvas = ['suave', 'lineal', 'entrar', 'salir', 'rebote', 'elastico', 'salto'];
 const modos = [['bucle', 'En bucle'], ['una', 'Una vez'], ['vaiven', 'Ida y vuelta']];
-const inicios = [['jugar', 'Al jugar'], ['tocar', 'Al tocarlo'], ['script', 'Desde un script']];
+const inicios = [['jugar', 'Al jugar'], ['tocar', 'Al tocarlo'], ['usar', 'Con la tecla E'], ['script', 'Desde un script']];
 // Cada preajuste son cambios sobre el estado actual, repartidos por igual en la duración
 const preajustes = {
   Girar: b => [0, 1, 2].map(i => ({ rot: [b.rot[0], b.rot[1] + i * Math.PI, b.rot[2]], suave: 'lineal' })),

@@ -123,6 +123,7 @@ export function montarInspector(ed) {
     partes.push(comp('Transformar', [ejes('Posición', ['x', 'y', 'z']), ejes('Rotación', null, 180 / Math.PI), ejes('Escala', ['ancho', 'alto', 'fondo'], 1, 0.01)], 'mover'));
     partes.push(comp('Malla', [
       campo('Forma', 'lista', () => o.forma, v => lista.forEach(x => motor.cambiarForma(x, v)), cambiado('Forma'), { opciones: Object.keys(formas) }),
+      campo('Colisión', 'lista', () => o.colision, v => lista.forEach(x => { x.colision = v; aplicar(x); }), cambiado('Colisión'), { opciones: ['caja', 'malla'] }),
       b('Visible', 'visible'), b('Proyecta sombras', 'sombra'), b('Facetado', 'facetado'), b('Alambre', 'alambre'),
       o.modelo ? el('div', { class: 'campo' }, el('label', {}, 'Modelo'), el('span', {}, o.modelo)) : null
     ], 'cubo'));

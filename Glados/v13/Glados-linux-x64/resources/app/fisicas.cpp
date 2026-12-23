@@ -7,7 +7,7 @@ struct Cuerpo {
     float gravedad, rebote, friccion, masa;
     bool activo, dinamico, solido;
 };
-static Cuerpo c[2048];
+static Cuerpo c[8192];
 static float px, py, pz, pvy;            // personaje (pies)
 static bool suelo = true;
 static float G = -20, SALTO = 7;
@@ -25,7 +25,7 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
 }
 
 EXPORTAR int crear() {
-    for (int i = 0; i < 2048; i++) if (!c[i].activo) { c[i].activo = true; return i; }
+    for (int i = 0; i < 8192; i++) if (!c[i].activo) { c[i].activo = true; return i; }
     return -1;
 }
 EXPORTAR void quitar(int i) { c[i].activo = false; }
@@ -46,7 +46,7 @@ static void mover(int i, int eje, float dt) {
     if (v == 0) return;
     *pos[eje] += v * dt;
     bool choca = false;
-    for (int j = 0; a.solido && j < 2048; j++) {
+    for (int j = 0; a.solido && j < 8192; j++) {
         if (j == i || !solapa(a.x, a.y, a.z, a.w, a.h, a.d, c[j])) continue;
         float opos[] = { c[j].x, c[j].y, c[j].z }, otam[] = { c[j].w, c[j].h, c[j].d };
         float mio[] = { a.w, a.h, a.d };
@@ -65,9 +65,11 @@ static void moverPersonaje(int eje, float v, float dt) {
     float& p = eje == 0 ? px : pz;
     if (v == 0) return;
     p += v * dt;
-    for (int j = 0; j < 2048; j++) {
+    for (int j = 0; j < 8192; j++) {
         Cuerpo& o = c[j];
         if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o)) continue;
+        float cima = o.y + o.h/2;
+        if (suelo && !o.dinamico && cima - py <= 0.4f) { py = cima; continue; }
         float centro = eje == 0 ? o.x : o.z, tam = eje == 0 ? o.w : o.d;
         p = centro - (v > 0 ? 1 : -1) * (tam/2 + R);
         if (o.dinamico) (eje == 0 ? o.vx : o.vz) = v / o.masa;  // empujar
@@ -76,7 +78,7 @@ static void moverPersonaje(int eje, float v, float dt) {
 
 EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     if (dt > 0.05f) dt = 0.05f;
-    for (int i = 0; i < 2048; i++) {
+    for (int i = 0; i < 8192; i++) {
         if (!c[i].activo || !c[i].dinamico) continue;
         c[i].vy += G * c[i].gravedad * dt;
         mover(i, 0, dt); mover(i, 2, dt); mover(i, 1, dt);
@@ -87,7 +89,7 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     pvy += G * dt;
     py += pvy * dt;
     suelo = false;
-    for (int j = 0; j < 2048; j++) {
+    for (int j = 0; j < 8192; j++) {
         if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, c[j])) continue;
         if (pvy < 0) { py = c[j].y + c[j].h/2; suelo = true; }
         else py = c[j].y - c[j].h/2 - ALTO;

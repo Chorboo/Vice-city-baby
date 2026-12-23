@@ -240,6 +240,7 @@ function pintarHerramientas() {
     marcado(boton('', ed.pausar, { ico: 'pausa', titulo: 'Pausa (Ctrl+Mayús+P)' }), motor.pausado),
     boton('', ed.avanzar, { ico: 'paso', titulo: 'Avanzar un fotograma' }));
   $('g-derecha').replaceChildren(
+    boton('Importar Blender', ed.importarBlender),
     boton('Proyectos', ed.pantallaProyectos),
     boton('Guardar', ed.guardarAhora, { titulo: 'Ctrl+S' }),
     boton('Buscar (Ctrl+K)', abrirPaleta),
@@ -336,6 +337,20 @@ ed.importarJuego = () => elegirFichero('.html,.json', false, async ([f]) => {
     ed.proyecto.pintar(); ed.refrescar(); ed.anotar('Importar juego');
   } catch (e) { motor.registrar('error', 'No se pudo importar: ' + e.message); }
 });
+ed.importarBlender = () => elegirFichero('.glb,.fbx,.obj', false, async ([f]) => {
+  ed.parar();
+  const ruta = ed.proyecto.rutaLibre('modelos/' + f.name.replace(/\.\w+$/, ''), f.name.match(/\.\w+$/)[0].toLowerCase());
+  try {
+    motor.archivos['modelos/'] ??= '';
+    motor.archivos[ruta] = /\.obj$/i.test(ruta) ? await f.text() : await new Promise((ok, mal) => {
+      const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = () => mal(l.error); l.readAsDataURL(f);
+    });
+    ed.avisar('Separando el modelo en piezas…');
+    const nuevos = await motor.importarPiezas(ruta);
+    ed.proyecto.pintar(); ed.seleccionar(nuevos[0]); ed.escena3d.encuadrar(); ed.anotar('Importar de Blender');
+    ed.avisar(`${nuevos.length - 1} pieza(s) importada(s)`);
+  } catch (e) { motor.registrar('error', 'No se pudo importar el modelo: ' + e.message); }
+});
 ed.importarArchivos = () => elegirFichero('image/*,audio/*,.js,.txt,.json,.glb,.gltf,.obj,.fbx,.stl', true, lista => ed.proyecto.importar(lista));
 ed.captura = () => ed.descargar('captura.png', motor.renderer.domElement.toDataURL('image/png'));
 ed.nuevaEscena = async () => {
@@ -352,7 +367,7 @@ const ventanaAjustes = n => [n, () => ed.verAjuste(n)];
 const menus = {
   Archivo: () => [['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo],
     ['Abrir carpeta del proyecto', () => window.disco?.ver()], '-', ['Nueva escena', ed.nuevaEscena], ['Guardar escena como...', () => ed.proyecto.guardarEscena()],
-    '-', ['Importar archivos...', ed.importarArchivos], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Captura de pantalla', ed.captura]],
+    '-', ['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Captura de pantalla', ed.captura]],
   Editar: () => [['Deshacer', () => ed.deshacer(-1), 'Ctrl+Z'], ['Rehacer', () => ed.deshacer(1), 'Ctrl+Y'], ['Historial...', ed.verHistorial], '-',
     ['Cortar', ed.cortar, 'Ctrl+X'], ['Copiar', ed.copiar, 'Ctrl+C'], ['Pegar', ed.pegar, 'Ctrl+V'], ['Duplicar', ed.duplicar, 'Ctrl+D'], ['Borrar', ed.borrar, 'Supr'], '-',
     ['Seleccionar todo', () => ed.seleccionar([...motor.objetos]), 'Ctrl+A'], ['Deseleccionar', () => ed.seleccionar([])], '-', ['Preferencias...', preferencias]],
@@ -385,7 +400,7 @@ function atajos() {
   dialogo('Atajos de teclado', tabla([['Q W E R', 'Mano, mover, rotar, escalar'], ['Botón derecho + WASD', 'Volar por la escena'], ['Rueda', 'Acercar o alejar'],
     ['F', 'Encuadrar selección'], ['F2', 'Renombrar'], ['Z / X', 'Centro o pivote / global o local'], ['Ctrl+clic', 'Selección múltiple'],
     ['Ctrl+P', 'Jugar o parar'], ['Ctrl+K', 'Buscar acciones y objetos'], ['Jugando: WASD, Espacio, Mayús', 'Moverse, saltar, correr'],
-    ['Jugando: Q / G', 'Disparar / empujar'], ['Jugando: Esc', 'Parar']]));
+    ['Jugando: Q / G / E', 'Disparar / empujar / usar'], ['Jugando: Esc', 'Parar']]));
 }
 function guiaScripts() {
   dialogo('Guía de scripts', tabla([['Variables', 'objeto, dt, objetos, personaje, teclas, estado, api'], ['api.registrar(texto)', 'Escribe en la consola'],

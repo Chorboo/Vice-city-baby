@@ -50,7 +50,7 @@ export const porDefecto = () => ({
   alambre: false, facetado: false, sombra: true, visible: true,
   luz: 0, colorLuz: '#ffddaa', alcanceLuz: 0,
   giroX: 0, giroY: 0, giroZ: 0, vaivenX: 0, vaivenY: 0, vaivenZ: 0, ritmo: 1,
-  anims: [], modelo: '', mapa: false, scripts: [], props: {},
+  anims: [], pieza: -1, colision: 'caja', modelo: '', mapa: false, scripts: [], props: {},
   particulas: null, audio: null, rotulo: null, generador: null, vidaUtil: 0
 });
 
@@ -281,18 +281,58 @@ export async function crearMotor(contenedor) {
     (o.malla.userData.cajas ?? []).forEach(i => fisicas.quitar(i));
     o.malla.userData.cajas = [];
   }
+  function voxelizar(mallas, limites) {
+    const min = limites.min, tam = limites.getSize(new THREE.Vector3());
+    let lado = Math.max(0.25, Math.max(tam.x, tam.z) / 64), celdas;
+    const v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], p = new THREE.Vector3();
+    for (;; lado *= 1.5) {
+      const alto = Math.min(lado, 0.2 * Math.max(1, lado));
+      celdas = new Set();
+      for (const h of mallas) {
+        const pos = h.geometry.attributes.position, ind = h.geometry.index;
+        for (let t = 0; t < (ind ?? pos).count; t += 3) {
+          v.forEach((q, k) => q.fromBufferAttribute(pos, ind ? ind.getX(t + k) : t + k).applyMatrix4(h.matrixWorld));
+          const n = Math.min(200, Math.ceil(Math.max(v[0].distanceTo(v[1]), v[0].distanceTo(v[2]), v[1].distanceTo(v[2])) / (alto * 0.7)) || 1);
+          for (let a = 0; a <= n; a++) for (let b = 0; a + b <= n; b++) {
+            p.copy(v[0]).multiplyScalar(1 - (a + b) / n).addScaledVector(v[1], a / n).addScaledVector(v[2], b / n).sub(min);
+            celdas.add([Math.floor(p.x / lado - 1e-4), Math.floor(p.y / alto - 1e-4), Math.floor(p.z / lado - 1e-4)].map(c => Math.max(0, c)).join());
+          }
+        }
+      }
+      // Une celdas contiguas en X y después en Z
+      const cajas = [], libres = new Set(celdas);
+      for (const clave of [...celdas].map(c => c.split(',').map(Number)).sort((a, b) => a[1] - b[1] || a[2] - b[2] || a[0] - b[0])) {
+        const [x, y, z] = clave;
+        if (!libres.has(clave.join())) continue;
+        let w = 1, d = 1;
+        while (libres.has([x + w, y, z].join())) w++;
+        while (Array.from({ length: w }, (_, k) => libres.has([x + k, y, z + d].join())).every(Boolean)) d++;
+        for (let k = 0; k < w; k++) for (let l = 0; l < d; l++) libres.delete([x + k, y, z + l].join());
+        const b = new THREE.Box3(new THREE.Vector3(x * lado, y * alto, z * lado).add(min), new THREE.Vector3((x + w) * lado, (y + 1) * alto, (z + d) * lado).add(min));
+        cajas.push(b.intersect(limites));
+      }
+      if (cajas.length <= 600) return cajas;
+    }
+  }
   function cajasMapa(o) {
+    const activa = (o.mapa || o.colision === 'malla') && o.activo && o.solido && !o.dinamico;
+    const clave = activa ? huella(o) + o.malla.children.length : '';
+    if (o.malla.userData.claveCol === clave) return;
+    o.malla.userData.claveCol = clave;
     soltarCajas(o);
-    if (!o.mapa || !o.activo) return;
+    if (!activa) return;
     o.malla.updateMatrixWorld(true);
-    o.malla.traverse(h => {
-      if (h === o.malla || !h.isMesh) return;
-      const b = new THREE.Box3().setFromObject(h), t = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3());
-      const i = fisicas.crear();
-      if (i < 0) return;
-      fisicas.config(i, c.x, c.y, c.z, t.x, t.y, t.z, false, true, 0, 0, 0, 1);
+    const mallas = [];
+    o.malla.traverse(h => { if (h.isMesh && (h !== o.malla || !o.modelo)) mallas.push(h); });
+    if (!mallas.length) return;
+    const limites = new THREE.Box3();
+    mallas.forEach(h => limites.expandByObject(h));
+    for (const b of voxelizar(mallas, limites)) {
+      const t = b.getSize(new THREE.Vector3()), c = b.getCenter(new THREE.Vector3()), i = fisicas.crear();
+      if (i < 0) return motor.registrar('aviso', 'Demasiadas colisiones: simplifica ' + o.nombre);
+      fisicas.config(i, c.x, c.y, c.z, Math.max(0.05, t.x), Math.max(0.05, t.y), Math.max(0.05, t.z), false, true, 0, 0, 0, 1);
       o.malla.userData.cajas.push(i);
-    });
+    }
   }
 
   function aplicarFisica(o) {
@@ -312,16 +352,16 @@ export async function crearMotor(contenedor) {
       return;
     }
     fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.dinamico && o.activo,
-      o.solido && o.activo && o.forma !== 'vacio', o.gravedad, o.rebote, o.friccion, o.masa);
+      o.solido && o.activo && o.forma !== 'vacio' && (o.dinamico || (o.colision !== 'malla' && !o.mapa)), o.gravedad, o.rebote, o.friccion, o.masa);
     o.malla.position.set(o.x, o.y, o.z);
     o.malla.scale.set(o.ancho, o.alto, o.fondo);
     // Al jugar solo se pisa el giro si cambia el dato, para respetar lo que hagan los scripts
     const giroDato = o.rot.join();
     if (!jugando || o.rotVista !== giroDato) { o.malla.rotation.set(...o.rot); o.rotVista = giroDato; }
     o.huella = huella(o);
-    if (o.mapa) cajasMapa(o);
+    cajasMapa(o);
   }
-  const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot].join();
+  const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot, o.colision, o.mapa].join();
 
   function aplicarAspecto(o) {
     const m = o.malla.material;
@@ -425,19 +465,32 @@ export async function crearMotor(contenedor) {
     aplicarFisica(o); aplicarAspecto(o);
   }
 
-  async function abrirModelo(n) {
+  const mallasDe = m => { const l = []; m.updateMatrixWorld(true); m.traverse(h => { if (h.isMesh) l.push(h); }); return l; };
+  const suelta = h => new THREE.Mesh(h.geometry.clone().applyMatrix4(h.matrixWorld), h.material);
+  const abiertos = new Map();
+  function abrirModelo(n) {
+    const clave = n + archivos[n].length;
+    if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
+    return abiertos.get(clave);
+  }
+  async function leerModelo(n) {
     const texto = !archivos[n].startsWith('data:');
     const d = texto ? archivos[n] : await (await fetch(archivos[n])).arrayBuffer();
     if (/\.obj$/i.test(n)) return new OBJLoader().parse(d);
     if (/\.fbx$/i.test(n)) return new FBXLoader().parse(d, '');
     if (/\.stl$/i.test(n)) return new THREE.Mesh(new STLLoader().parse(d), new THREE.MeshStandardMaterial({ color: 0xbbbbbb }));
-    return (await new GLTFLoader().parseAsync(d, '')).scene;
+    const g = await new GLTFLoader().parseAsync(d, '');
+    g.scene.animations = g.animations;
+    return g.scene;
   }
 
   async function cargarModelo(o) {
     if (!archivos[o.modelo]) return motor.registrar('aviso', 'Falta el modelo ' + o.modelo);
     try {
-      const m = await abrirModelo(o.modelo);
+      const entero = await abrirModelo(o.modelo);
+      const h = o.pieza >= 0 ? mallasDe(entero)[o.pieza] : null;
+      if (o.pieza >= 0 && !h) return motor.registrar('aviso', 'El modelo ya no tiene la pieza de ' + o.nombre);
+      const m = h ? suelta(h) : entero.clone();
       if (!objetos.includes(o)) return;
       const limites = new THREE.Box3().setFromObject(m), t = limites.getSize(new THREE.Vector3()), c = limites.getCenter(new THREE.Vector3());
       const g = new THREE.Group();
@@ -448,11 +501,55 @@ export async function crearMotor(contenedor) {
       o.malla.add(g);
       if (o.nuevo) {
         delete o.nuevo;
-        Object.assign(o, { ancho: t.x || 1, alto: t.y || 1, fondo: t.z || 1, y: (t.y || 1) / 2 });
+        Object.assign(o, { ancho: t.x || 1, alto: t.y || 1, fondo: t.z || 1, y: (t.y || 1) / 2 }, o.pieza >= 0 ? { x: c.x, y: c.y, z: c.z } : {});
       }
       aplicarFisica(o);
       motor.alModelo(o);
     } catch (e) { motor.registrar('error', 'No se pudo cargar ' + o.modelo + ': ' + e.message); }
+  }
+
+  // Las animaciones de Blender se muestrean y pasan al Animator de cada pieza
+  function animacionesDe(modelo, malla, o) {
+    const base = malla.matrixWorld.clone(), inversa = base.clone().invert(), salida = [];
+    for (const clip of modelo.animations ?? []) {
+      const mezcla = new THREE.AnimationMixer(modelo), accion = mezcla.clipAction(clip), n = Math.min(48, Math.max(8, Math.ceil(clip.duration * 12)));
+      accion.play();
+      const claves = [];
+      let antes = [0, 0, 0], mueve = false;
+      for (let i = 0; i <= n; i++) {
+        accion.time = i / n * clip.duration; mezcla.update(0); modelo.updateMatrixWorld(true);
+        const delta = malla.matrixWorld.clone().multiply(inversa), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+        delta.decompose(p, q, s);
+        if (delta.elements.some((e, k) => Math.abs(e - (k % 5 ? 0 : 1)) > 1e-3)) mueve = true;
+        const e = new THREE.Euler().setFromQuaternion(q);
+        antes = [e.x, e.y, e.z].map((a, k) => a + Math.round((antes[k] - a) / (2 * Math.PI)) * 2 * Math.PI);
+        const c = new THREE.Vector3(o.x, o.y, o.z).applyMatrix4(delta);
+        claves.push({ ...fotograma(o), t: i / n * clip.duration, suave: 'lineal', x: c.x, y: c.y, z: c.z, rot: antes, ancho: o.ancho * s.x, alto: o.alto * s.y, fondo: o.fondo * s.z });
+      }
+      accion.stop(); mezcla.uncacheRoot(modelo); modelo.updateMatrixWorld(true);
+      if (mueve) salida.push({ nombre: clip.name, duracion: clip.duration || 1, modo: 'bucle', inicio: 'jugar', claves });
+    }
+    return salida;
+  }
+
+  // Cada malla del archivo pasa a ser un objeto. Prefijos: col_ invisible, din_ se mueve, nc_ sin colisión
+  async function importarPiezas(ruta) {
+    const modelo = await abrirModelo(ruta), mallas = mallasDe(modelo);
+    if (!mallas.length) throw new Error('El archivo no tiene mallas');
+    const grupo = crear({ nombre: ruta.split('/').pop().replace(/\.\w+$/, ''), forma: 'vacio', solido: false, y: 0 });
+    const piezas = [];
+    for (const [i, h] of mallas.entries()) {
+      const nombre = h.name || 'Pieza ' + (i + 1), din = /^din_/i.test(nombre);
+      const o = crear({ nombre, padre: grupo?.uid, dinamico: din, colision: din ? 'caja' : 'malla',
+        solido: !/^nc_/i.test(nombre), visible: !/^col_/i.test(nombre), rebote: 0.1 });
+      if (!o) break;
+      Object.assign(o, { modelo: ruta, pieza: i, nuevo: true });
+      await cargarModelo(o);
+      o.anims = animacionesDe(modelo, h, o);
+      aplicarAspecto(o);
+      piezas.push(o);
+    }
+    return [grupo, ...piezas].filter(Boolean);
   }
 
   // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
@@ -782,6 +879,10 @@ export async function crearMotor(contenedor) {
         dinamico: true, color: '#ffcc33', masa: 0.5, vidaUtil: 6 });
       if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
     }
+    if (e.code === 'KeyE') for (const o of objetos) {
+      if (Math.hypot(Math.max(0, Math.abs(o.x - p.x) - o.ancho / 2), Math.max(0, Math.abs(o.z - p.z) - o.fondo / 2)) > 1.5) continue;
+      for (const clip of o.anims ?? []) if (clip.inicio === 'usar') (o.relojes ??= {})[clip.nombre] = 0;
+    }
     if (e.code === 'KeyG' && ajustes.jugador.empuje) for (const o of objetos)
       if (o.dinamico && Math.hypot(o.x - p.x, o.z - p.z) < 5) fisicas.lanzar(o.id, x * 12, 8, z * 12);
   });
@@ -798,7 +899,7 @@ export async function crearMotor(contenedor) {
   }, { passive: true });
 
   Object.assign(motor, { crear, quitar, cambiarForma, aplicarFisica, aplicarAspecto, aplicarAjustes, montarParticulas,
-    montarRotulo, asegurarBase, esFijo, serializar, cargar, jugar, parar, simular, camaraDeJuego, dibujar, redimensionar, horaDelDia });
+    montarRotulo, importarPiezas, asegurarBase, esFijo, serializar, cargar, jugar, parar, simular, camaraDeJuego, dibujar, redimensionar, horaDelDia });
   aplicarAjustes();
   return motor;
 }
