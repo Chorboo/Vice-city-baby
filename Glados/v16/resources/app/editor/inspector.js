@@ -451,7 +451,15 @@ export function montarInspector(ed) {
       ],
       'Render': () => [
         tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran}) => [
-          grupo('Bloom', 'luz', [si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01)]),
+          grupo('Bloom', 'luz', [
+            si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01),
+            boton('Corregir sobreexposición', () => {
+              const b = window.__gladosBorrador; if (!b) return;
+              b.vista.exposicion = 0.8; b.graficos.umbral = 1.2; b.graficos.ambiente = 0.35;
+              b.efectos.bloom = false; b.efectos.fuerza = 0.25; b.reflejos.entorno = 0.35;
+              ed.avisar('Iluminación equilibrada en el borrador. Pulsa Aplicar cambios.');
+            }),
+          ]),
           grupo('SSAO / DOF / AA', 'camara', [si('efectos','SSAO','ssao'), ran('efectos','Radio SSAO','ssaoRadio',0.5,16,0.5), ran('efectos','Intensidad SSAO','ssaoIntensidad',0,4,0.1), si('efectos','DOF','dof'), ran('efectos','Foco DOF','dofFoco',1,200,1), ran('efectos','Apertura DOF','dofApertura',0.00001,0.001,0.00001), ran('efectos','Max blur DOF','dofMax',0,0.05,0.001), si('efectos','FXAA','fxaa')]),
           grupo('Sombras avanzadas', 'sol', [si('raytracing','Sombras RT','sombras'), ran('raytracing','Distancia sombras RT','distancia',1,500,1), lis('graficos','Cascadas de sombra','cascadas',[1,2,3,4]), si('graficos','Contact shadows','contactShadows'), ran('graficos','Fuerza contact shadows','contactShadowFuerza',0,2,0.01)]),
         ])),

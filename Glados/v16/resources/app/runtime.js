@@ -807,15 +807,16 @@ export async function crearMotor(contenedor) {
     if (vista.nieblaLineal) { escena.fog = new THREE.Fog(vista.nieblaColor ?? vista.fondo, vista.nieblaCerca, vista.nieblaLejos); }
     else { escena.fog = new THREE.FogExp2(vista.nieblaColor ?? vista.fondo, vista.niebla); }
     renderer.toneMapping = tonos[graficos.tono] ?? THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = vista.exposicion;
+    renderer.toneMappingExposure = THREE.MathUtils.clamp(Number(vista.exposicion) || 1, 0.1, 1.5);
     renderer.setPixelRatio(Math.min(graficos.dprMax ?? 2, (vista.resolucion ?? 1) * (window.devicePixelRatio || 1)));
     sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
     sol.shadow.radius = graficos.sombraSuave;
     const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
     if (sol.shadow.mapSize.x !== mapa) { sol.shadow.mapSize.set(mapa, mapa); sol.shadow.map?.dispose(); sol.shadow.map = null; }
     renderer.shadowMap.type = graficos.sombraTipo === 'dura' ? THREE.BasicShadowMap : graficos.sombraTipo === 'pcf' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    ambiente.intensity = graficos.ambiente; ambiente.color.set(graficos.colorAmbiente ?? '#ffffff');
-    escena.environmentIntensity = reflejos.entorno;
+    ambiente.intensity = THREE.MathUtils.clamp(Number(graficos.ambiente) || 0, 0, 2);
+    ambiente.color.set(graficos.colorAmbiente ?? '#ffffff');
+    escena.environmentIntensity = THREE.MathUtils.clamp(Number(reflejos.entorno) || 0, 0, 1.5);
     const t = graficos.tamanoSuelo;
     suelo.scale.set(t, t, 1); espejo.scale.set(t, t, 1); rejilla.scale.set(t, 1, t);
     rejilla.material.color?.set?.(graficos.rejillaColor ?? '#6a7a8a');
@@ -823,7 +824,12 @@ export async function crearMotor(contenedor) {
     suelo.visible = false;
     colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
-    brillo.enabled = !!efectos.bloom; brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
+    // Varias luces importadas y un bloom bajo pueden saturar todo el viewport.
+    // Se conservan los controles, pero con límites seguros para evitar blanco total.
+    brillo.enabled = !!efectos.bloom;
+    brillo.strength = THREE.MathUtils.clamp(Number(efectos.fuerza) || 0, 0, 1.25);
+    brillo.threshold = Math.max(1, Number(graficos.umbral) || 0.85);
+    brillo.radius = THREE.MathUtils.clamp(Number(graficos.radio) || 0, 0, 1);
     ssao.enabled = !!efectos.ssao; ssao.kernelRadius = efectos.ssaoRadio ?? 4; ssao.output = SSAOPass.OUTPUT.Default; ssao.minDistance = 0.005; ssao.maxDistance = 0.1;
     dof.enabled = !!efectos.dof; dof.materialBokeh.uniforms.focus.value = efectos.dofFoco ?? 18; dof.materialBokeh.uniforms.aperture.value = efectos.dofApertura ?? 0.00008; dof.materialBokeh.uniforms.maxblur.value = efectos.dofMax ?? 0.01;
     // El editor sigue usando WebGL para interacción. Mientras la superficie
