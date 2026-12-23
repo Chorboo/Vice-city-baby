@@ -11,6 +11,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
 import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { SSRPass } from 'three/addons/postprocessing/SSRPass.js';
 import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
@@ -227,17 +228,21 @@ export async function crearMotor(contenedor) {
     fragmentShader: 'uniform sampler2D tDiffuse; uniform float cantidad; varying vec2 vUv; void main(){ vec2 d = (vUv - 0.5) * cantidad; gl_FragColor = vec4(texture2D(tDiffuse, vUv + d).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d).b, 1.0); }'
   });
   const colorPass = new ShaderPass({
-    uniforms: { tDiffuse: { value: null }, brillo: { value: 0 }, contraste: { value: 1 }, saturacion: { value: 1 }, tinte: { value: new THREE.Color('#ffffff') }, tinteFuerza: { value: 0 }, posterizar: { value: 0 }, scanlines: { value: 0 }, tiempo: { value: 0 } },
+    uniforms: { tDiffuse: { value: null }, brillo: { value: 0 }, contraste: { value: 1 }, saturacion: { value: 1 }, tinte: { value: new THREE.Color('#ffffff') }, tinteFuerza: { value: 0 }, posterizar: { value: 0 }, scanlines: { value: 0 }, tiempo: { value: 0 }, nitidez:{value:0}, texel:{value:new THREE.Vector2(1,1)} },
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
-    fragmentShader: `uniform sampler2D tDiffuse; uniform float brillo; uniform float contraste; uniform float saturacion; uniform vec3 tinte; uniform float tinteFuerza; uniform float posterizar; uniform float scanlines; uniform float tiempo; varying vec2 vUv;
-      void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 rgb = c.rgb + brillo; rgb = (rgb - 0.5) * contraste + 0.5; float l = dot(rgb, vec3(0.2126,0.7152,0.0722)); rgb = mix(vec3(l), rgb, saturacion);
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float brillo; uniform float contraste; uniform float saturacion; uniform vec3 tinte; uniform float tinteFuerza; uniform float posterizar; uniform float scanlines; uniform float tiempo; uniform float nitidez; uniform vec2 texel; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 rgb = c.rgb;
+      if (nitidez > 0.0) { vec3 blur = (texture2D(tDiffuse, vUv + vec2(texel.x,0.0)).rgb + texture2D(tDiffuse, vUv - vec2(texel.x,0.0)).rgb + texture2D(tDiffuse, vUv + vec2(0.0,texel.y)).rgb + texture2D(tDiffuse, vUv - vec2(0.0,texel.y)).rgb) * 0.25; rgb = rgb + (rgb - blur) * nitidez; }
+      rgb = rgb + brillo; rgb = (rgb - 0.5) * contraste + 0.5; float l = dot(rgb, vec3(0.2126,0.7152,0.0722)); rgb = mix(vec3(l), rgb, saturacion);
       if (posterizar > 1.0) { float p = floor(posterizar); rgb = floor(rgb * p) / p; }
       rgb = mix(rgb, rgb * tinte, clamp(tinteFuerza,0.0,1.0));
       if (scanlines > 0.0) { float s = sin((vUv.y + tiempo*0.02) * 800.0) * 0.5 + 0.5; rgb *= 1.0 - s * scanlines * 0.25; }
       gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
   });
-  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
-  ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false;
+  const ssr = new SSRPass({ renderer, scene: escena, camera: camara, width: innerWidth || 1, height: innerHeight || 1, groundReflector: null, selects: null });
+  ssr.opacity = 0.35; ssr.maxDistance = 20; ssr.thickness = 0.1; ssr.infiniteThick = false; ssr.bouncing = false; ssr.blur = true;
+  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(ssr); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
+  ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false; ssr.enabled = false;
 
   const objetos = [];
   const ajustes = ajustesPorDefecto();
