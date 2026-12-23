@@ -1,11 +1,15 @@
 :root {
-  --fondo: #a2a2a2; --panel: #c2c2c2; --barra: #cbcbcb; --campo: #dfdfdf; --borde: #8e8e8e; --borde2: #adadad;
-  --texto: #141414; --tenue: #555; --sel: #3d6fb4; --selt: #fff; --hover: #b4b4b4; --boton: #dcdcdc; --cab: #cacaca;
-  --izq: 230px; --der: 330px; --abajo: 240px;
+  /* Tema "Aurora" (claro) - distinto a Unity */
+  --fondo: #d7dbe2; --panel: #eef1f5; --barra: #e3e8ef; --campo: #f8fafc; --borde: #9aa7b8; --borde2: #c3ccd8;
+  --texto: #1a2330; --tenue: #5f6f82; --sel: #0f8f8a; --selt: #ffffff; --hover: #dbe7ee; --boton: #e6ebf2; --cab: #dde6ef;
+  --acento: #ff8a3d; --acento2: #4cc9b0; --peligro: #d9535a;
+  --izq: 250px; --der: 360px; --abajo: 260px;
 }
 :root.oscuro {
-  --fondo: #191919; --panel: #383838; --barra: #3c3c3c; --campo: #2a2a2a; --borde: #1c1c1c; --borde2: #2d2d2d;
-  --texto: #d8d8d8; --tenue: #949494; --sel: #2c5d87; --selt: #fff; --hover: #474747; --boton: #515151; --cab: #3e3e3e;
+  /* Tema "Nebula" (oscuro) - grafito/teal/naranja */
+  --fondo: #0f141a; --panel: #171d26; --barra: #1b2330; --campo: #111820; --borde: #0a0e13; --borde2: #2a3645;
+  --texto: #dbe6f2; --tenue: #8ea1b8; --sel: #19a39a; --selt: #081316; --hover: #243142; --boton: #233041; --cab: #1d2836;
+  --acento: #ff9a52; --acento2: #53d6be; --peligro: #ff6b72;
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
