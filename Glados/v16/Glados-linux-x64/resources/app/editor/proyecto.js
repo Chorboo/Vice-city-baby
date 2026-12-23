@@ -126,8 +126,8 @@ export function montarProyecto(ed) {
         const dx = punto.x - d[0].x, dz = punto.z - d[0].z;
         ed.pegarDatos(d.map(o => ({ ...o, z: o.z + dz })), dx);
       } else if (esModelo(ruta)) {
-        return ed.separar(ruta, punto);
-        const o = motor.crear({ nombre: ed.nombreLibre(nombreDe(ruta)), modelo: ruta, mapa, solido: !mapa, x: punto.x, z: punto.z, nuevo: true });
+        if (mapa || !/\.(glb|gltf|fbx)$/i.test(ruta)) return ed.separar(ruta, punto);
+        const o = motor.crear({ nombre: ed.nombreLibre(nombreDe(ruta)), modelo: ruta, mapa:false, solido:true, colision:'caja', x: punto.x, z: punto.z, nuevo: true });
         if (o) ed.seleccionar(o);
       } else if (ruta.endsWith('.js')) {
         const lista = objetivo ? [objetivo] : ed.sel;
@@ -195,6 +195,7 @@ export function montarProyecto(ed) {
   const opciones = ruta => [
     ...(ruta.endsWith('/') ? [['Abrir', () => { carpeta = ruta; pintar(); }]] : [
       ['Usar en la escena', () => api.soltarEnEscena(ruta)],
+      ...(esModelo(ruta) ? [['Separar en piezas de mapa',()=>api.soltarEnEscena(ruta,null,true)]] : []),
       ...(!esImagen(ruta) && !esAudio(ruta) && !archivos()[ruta].startsWith('data:') ? [['Editar', () => api.editar(ruta)]] : []),
       ['Duplicar', () => duplicar(ruta)],
       ['Descargar', () => ed.descargar(nombreDe(ruta), archivos()[ruta], 'text/plain')]]),

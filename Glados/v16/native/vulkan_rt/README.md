@@ -1,15 +1,19 @@
 # Glados Vulkan RT backend
 
-This is the native renderer boundary for the migration away from WebGL. It is
-deliberately independent of `resources/app/runtime.js`: the editor can continue
-to load scenes while this backend is integrated through a native IPC/SDL window
-bridge.
+Herramientas → Vista RTX sends a perspective snapshot over stdin (`--mesh`).
+The interactive viewport and exports still use WebGL. The snapshot uses a
+fixed camera-space light, flat normals, opaque triangles, base color and
+reflectivity. It omits textures, instanced submeshes and editor helpers.
+Close with Esc. `--mesh --test` submits five frames in a hidden window.
+The stdin format is little-endian float32: triangle count (1–1,000,000),
+samples, temporal flag, focal length, shadows flag, bounces, maximum distance;
+then nine position components, RGB24 as a number and reflectivity per face.
 
 ## Build and run on Linux
 
 Requirements:
 
-- Vulkan 1.2+ loader and headers.
+- Vulkan 1.3+ loader and headers.
 - NVIDIA driver exposing `VK_KHR_acceleration_structure` and
   `VK_KHR_ray_tracing_pipeline`.
 - GLFW 3.

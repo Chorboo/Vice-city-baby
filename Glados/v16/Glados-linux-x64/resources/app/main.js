@@ -160,7 +160,7 @@ ipcMain.handle('vulkan-malla', async (event, datos) => {
   const binario=localizarVulkan();
   if (!binario) throw Error('No se encontró el ejecutable Vulkan.');
   if (vulkanProcess) throw Error('Cierra la vista Vulkan anterior con Esc.');
-  if (!(datos instanceof Float32Array) || datos.length<15 || datos.length>10000005 || datos.length!==5+datos[0]*10)
+  if (!(datos instanceof Float32Array) || datos.length<18 || datos.length>11000007 || datos.length!==7+datos[0]*11)
     throw Error('Malla no válida.');
   return new Promise((resolve,reject)=>{
     const p=vulkanProcess=spawn(binario,['--mesh'],{env:{...process.env,GLADOS_SHADER_DIR:path.join(path.dirname(binario),'shaders')}});

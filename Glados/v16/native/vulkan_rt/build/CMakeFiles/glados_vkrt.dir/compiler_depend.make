@@ -24,9 +24,19 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o: /home/d4lphin/Documentos/Vice\ city
   /usr/include/bits/errno.h \
   /usr/include/bits/floatn-common.h \
   /usr/include/bits/floatn.h \
+  /usr/include/bits/flt-eval-method.h \
+  /usr/include/bits/fp-fast.h \
+  /usr/include/bits/fp-logb.h \
+  /usr/include/bits/iscanonical.h \
   /usr/include/bits/libc-header-start.h \
+  /usr/include/bits/libm-simd-decl-stubs.h \
   /usr/include/bits/locale.h \
   /usr/include/bits/long-double.h \
+  /usr/include/bits/math-vector.h \
+  /usr/include/bits/mathcalls-helper-functions.h \
+  /usr/include/bits/mathcalls-macros.h \
+  /usr/include/bits/mathcalls-narrow.h \
+  /usr/include/bits/mathcalls.h \
   /usr/include/bits/pthread_stack_min-dynamic.h \
   /usr/include/bits/pthreadtypes-arch.h \
   /usr/include/bits/pthreadtypes.h \
@@ -138,6 +148,7 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o: /home/d4lphin/Documentos/Vice\ city
   /usr/include/c++/16/bits/ranges_cmp.h \
   /usr/include/c++/16/bits/ranges_util.h \
   /usr/include/c++/16/bits/requires_hosted.h \
+  /usr/include/c++/16/bits/specfun.h \
   /usr/include/c++/16/bits/std_abs.h \
   /usr/include/c++/16/bits/stdexcept_except.h \
   /usr/include/c++/16/bits/stdexcept_throw.h \
@@ -171,6 +182,7 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o: /home/d4lphin/Documentos/Vice\ city
   /usr/include/c++/16/cctype \
   /usr/include/c++/16/cerrno \
   /usr/include/c++/16/clocale \
+  /usr/include/c++/16/cmath \
   /usr/include/c++/16/compare \
   /usr/include/c++/16/concepts \
   /usr/include/c++/16/cstddef \
@@ -209,6 +221,18 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o: /home/d4lphin/Documentos/Vice\ city
   /usr/include/c++/16/string \
   /usr/include/c++/16/string_view \
   /usr/include/c++/16/system_error \
+  /usr/include/c++/16/tr1/bessel_function.tcc \
+  /usr/include/c++/16/tr1/beta_function.tcc \
+  /usr/include/c++/16/tr1/ell_integral.tcc \
+  /usr/include/c++/16/tr1/exp_integral.tcc \
+  /usr/include/c++/16/tr1/gamma.tcc \
+  /usr/include/c++/16/tr1/hypergeometric.tcc \
+  /usr/include/c++/16/tr1/legendre_function.tcc \
+  /usr/include/c++/16/tr1/modified_bessel_func.tcc \
+  /usr/include/c++/16/tr1/poly_hermite.tcc \
+  /usr/include/c++/16/tr1/poly_laguerre.tcc \
+  /usr/include/c++/16/tr1/riemann_zeta.tcc \
+  /usr/include/c++/16/tr1/special_function_util.h \
   /usr/include/c++/16/tuple \
   /usr/include/c++/16/type_traits \
   /usr/include/c++/16/typeinfo \
@@ -239,6 +263,7 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o: /home/d4lphin/Documentos/Vice\ city
   /usr/include/linux/stddef.h \
   /usr/include/linux/types.h \
   /usr/include/locale.h \
+  /usr/include/math.h \
   /usr/include/pthread.h \
   /usr/include/sched.h \
   /usr/include/stdc-predef.h \
@@ -697,20 +722,6 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/c++/16/x86_64-pc-linux-gnu/bits/messages_members.h:
 
-/usr/include/c++/16/tr1/special_function_util.h:
-
-/usr/include/c++/16/tr1/poly_laguerre.tcc:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/libgcc_s.so:
-
-/usr/include/c++/16/tr1/modified_bessel_func.tcc:
-
-/usr/lib/crtn.o:
-
-/usr/include/c++/16/tr1/legendre_function.tcc:
-
-/usr/include/c++/16/tr1/beta_function.tcc:
-
 /usr/include/c++/16/sstream:
 
 /usr/include/c++/16/span:
@@ -746,10 +757,6 @@ glados_vkrt: /usr/lib/Scrt1.o \
 /usr/include/c++/16/bits/std_thread.h:
 
 /usr/include/c++/16/bits/sstream.tcc:
-
-/usr/include/math.h:
-
-/usr/include/c++/16/bits/regex_scanner.tcc:
 
 /usr/include/c++/16/bits/regex_scanner.h:
 
@@ -795,10 +802,6 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/c++/16/bits/allocated_ptr.h:
 
-/usr/include/c++/16/cmath:
-
-/usr/include/c++/16/bits/align.h:
-
 /usr/include/bits/unistd_ext.h:
 
 /usr/include/bits/types/struct_osockaddr.h:
@@ -809,33 +812,7 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/bits/posix_opt.h:
 
-/usr/include/bits/mathcalls.h:
-
-/usr/include/c++/16/bits/refwrap.h:
-
-/usr/include/bits/mathcalls-narrow.h:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/libatomic.so:
-
-/usr/include/bits/mathcalls-macros.h:
-
-/usr/include/sys/socket.h:
-
-/usr/include/c++/16/bits/specfun.h:
-
-/usr/include/bits/mathcalls-helper-functions.h:
-
-/usr/include/bits/math-vector.h:
-
-/usr/include/bits/iscanonical.h:
-
 /usr/include/bits/getopt_core.h:
-
-/usr/include/bits/fp-logb.h:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/libstdc++.so:
-
-/usr/include/bits/flt-eval-method.h:
 
 /usr/include/asm/sockios.h:
 
@@ -861,25 +838,49 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/vk_video/vulkan_video_codec_h265std.h:
 
-/usr/include/c++/16/bits/ostream_insert.h:
+/usr/include/vk_video/vulkan_video_codec_h264std_encode.h:
 
-/usr/include/bits/types/timer_t.h:
+/usr/include/vk_video/vulkan_video_codec_h264std_decode.h:
 
-/usr/include/c++/16/bits/ostream.h:
+/usr/include/vk_video/vulkan_video_codec_h264std.h:
 
-/usr/include/c++/16/bits/max_size_type.h:
+/usr/include/vulkan/vulkan.h:
 
-/usr/include/c++/16/bits/predefined_ops.h:
+/usr/include/vk_video/vulkan_video_codec_av1std_encode.h:
 
-/usr/include/c++/16/bits/move.h:
+/usr/include/vk_video/vulkan_video_codec_av1std_decode.h:
+
+/usr/include/vk_video/vulkan_video_codec_av1std.h:
+
+/usr/include/time.h:
+
+/usr/include/c++/16/atomic:
+
+/usr/include/sys/single_threaded.h:
+
+/usr/include/sys/cdefs.h:
+
+/usr/include/bits/socket_type.h:
+
+/usr/include/string.h:
+
+/usr/include/stdlib.h:
+
+/usr/include/c++/16/bits/regex_scanner.tcc:
+
+/usr/include/math.h:
+
+/usr/include/locale.h:
+
+/usr/include/linux/types.h:
+
+/usr/include/linux/stddef.h:
 
 /usr/include/c++/16/bits/memoryfwd.h:
 
 /home/d4lphin/Documentos/Vice\ city\ baby/Glados/v16/native/vulkan_rt/main.cpp:
 
 /usr/include/c++/16/bits/stl_construct.h:
-
-/usr/include/c++/16/bits/locale_classes.tcc:
 
 /usr/include/c++/16/bits/istream.tcc:
 
@@ -888,10 +889,6 @@ glados_vkrt: /usr/lib/Scrt1.o \
 /usr/include/c++/16/cerrno:
 
 /usr/include/c++/16/bits/hash_bytes.h:
-
-/usr/include/c++/16/tr1/gamma.tcc:
-
-/usr/include/c++/16/bits/erase_if.h:
 
 /usr/include/c++/16/bits/utility.h:
 
@@ -905,11 +902,13 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/asm/posix_types_64.h:
 
+/usr/include/strings.h:
+
+/usr/include/c++/16/system_error:
+
 /usr/include/c++/16/bits/atomic_wait.h:
 
 /usr/include/bits/pthreadtypes-arch.h:
-
-/usr/include/c++/16/bits/cxxabi_init_exception.h:
 
 /usr/include/bits/types/struct_sched_param.h:
 
@@ -921,25 +920,11 @@ glados_vkrt: /usr/lib/Scrt1.o \
 
 /usr/include/c++/16/ios:
 
-/usr/include/c++/16/bits/nested_exception.h:
-
 /usr/include/bits/time64.h:
 
 /usr/include/bits/stdlib-float.h:
 
-/usr/include/c++/16/tr1/bessel_function.tcc:
-
-/usr/include/c++/16/stop_token:
-
-/usr/include/bits/libm-simd-decl-stubs.h:
-
-/usr/include/c++/16/bits/algorithmfwd.h:
-
 /usr/include/c++/16/bit:
-
-/usr/include/c++/16/tr1/ell_integral.tcc:
-
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/ctype_base.h:
 
 /usr/include/c++/16/bits/alloc_traits.h:
 
@@ -975,6 +960,8 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/c++/16/bits/ios_base.h:
 
+/usr/include/bits/iscanonical.h:
+
 /usr/include/c++/16/iterator:
 
 /usr/include/bits/types/struct_tm.h:
@@ -1003,15 +990,69 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/c++/16/cwctype:
 
+/usr/include/c++/16/bits/std_function.h:
+
+/usr/include/stdint.h:
+
+/usr/include/c++/16/bits/exception.h:
+
+/usr/include/endian.h:
+
 /usr/include/bits/types/mbstate_t.h:
 
-/usr/include/vk_video/vulkan_video_codec_av1std_decode.h:
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/libgcc_s.so:
 
-/usr/include/bits/types/struct_iovec.h:
+/usr/include/c++/16/tr1/modified_bessel_func.tcc:
 
-/usr/include/c++/16/cctype:
+/usr/include/bits/types/locale_t.h:
+
+/usr/include/vk_video/vulkan_video_codec_h265std_encode.h:
+
+/usr/include/ctype.h:
+
+/usr/include/c++/16/bits/stl_tempbuf.h:
+
+/usr/include/c++/16/bits/localefwd.h:
+
+/usr/include/bits/types/time_t.h:
+
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/crtbeginS.o:
+
+/usr/include/c++/16/bits/ostream.tcc:
+
+/usr/include/bits/types/clock_t.h:
+
+/usr/include/bits/mathcalls.h:
+
+/usr/include/c++/16/bits/char_traits.h:
+
+/usr/include/bits/types/__fpos_t.h:
+
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/cpu_defines.h:
+
+/usr/include/bits/types/__mbstate_t.h:
+
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/crtendS.o:
+
+/usr/include/bits/stdio_lim.h:
+
+/usr/include/bits/types/__locale_t.h:
 
 /usr/include/bits/libc-header-start.h:
+
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/libstdc++.so:
+
+/usr/include/bits/flt-eval-method.h:
+
+/usr/include/linux/posix_types.h:
+
+/usr/include/bits/types/FILE.h:
+
+/usr/include/c++/16/bits/max_size_type.h:
+
+/usr/include/c++/16/bits/ostream.h:
+
+/usr/include/c++/16/bits/predefined_ops.h:
 
 /usr/include/libintl.h:
 
@@ -1022,22 +1063,6 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 /usr/include/bits/types/__FILE.h:
 
 /usr/include/features.h:
-
-/usr/include/c++/16/tr1/exp_integral.tcc:
-
-/usr/include/bits/floatn-common.h:
-
-/usr/include/c++/16/bits/enable_special_members.h:
-
-/usr/include/asm-generic/socket.h:
-
-/usr/include/c++/16/bits/ptr_traits.h:
-
-/usr/include/bits/socket_type.h:
-
-/usr/include/string.h:
-
-/usr/include/bits/long-double.h:
 
 /usr/include/c++/16/bits/iterator_concepts.h:
 
@@ -1071,13 +1096,9 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/c++/16/new:
 
-/usr/include/bits/types/time_t.h:
+/usr/include/asm-generic/socket.h:
 
-/usr/include/c++/16/bits/localefwd.h:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/crtbeginS.o:
-
-/usr/include/c++/16/bits/ostream.tcc:
+/usr/include/c++/16/bits/ptr_traits.h:
 
 /usr/include/bits/environments.h:
 
@@ -1097,41 +1118,25 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/bits/stdint-least.h:
 
-/usr/include/bits/pthread_stack_min-dynamic.h:
+/usr/include/c++/16/bits/locale_classes.tcc:
 
-/usr/include/bits/types/clock_t.h:
+/usr/include/bits/fp-logb.h:
 
-/usr/include/c++/16/bits/char_traits.h:
+/usr/include/bits/long-double.h:
 
-/usr/include/bits/types/__fpos_t.h:
+/usr/include/c++/16/bits/cxxabi_init_exception.h:
 
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/cpu_defines.h:
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/libatomic.so:
 
-/usr/include/c++/16/bits/locale_facets.tcc:
+/usr/include/bits/mathcalls-macros.h:
 
 /usr/include/asm-generic/int-ll64.h:
 
-/usr/include/bits/types/locale_t.h:
-
-/usr/include/vk_video/vulkan_video_codec_h265std_encode.h:
-
-/usr/include/ctype.h:
-
-/usr/include/c++/16/bits/stl_tempbuf.h:
-
-/usr/include/c++/16/bits/ostream_print.h:
-
-/usr/include/vk_video/vulkan_video_codec_h264std_encode.h:
+/usr/include/c++/16/bits/locale_facets.tcc:
 
 /usr/include/c++/16/numbers:
 
 /home/d4lphin/Documentos/Vice\ city\ baby/Glados/v16/native/vulkan_rt/RtRenderer.cpp:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/crtendS.o:
-
-/usr/include/bits/stdio_lim.h:
-
-/usr/include/bits/types/__mbstate_t.h:
 
 /usr/include/bits/time.h:
 
@@ -1143,10 +1148,6 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/c++/16/bits/functional_hash.h:
 
-/usr/lib/libc.so:
-
-/usr/include/bits/pthreadtypes.h:
-
 /usr/include/c++/16/bits/exception_defines.h:
 
 /usr/include/c++/16/bits/vector.tcc:
@@ -1157,6 +1158,38 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/asm/bitsperlong.h:
 
+/usr/include/bits/math-vector.h:
+
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/include/stdarg.h:
+
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++locale.h:
+
+/usr/include/bits/types/timer_t.h:
+
+/usr/include/c++/16/bits/ostream_insert.h:
+
+/usr/include/c++/16/bits/refwrap.h:
+
+/usr/include/bits/mathcalls-narrow.h:
+
+/usr/include/bits/stdio.h:
+
+/usr/include/stdio.h:
+
+/usr/include/bits/wordsize.h:
+
+/usr/include/c++/16/stdexcept:
+
+/usr/include/bits/pthread_stack_min-dynamic.h:
+
+/usr/include/bits/types/struct_iovec.h:
+
+/usr/include/c++/16/cctype:
+
+/usr/lib/libc.so:
+
+/usr/include/bits/pthreadtypes.h:
+
 /usr/include/bits/select.h:
 
 /usr/include/c++/16/bits/invoke.h:
@@ -1164,14 +1197,6 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 /usr/include/c++/16/bits/stdexcept_throwfwd.h:
 
 /usr/include/c++/16/streambuf:
-
-/usr/include/c++/16/bits/new_allocator.h:
-
-/usr/include/c++/16/string_view:
-
-/usr/include/bits/types/__fpos64_t.h:
-
-/usr/include/c++/16/bits/new_except.h:
 
 /usr/include/bits/waitstatus.h:
 
@@ -1185,29 +1210,25 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/bits/setjmp.h:
 
-/usr/include/c++/16/bits/node_handle.h:
+/usr/include/bits/types/clockid_t.h:
+
+/usr/include/bits/stdint-intn.h:
 
 /usr/include/bits/types/cookie_io_functions_t.h:
+
+/usr/include/sys/select.h:
+
+/usr/include/c++/16/ext/aligned_buffer.h:
 
 /usr/include/asm-generic/errno-base.h:
 
 /usr/include/c++/16/clocale:
-
-/usr/include/bits/stdio.h:
-
-/usr/include/bits/wordsize.h:
-
-/usr/include/stdio.h:
-
-/usr/include/c++/16/stdexcept:
 
 /usr/include/bits/stdlib-bsearch.h:
 
 /usr/include/c++/16/bits/unicode-data.h:
 
 /usr/include/bits/endian.h:
-
-/usr/include/vk_video/vulkan_video_codec_av1std.h:
 
 /usr/lib/gcc/x86_64-pc-linux-gnu/16/include/stddef.h:
 
@@ -1217,23 +1238,33 @@ CMakeFiles/glados_vkrt.dir/RtRenderer.cpp.o:
 
 /usr/include/asm/errno.h:
 
-/usr/include/bits/types/clockid_t.h:
-
-/usr/include/bits/stdint-intn.h:
-
-/usr/include/c++/16/tr1/poly_hermite.tcc:
-
-/usr/include/bits/types/error_t.h:
-
 /usr/include/bits/types.h:
 
 /usr/include/GLFW/glfw3.h:
 
-/usr/include/sys/cdefs.h:
-
 /usr/include/c++/16/bits/fstream.tcc:
 
-/usr/include/bits/types/__locale_t.h:
+/usr/include/c++/16/bits/move.h:
+
+/usr/include/c++/16/bits/nested_exception.h:
+
+/usr/include/bits/types/__fpos64_t.h:
+
+/usr/include/c++/16/string_view:
+
+/usr/include/c++/16/bits/new_allocator.h:
+
+/usr/include/c++/16/bits/new_except.h:
+
+/usr/include/c++/16/bits/node_handle.h:
+
+/usr/include/c++/16/bits/ostream_print.h:
+
+/usr/include/c++/16/ostream:
+
+/usr/include/bits/types/struct_timeval.h:
+
+/usr/include/c++/16/pstl/pstl_config.h:
 
 /usr/include/c++/16/bits/postypes.h:
 
@@ -1257,17 +1288,15 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/bits/ranges_cmp.h:
 
-/usr/include/stdlib.h:
+/usr/include/sys/socket.h:
+
+/usr/include/bits/mathcalls-helper-functions.h:
+
+/usr/include/c++/16/bits/specfun.h:
+
+/usr/include/c++/16/cstring:
 
 /usr/include/c++/16/bits/stdexcept_throw.h:
-
-/usr/include/c++/16/bits/std_function.h:
-
-/usr/include/c++/16/bits/exception.h:
-
-/usr/include/endian.h:
-
-/usr/include/stdint.h:
 
 /usr/include/c++/16/bits/stl_iterator_base_funcs.h:
 
@@ -1279,14 +1308,6 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/bits/stl_function.h:
 
-/usr/include/c++/16/tr1/hypergeometric.tcc:
-
-/usr/include/bits/fp-fast.h:
-
-/usr/include/wctype.h:
-
-/usr/include/sched.h:
-
 /usr/include/c++/16/bits/codecvt.h:
 
 /usr/include/c++/16/bits/stl_heap.h:
@@ -1296,6 +1317,10 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 /usr/include/c++/16/ext/numeric_traits.h:
 
 /usr/include/c++/16/bits/stl_iterator.h:
+
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/basic_file.h:
+
+/usr/include/c++/16/bits/stl_iterator_base_types.h:
 
 /usr/include/bits/locale.h:
 
@@ -1311,8 +1336,6 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/bits/stl_vector.h:
 
-/usr/include/locale.h:
-
 /usr/include/c++/16/bits/streambuf.tcc:
 
 /usr/include/bits/types/__sigset_t.h:
@@ -1327,8 +1350,6 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/bits/stringfwd.h:
 
-/usr/include/linux/stddef.h:
-
 /usr/include/c++/16/bits/uniform_int_dist.h:
 
 /usr/include/c++/16/iostream:
@@ -1336,6 +1357,16 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 /usr/include/c++/16/fstream:
 
 /usr/include/c++/16/bits/version.h:
+
+/usr/include/c++/16/bits/align.h:
+
+/usr/include/c++/16/cmath:
+
+/usr/include/c++/16/limits:
+
+/usr/include/pthread.h:
+
+/usr/include/c++/16/compare:
 
 /usr/lib/libc.so.6:
 
@@ -1357,7 +1388,17 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/cstdio:
 
-/usr/include/c++/16/cstring:
+/usr/include/linux/sched/types.h:
+
+/usr/include/c++/16/cwchar:
+
+/usr/include/wctype.h:
+
+/usr/include/sched.h:
+
+/usr/include/bits/fp-fast.h:
+
+/usr/include/c++/16/tr1/hypergeometric.tcc:
 
 /usr/include/c++/16/type_traits:
 
@@ -1383,27 +1424,57 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/ext/string_conversions.h:
 
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/ctype_base.h:
+
+/usr/include/c++/16/tr1/ell_integral.tcc:
+
 /usr/include/bits/thread-shared-types.h:
 
 /usr/include/c++/16/ext/type_traits.h:
-
-/usr/include/c++/16/tr1/riemann_zeta.tcc:
-
-/usr/include/c++/16/initializer_list:
-
-/usr/include/c++/16/limits:
 
 /usr/include/c++/16/bits/stl_algo.h:
 
 /usr/include/c++/16/optional:
 
-/usr/include/bits/types/struct_timeval.h:
-
-/usr/include/c++/16/pstl/pstl_config.h:
-
-/usr/include/c++/16/ostream:
-
 /usr/include/c++/16/set:
+
+/usr/include/c++/16/stop_token:
+
+/usr/include/c++/16/bits/algorithmfwd.h:
+
+/usr/include/bits/libm-simd-decl-stubs.h:
+
+/usr/include/c++/16/tr1/bessel_function.tcc:
+
+/usr/include/c++/16/tr1/beta_function.tcc:
+
+/usr/include/bits/floatn-common.h:
+
+/usr/include/c++/16/bits/enable_special_members.h:
+
+/usr/include/c++/16/tr1/exp_integral.tcc:
+
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/error_constants.h:
+
+/usr/include/c++/16/bits/erase_if.h:
+
+/usr/include/c++/16/tr1/gamma.tcc:
+
+/usr/lib/crtn.o:
+
+/usr/include/c++/16/tr1/legendre_function.tcc:
+
+/usr/include/bits/types/error_t.h:
+
+/usr/include/c++/16/tr1/poly_hermite.tcc:
+
+/usr/include/c++/16/tr1/poly_laguerre.tcc:
+
+/usr/include/c++/16/initializer_list:
+
+/usr/include/c++/16/tr1/riemann_zeta.tcc:
+
+/usr/include/c++/16/tr1/special_function_util.h:
 
 /usr/include/c++/16/typeinfo:
 
@@ -1413,25 +1484,19 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 
 /usr/include/c++/16/x86_64-pc-linux-gnu/bits/atomic_word.h:
 
-/usr/include/c++/16/bits/stl_iterator_base_types.h:
-
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/basic_file.h:
-
 /usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++allocator.h:
 
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/include/stdarg.h:
+/usr/lib/gcc/x86_64-pc-linux-gnu/16/libatomic_asneeded.so:
 
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++locale.h:
+/usr/include/linux/errno.h:
+
+/usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++io.h:
 
 /usr/include/c++/16/x86_64-pc-linux-gnu/bits/ctype_inline.h:
-
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/error_constants.h:
 
 /usr/include/stdc-predef.h:
 
 /usr/include/c++/16/x86_64-pc-linux-gnu/bits/os_defines.h:
-
-/usr/include/linux/types.h:
 
 /usr/include/bits/getopt_posix.h:
 
@@ -1442,43 +1507,3 @@ CMakeFiles/glados_vkrt.dir/main.cpp.o:
 /usr/include/features-time64.h:
 
 /usr/include/gnu/stubs-64.h:
-
-/usr/include/vulkan/vulkan.h:
-
-/usr/include/vk_video/vulkan_video_codec_av1std_encode.h:
-
-/usr/lib/gcc/x86_64-pc-linux-gnu/16/libatomic_asneeded.so:
-
-/usr/include/c++/16/x86_64-pc-linux-gnu/bits/c++io.h:
-
-/usr/include/linux/errno.h:
-
-/usr/include/bits/types/FILE.h:
-
-/usr/include/linux/posix_types.h:
-
-/usr/include/c++/16/cwchar:
-
-/usr/include/linux/sched/types.h:
-
-/usr/include/c++/16/compare:
-
-/usr/include/pthread.h:
-
-/usr/include/c++/16/system_error:
-
-/usr/include/strings.h:
-
-/usr/include/c++/16/ext/aligned_buffer.h:
-
-/usr/include/sys/select.h:
-
-/usr/include/c++/16/atomic:
-
-/usr/include/sys/single_threaded.h:
-
-/usr/include/time.h:
-
-/usr/include/vk_video/vulkan_video_codec_h264std_decode.h:
-
-/usr/include/vk_video/vulkan_video_codec_h264std.h:

@@ -175,29 +175,32 @@ int main(int argc, char** argv) {
     config.raysPerPixel = 1; // RTX 2060 target: add temporal accumulation before raising this.
     glados::vkrt::Scene preview;
     if(snapshot) {
-      // Float32: número de caras, muestras, temporal, focal, sombras; luego XYZ × 3 y RGB24.
+      // Float32: caras, muestras, temporal, focal, sombras, rebotes, distancia; XYZ × 3, RGB24 y reflectividad.
       auto read=[](float* data,size_t n) {
         if(!std::cin.read(reinterpret_cast<char*>(data),sizeof(float)*n)) throw std::runtime_error("Malla incompleta");
         for(size_t i=0;i<n;++i) if(!std::isfinite(data[i])) throw std::runtime_error("Valor no finito");
       };
-      float header[5]; read(header,5);
+      float header[7]; read(header,7);
       if(header[0]<1 || header[0]>1000000 || std::floor(header[0])!=header[0]) throw std::runtime_error("Limite de caras");
       config.raysPerPixel=std::clamp(header[1],1.f,8.f);
       config.enableTemporalDenoiser=header[2]!=0;
       config.focal=std::clamp(header[3],.05f,50.f);
       config.shadows=header[4]!=0;
+      config.bounces=std::clamp(header[5],0.f,4.f);
+      config.distance=std::clamp(header[6],1.f,10000.f);
       auto& mesh=preview.meshes.emplace_back();
       const auto count=static_cast<size_t>(header[0]);
       mesh.vertices.resize(count*3); mesh.indices.resize(count*3); mesh.colors.resize(count);
       std::cin.tie(nullptr);
       for(size_t i=0;i<count;++i) {
-        float face[10]; read(face,10);
+        float face[11]; read(face,11);
         for(int j=0;j<3;j++){
           auto k=3*i+j;
           std::copy_n(face+3*j,3,mesh.vertices[k].position);
           mesh.indices[k]=k;
         }
-        mesh.colors[i]=std::clamp(face[9],0.f,16777215.f);
+        mesh.colors[i]=static_cast<uint32_t>(std::clamp(face[9],0.f,16777215.f)) |
+          (static_cast<uint32_t>(std::clamp(face[10],0.f,1.f)*255)<<24);
       }
       preview.instances.emplace_back();
     }

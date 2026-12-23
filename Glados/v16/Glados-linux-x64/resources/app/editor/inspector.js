@@ -120,7 +120,7 @@ export function montarInspector(ed) {
     ['Girar', () => { o.giroY = 1.5; }],
     ['Vaivén', () => { o.vaivenY = 1; }],
     ['Tiempo de vida', () => { o.vidaUtil = 5; }],
-    ['Interacción con E', () => { o.interaccion ??= { nombre: o.nombre, mensaje: 'No hay nada que hacer aquí.', distancia: 2.5 }; }],
+    ['Interacción · usar (E por defecto)', () => { o.interaccion ??= { nombre: o.nombre, mensaje: 'No hay nada que hacer aquí.', distancia: 2.5 }; }],
     ...comportamientos.slice(3).map(c => ['Comportamiento: ' + c, () => { o.comportamiento = c; }]),
     ['Script: controlador jugador', () => adjuntarPlantilla(o, 'jugador', `// Controlador por objeto: movimiento WASD, mando, salto y sprint.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`)],
     ['Script: girar objeto', () => adjuntarPlantilla(o, 'giro', `// Movimiento independiente de este objeto.\nobjeto.malla.rotation.y += (objeto.props.velocidadGiro ?? 1) * dt;\n`)],
@@ -223,7 +223,7 @@ export function montarInspector(ed) {
       ...(extras[o.comportamiento] ?? []).map(k => k === 'destino' ? crearCampo(lista, 'Destino', 'lista', k, { opciones: ['', ...motor.objetos.filter(x => x !== o).map(x => x.nombre)] })
         : k === 'mensaje' ? crearCampo(lista, 'Texto', 'texto', k) : n(textos[k], k, 0, 1000, 0.5))
     ], 'jugar', o.comportamiento !== 'ninguno' ? () => lista.forEach(x => x.comportamiento = 'ninguno') : null));
-    if (o.interaccion) partes.push(comp('Interacción con E', [
+    if (o.interaccion) partes.push(comp('Interacción · usar', [
       sobre('interaccion', 'Nombre', 'texto', 'nombre'),
       sobre('interaccion', 'Mensaje del personaje', 'texto', 'mensaje'),
       sobre('interaccion', 'Distancia', 'numero', 'distancia', { min: 0.5, max: 20, paso: 0.1 })
@@ -490,19 +490,14 @@ export function montarInspector(ed) {
         tarjeta('Ray tracing hardware y denoiser', 'Controles avanzados para Vulkan KHR / RTX. Los cambios se guardan en el borrador hasta Aplicar cambios.', 'luz', () => abrirVentana('Iluminación · Ray tracing RTX', ({si,ran,num,lis}) => [
           grupo('Pipeline RTX', 'luz', [
             si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
-            si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
+            si('raytracing','Sombras por rayos','sombras'), si('raytracing','Reflejos por rayos','reflejos'),
             si('raytracing','Previsualizar RTX con SSR','previewSSR'),
             ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
-            el('div',{class:'aviso aviso-rt'},'El editor y el juego exportado usan WebGL. Activa la previsualización SSR para ver reflejos en pantalla. El resto de este perfil se guarda para el prototipo Vulkan.'),
+            el('div',{class:'aviso aviso-rt'},'Aplica los cambios y abre Herramientas → Vista RTX. La instantánea usa geometría, color base y reflectividad con luz fija. El visor y el juego exportado utilizan WebGL y admiten SSR.'),
           ]),
           grupo('Denoiser temporal', 'camara', [
-            si('raytracing','Denoiser temporal','denoiser'), num('raytracing','Frames de historial','historial',1,32,1),
-            ran('raytracing','Influencia temporal','alphaTemporal',0.01,1,0.01), ran('raytracing','Clamping anti-fireflies','clamp',0.1,50,0.1),
+            si('raytracing','Acumulación temporal (16 muestras de historial)','denoiser'),
             el('div',{class:'aviso'},'Para una RTX 2060 se recomienda 1 muestra, 1 rebote y denoiser activado.'),
-          ]),
-          grupo('TLAS y memoria', 'cubo', [
-            lis('raytracing','Actualización de TLAS','actualizarTLAS',['estatica','dinamico','reconstruir']),
-            ran('raytracing','Escala resolución RT','escalaResolucion',0.25,1,0.05), num('raytracing','Presupuesto VRAM (MB)','presupuestoVRAM',1024,5800,128),
           ]),
         ])),
       ],
@@ -633,7 +628,7 @@ export function montarInspector(ed) {
         ['Usar de cielo', () => { motor.ajustes.graficos.cieloImg = ruta; motor.aplicarAjustes(); ed.anotar('Cielo'); }]].map(([n, f]) => boton(n, f))));
     else if (esAudio(ruta)) partes.push(el('audio', { class: 'previa', controls: true, src: t }));
     else if (esModelo(ruta)) partes.push(el('div', { class: 'aviso' },
-      boton('Añadir como modelo', () => ed.proyecto.soltarEnEscena(ruta)), boton('Añadir como mapa', () => ed.proyecto.soltarEnEscena(ruta, null, true))));
+      boton('Añadir como modelo completo', () => ed.proyecto.soltarEnEscena(ruta)), boton('Añadir como mapa', () => ed.proyecto.soltarEnEscena(ruta, null, true))));
     else partes.push(el('pre', { class: 'previa-texto' }, t.slice(0, 4000)),
       el('div', { class: 'aviso' }, boton('Editar', () => ed.proyecto.editar(ruta))));
     return partes;

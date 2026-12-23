@@ -47,6 +47,7 @@ struct RendererConfig {
   bool enableTemporalDenoiser = true;
   float focal = 1.7f;
   bool shadows = true;
+  float bounces = 0, distance = 80;
 };
 
 class RtRenderer {
@@ -167,6 +168,7 @@ private:
   std::uint32_t frameIndex_ = 0;
 
   std::vector<Buffer> meshBuffers_;
+  std::vector<std::uint32_t> faceOffsets_;
   std::vector<AccelerationStructure> blas_;
   AccelerationStructure tlas_{};
   Buffer instanceBuffer_{};

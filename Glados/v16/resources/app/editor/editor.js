@@ -476,6 +476,7 @@ ed.vistaRTX = async () => {
   try {
     if (!window.disco?.vulkan?.malla) throw Error('La vista RTX requiere Glados para Linux.');
     if (motor.cargando) throw Error('Espera a que se carguen los modelos.');
+    if (!motor.ajustes.raytracing.habilitado || motor.ajustes.raytracing.backend==='Raster fallback') throw Error('Activa Vulkan KHR en Iluminación → Ray tracing.');
     const datos=motor.mallaRT(ed.vistaCentro==='juego'?motor.camara:ed.escena3d.camara);
     const gpu=await window.disco.vulkan.malla(datos);
     ed.avisar(`${gpu} · ${datos[0]} triángulos · Esc para cerrar`);

@@ -1579,9 +1579,9 @@ export async function crearMotor(contenedor) {
       });
     }
     if (!caras || caras>1e6) throw Error('La vista RTX admite de 1 a 1 000 000 de triángulos. Oculta parte del mapa si es necesario.');
-    const datos=new Float32Array(5+10*caras), p=new THREE.Vector3(), vista=new THREE.Matrix4();
-    datos.set([caras,rt.muestras,+rt.denoiser,cam.projectionMatrix.elements[5],+rt.sombras]);
-    let pos=5;
+    const datos=new Float32Array(7+11*caras), p=new THREE.Vector3(), vista=new THREE.Matrix4();
+    datos.set([caras,rt.muestras,+rt.denoiser,cam.projectionMatrix.elements[5],+rt.sombras,rt.reflejos?rt.rebotes:0,rt.distancia]);
+    let pos=7;
     for (const {m,g,start,fin} of piezas) {
       vista.multiplyMatrices(cam.matrixWorldInverse,m.matrixWorld);
       for(let i=start;i+2<fin;i+=3) {
@@ -1591,6 +1591,7 @@ export async function crearMotor(contenedor) {
         }
         const mat=Array.isArray(m.material)?m.material[g.groups.find(group=>i>=group.start && i<group.start+group.count)?.materialIndex]:m.material;
         datos[pos++]=mat?.color?.getHex() ?? 0xaaaaaa;
+        datos[pos++]=Math.min(1,(mat?.metalness??0)+(mat?.clearcoat??0)*0.4)*(1-(mat?.roughness??1));
       }
     }
     return datos;

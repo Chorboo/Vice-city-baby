@@ -9,28 +9,41 @@ layout(push_constant) uniform Push {
   float raysPerPixel;
   float focal;
   float shadows;
+  float bounces;
+  float distanceMax;
 } pc;
 
-layout(location = 0) rayPayloadEXT vec4 payload;
+struct Hit {vec4 colorT; vec4 normalR;};
+layout(location = 0) rayPayloadEXT Hit payload;
 
 void main() {
   vec2 size=vec2(gl_LaunchSizeEXT.xy);
-  vec3 origin=vec3(0.,0.,2.5), sum=vec3(0.);
+  vec3 sum=vec3(0.);
   int samples=clamp(int(pc.raysPerPixel),1,8);
   for(int s=0;s<samples;s++){
-    vec2 jitter=fract((floor(pc.time*120.)+float(s)*17.)*vec2(.75487766,.56984029));
+    vec3 origin=vec3(0.,0.,2.5);
+    vec2 jitter=fract(.5+(floor(pc.time*120.)+float(s)*17.)*vec2(.75487766,.56984029));
     vec2 ndc=(2.*(vec2(gl_LaunchIDEXT.xy)+jitter)-size)/size.y;
     vec3 direction=normalize(vec3(ndc.x,-ndc.y,-pc.focal));
-    traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT,0xff,0,0,0,origin,.005,direction,10000.,0);
-    vec3 color=payload.rgb;
-    if(payload.a>0. && pc.shadows>0.){
-      vec3 point=origin+direction*(payload.a-.001);
-      payload=vec4(1.);
-      traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsSkipClosestHitShaderEXT,
-                  0xff,0,0,0,point,.002,normalize(vec3(-.4,.7,.5)),10000.,0);
-      if(payload.a>0.) color*=.35;
+    float weight=1.;
+    for(int bounce=0;bounce<=int(pc.bounces);bounce++){
+      traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT,0xff,0,0,0,origin,.001,direction,pc.distanceMax,0);
+      vec3 color=payload.colorT.rgb;
+      if(payload.colorT.a<0.) {sum+=color*weight;break;}
+      vec3 normal=payload.normalR.xyz;
+      float r=bounce<int(pc.bounces)?payload.normalR.a:0.;
+      origin+=direction*payload.colorT.a+normal*.002;
+      if(pc.shadows>0.){
+        payload.colorT.a=1.;
+        traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsSkipClosestHitShaderEXT,
+                    0xff,0,0,0,origin,.001,normalize(vec3(-.4,.7,.5)),pc.distanceMax,0);
+        if(payload.colorT.a>0.) color*=.35;
+      }
+      sum+=color*weight*(1.-r);
+      weight*=r;
+      if(weight<.003) break;
+      direction=reflect(direction,normal);
     }
-    sum+=color;
   }
   imageStore(outputImage,ivec2(gl_LaunchIDEXT.xy),vec4(sum/float(samples),1.));
 }

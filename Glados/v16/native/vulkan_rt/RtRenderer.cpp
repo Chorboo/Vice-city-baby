@@ -595,7 +595,7 @@ void RtRenderer::createRayTracingPipeline() {
   groups[2] = {VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR, nullptr,
                VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR, VK_SHADER_UNUSED_KHR,
                2, 3, VK_SHADER_UNUSED_KHR};
-  VkPushConstantRange push{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(float) * 4};
+  VkPushConstantRange push{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(float) * 6};
   VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layout.setLayoutCount = 1; layout.pSetLayouts = &rtSetLayout_;
   layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &push;
@@ -682,7 +682,8 @@ void RtRenderer::uploadScene(const Scene& scene) {
   historyInitialized_ = false;
   struct Face { float x,y,z; std::uint32_t color; };
   std::vector<Face> faces;
-  std::vector<std::uint32_t> offsets;
+  auto& offsets=faceOffsets_;
+  offsets.clear();
   for (const auto& mesh : scene.meshes) {
     offsets.push_back(faces.size());
     for (size_t i=0;i+2<mesh.indices.size();i+=3) {
@@ -847,12 +848,13 @@ void RtRenderer::uploadScene(const Scene& scene) {
 void RtRenderer::updateInstanceTransforms(const std::vector<Instance>& instances) {
   if (!hasScene_ || instances.empty() || instances.size() != tlasInstanceCount_) return;
   vkDeviceWaitIdle(device_);
+  historyInitialized_=false;
   std::vector<VkAccelerationStructureInstanceKHR> gpuInstances;
   gpuInstances.reserve(instances.size());
   for (const auto& instance : instances) {
     VkAccelerationStructureInstanceKHR gpu{};
     std::memcpy(gpu.transform.matrix, instance.transform, sizeof(instance.transform));
-    gpu.instanceCustomIndex = instance.customIndex;
+    gpu.instanceCustomIndex = faceOffsets_.at(instance.mesh);
     gpu.mask = instance.mask;
     gpu.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     gpu.accelerationStructureReference = blas_.at(instance.mesh).address;
@@ -938,8 +940,8 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
   vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipeline_);
   vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipelineLayout_,
                           0, 1, &rtSet_, 0, nullptr);
-  std::array<float, 4> push = {timeSeconds, static_cast<float>(config_.raysPerPixel),
-                               config_.focal, config_.shadows ? 1.f : 0.f};
+  std::array<float, 6> push = {config_.enableTemporalDenoiser?timeSeconds:0.f, static_cast<float>(config_.raysPerPixel),
+                               config_.focal, config_.shadows ? 1.f : 0.f,config_.bounces,config_.distance};
   vkCmdPushConstants(command, rtPipelineLayout_, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0,
                      sizeof(push), push.data());
   pfnCmdTraceRays(command, &raygenRegion_, &missRegion_, &hitRegion_, &callableRegion_,

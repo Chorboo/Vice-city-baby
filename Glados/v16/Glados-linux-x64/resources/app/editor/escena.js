@@ -449,7 +449,7 @@ export function montarEscena(ed) {
     $('estadisticas').hidden = !mostrar;
     if (mostrar) $('estadisticas').textContent = texto;
     if ($('rendimiento').hidden) return;
-    $('datos-rendimiento').textContent = `${texto}\nP95          ${p95.toFixed(1)} ms\nResolución   ${lienzo.width} × ${lienzo.height}\nFuera de rango ${motor.descartados}\nInstancias   ${motor.instancias}`;
+    $('datos-rendimiento').textContent = `${texto}\nP95          ${p95.toFixed(1)} ms\nInterna      ${motor.resolucionInterna}\nSalida       ${lienzo.width} × ${lienzo.height}\nFuera de rango ${motor.descartados}\nInstancias   ${motor.instancias}`;
     const c = $('grafica'), x = c.getContext('2d');
     c.width = c.clientWidth; c.height = c.clientHeight;
     x.strokeStyle = '#555';
