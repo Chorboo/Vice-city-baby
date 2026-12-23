@@ -57,7 +57,7 @@ export function montarInspector(ed) {
     const base = (o.nombre || 'objeto').replace(/[^\p{L}\p{N}]/gu, '_').toLowerCase();
     const ruta = ed.proyecto.rutaLibre(`scripts/${base}-${nombre}`, '.js');
     motor.archivos['scripts/'] ??= '';
-    motor.archivos[ruta] = codigo;
+    motor.archivos[ruta] = '// @objeto\n'+codigo;
     o.scripts ??= [];
     if (!o.scripts.includes(ruta)) o.scripts.push(ruta);
     ed.proyecto.pintar();
@@ -125,13 +125,13 @@ export function montarInspector(ed) {
     ['Script: controlador jugador', () => adjuntarPlantilla(o, 'jugador', `// Controlador por objeto: movimiento WASD, mando, salto y sprint.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`)],
     ['Script: girar objeto', () => adjuntarPlantilla(o, 'giro', `// Movimiento independiente de este objeto.\nobjeto.malla.rotation.y += (objeto.props.velocidadGiro ?? 1) * dt;\n`)],
     ['Script: patrulla', () => adjuntarPlantilla(o, 'patrulla', `// Patrulla simple entre dos puntos usando propiedades editables.\nconst origen = objeto.props._origen ??= [objeto.x, objeto.y, objeto.z];\nconst amplitud = Number(objeto.props.amplitud ?? 3), velocidad = Number(objeto.props.velocidad ?? 1);\nobjeto.x = origen[0] + Math.sin(api.tiempo * velocidad) * amplitud;\nobjeto.malla.position.x = objeto.x;\n`)],
-    ['Script: interactuar', () => adjuntarPlantilla(o, 'interactuar', `// Pulsa E cerca del objeto para mostrar un mensaje.\nif (teclas.has('KeyE') && api.distancia(objeto, personaje) < Number(objeto.props.distancia ?? 3)) {\n  api.mensaje(objeto.props.mensaje ?? 'Interacción', 2);\n}\n`)],
+    ['Script: interactuar', () => adjuntarPlantilla(o, 'interactuar', `if (api.pulsada('usar', objeto) && api.distancia(objeto, personaje.position) < Number(objeto.props.distancia ?? 3)) {\n  api.mensaje(objeto.props.mensaje ?? 'Interacción', 2);\n}\n`)],
     ['Script nuevo', async () => {
       const n = await pedir('Nombre del script', o.nombre.replace(/[^\p{L}\p{N}]/gu, '_'));
       if (!n) return;
       const ruta = ed.proyecto.rutaLibre('scripts/' + n.replaceAll('/', '-').replace(/\.js$/, ''), '.js');
       motor.archivos['scripts/'] ??= '';
-      motor.archivos[ruta] = '// Variables: objeto, dt, objetos, personaje, teclas, estado, api\nobjeto.malla.rotation.y += dt;\n';
+      motor.archivos[ruta] = '// @objeto\n// Variables: objeto, dt, objetos, personaje, teclas, estado, api\nobjeto.malla.rotation.y += dt;\n';
       o.scripts.push(ruta);
       ed.proyecto.pintar(); ed.proyecto.editar(ruta); ed.refrescar(); ed.anotar('Añadir script');
     }]

@@ -1193,13 +1193,20 @@ export async function crearMotor(contenedor) {
   }
 
   // Serialización (compatible con proyecto.json)
+  let scriptsObjeto = new Set();
+  function recordarScripts() {
+    for (const o of objetos) for (const ruta of o.scripts) scriptsObjeto.add(ruta);
+  }
   const datosEscena = () => {
+    recordarScripts();
     const { sol: s, fov, ...resto } = ajustes;
-    return { version: 3, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
+    return { version: 3, scriptsObjeto:[...scriptsObjeto].filter(n=>n in archivos), objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
   };
   const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
   function cargar(texto) {
     const d = typeof texto === 'string' ? JSON.parse(texto) : texto;
+    if (d.archivos) scriptsObjeto=new Set(d.scriptsObjeto??[]);
+    else recordarScripts();
     for (let i = objetos.length - 1; i >= 0; i--) quitar(objetos[i]);
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
@@ -1320,10 +1327,9 @@ export async function crearMotor(contenedor) {
     }
     copia = serializar(false);
     try {
-      const usados = new Set(objetos.flatMap(o => o.scripts));
       porObjeto = objetos.flatMap(o => o.scripts.filter(n => n in archivos)
         .map(n => ({ o, ...compilar(n, ['objeto', 'dt', 'objetos', 'personaje', 'teclas', 'estado']) })));
-      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && n !== controladorJugador && !usados.has(n))
+      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && n !== controladorJugador && !scriptsObjeto.has(n) && !archivos[n].startsWith('// @objeto'))
         .map(n => compilar(n, ['dt', 'objetos', 'personaje', 'teclas', 'estado']));
     } catch (e) { motor.registrar('error', 'Error de sintaxis en ' + e.message); return false; }
     tiempo = 0; cronometros = new Map();
@@ -1719,18 +1725,17 @@ export async function crearMotor(contenedor) {
         dinamico: true, color: '#ffcc33', masa: 0.5, vidaUtil: 6 });
       if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
     }
-    if (es('usar')) {
-      const cercano = motor.objetoCercano();
-      if (cercano) motor.alInteraccion(cercano.interaccion, cercano);
-    }
-    if (es('usar')) for (const o of objetos) {
+    const cercano = motor.objetoCercano();
+    if (cercano && motor.uso(cercano).includes(codigo)) motor.alInteraccion(cercano.interaccion, cercano);
+    for (const o of objetos) {
+      if (!o.anims?.length || !motor.uso(o).includes(codigo)) continue;
       if (Math.hypot(Math.max(0, Math.abs(o.x - p.x) - o.ancho / 2), Math.max(0, Math.abs(o.z - p.z) - o.fondo / 2)) > 1.5) continue;
       for (const clip of o.anims ?? []) if (clip.inicio === 'usar') (o.relojes ??= {})[clip.nombre] = 0;
     }
     if (es('empujar') && ajustes.jugador.empuje) for (const o of objetos)
       if (o.dinamico && Math.hypot(o.x - p.x, o.z - p.z) < 5) fisicas.lanzar(o.id, x * 12, 8, z * 12);
   }
-  motor.uso = () => vinculo('usar',objetos.find(o=>o.tipo==='jugador'));
+  motor.uso = o => o?.acciones?.usar ?? vinculo('usar',objetos.find(o=>o.tipo==='jugador'));
   addEventListener('keyup', e => { if (teclas.delete(e.code)) soltadas.add(e.code); });
   addEventListener('blur', limpiarEntrada);
   addEventListener('mousemove', e => {
@@ -1802,7 +1807,7 @@ export function interfazJuego(motor, salir) {
     const o = motor.jugando && !motor.pausado && motor.objetoCercano();
     aviso.hidden = !o;
     if (o) {
-      const texto = `${etiquetaUso()} · Leer ${o.interaccion.nombre || o.nombre}`;
+      const texto = `${etiquetaUso(o)} · Leer ${o.interaccion.nombre || o.nombre}`;
       if (aviso.textContent !== texto) aviso.textContent = texto;
     }
   };
@@ -1860,7 +1865,7 @@ export function interfazJuego(motor, salir) {
   opcion('controles','Primera persona','jugador','primera');
   opcion('controles','FOV primera persona','jugador','fovPrimera',40,120,1);
   opcion('controles','Mostrar HUD','jugabilidad','mostrarHud');
-  const etiquetaUso = () => motor.uso().map((v,i)=>i ? (v>=0?'B'+v:'') : v.replace(/^Key/,'')).filter(Boolean).join(' / ');
+  const etiquetaUso = o => motor.uso(o).map((v,i)=>i ? (v>=0?'B'+v:'') : v.replace(/^Key/,'')).filter(Boolean).join(' / ');
   const actualizarMenu = () => {
     pausa.querySelector('#asignaciones').textContent = Object.entries(motor.ajustes.entrada.acciones)
       .map(([n,[k,b]])=>`${n}: ${k || '—'}${b>=0?' / B'+b:''}`).join(' · ');
@@ -1898,11 +1903,12 @@ export function interfazJuego(motor, salir) {
     if (dialogoActivo) { dialogoPos = dialogoTexto.length; cerrarDialogo(); }
     else alternarPausa();
   }, true);
-  let dialogoActivo = false, dialogoTexto = '', dialogoPos = 0, dialogoTimer = 0;
+  let dialogoActivo = false, dialogoTexto = '', dialogoPos = 0, dialogoTimer = 0, usoDialogo=[];
   motor.alInteraccion = (cfg, objeto) => {
     if (dialogoActivo) { dialogoPos = dialogoTexto.length; return; }
     motor.pausado = true; aviso.hidden = true;
-    dialogo.querySelector('.continuar').textContent = etiquetaUso() + ' / Enter para continuar';
+    usoDialogo=motor.uso(objeto);
+    dialogo.querySelector('.continuar').textContent = etiquetaUso(objeto) + ' / Enter para continuar';
     dialogoActivo = true; dialogoTexto = String(cfg.mensaje ?? cfg.texto ?? objeto.nombre);
     dialogoPos = 0; dialogo.querySelector('.nombre').textContent = cfg.nombre ?? objeto.nombre;
     dialogo.hidden = false;
@@ -1922,12 +1928,12 @@ export function interfazJuego(motor, salir) {
     dialogoActivo = false; dialogo.hidden = true; motor.pausado = false;
   };
   addEventListener('keydown', e => {
-    if (!dialogoActivo || ![motor.uso()[0],'Enter'].includes(e.code)) return;
+    if (!dialogoActivo || ![usoDialogo[0],'Enter'].includes(e.code)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.repeat) cerrarDialogo();
   }, true);
   motor.alBoton = i => {
-    if (dialogoActivo && (i === motor.uso()[1] || i === 0)) { cerrarDialogo(); return true; }
+    if (dialogoActivo && (i === usoDialogo[1] || i === 0)) { cerrarDialogo(); return true; }
     if (!dialogoActivo && i === 9) { alternarPausa(); return true; }
     return false;
   };
