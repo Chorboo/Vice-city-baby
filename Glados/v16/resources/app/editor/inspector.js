@@ -485,6 +485,22 @@ export function montarInspector(ed) {
             ran('rendimiento','Resolución mínima','resolucionMinima',0.25,1,0.05),
             num('rendimiento','Distancia sombras','sombrasDistancia',10,2000,10), num('rendimiento','Distancia reflejos','reflejosDistancia',10,1000,10),
           ]),
+          grupo('Perfil rápido', 'paso', [
+            boton('Optimizar para mapa grande', () => {
+              const b = window.__gladosBorrador; if (!b) return;
+              Object.assign(b.rendimiento, { cullingDistancia: true, streamingSectores: true, tamanoSector: 64, sectoresCarga: 2, objetosMaximos: 12000, liberarAssets: true, calidadAdaptativa: true, fpsMinimo: 30, resolucionMinima: 0.6, sombrasDistancia: 100, reflejosDistancia: 40 });
+              Object.assign(b.vista, { resolucion: 0.8 });
+              Object.assign(b.raytracing, { muestras: 1, rebotes: 1, previewSSR: false });
+              ed.avisar('Perfil de mapa grande cargado. Pulsa Aplicar cambios.');
+            }),
+            boton('Desactivar efectos caros', () => {
+              const b = window.__gladosBorrador; if (!b) return;
+              Object.assign(b.efectos, { bloom: false, ssao: false, dof: false });
+              Object.assign(b.reflejos, { ssr: false, espejo: false });
+              Object.assign(b.raytracing, { previewSSR: false });
+              ed.avisar('Efectos caros desactivados en el borrador.');
+            }),
+          ]),
         ])),
       ],
       'Jugabilidad': () => [

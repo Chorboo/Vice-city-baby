@@ -42,7 +42,11 @@ ed.seleccionar = (lista, sumar = false) => {
   if (lista.length) ed.ajuste = null, ed.archivo = null;
   ed.refrescar();
 };
-ed.verAjuste = nombre => { ed.sel = []; ed.archivo = null; ed.ajuste = nombre; ed.refrescar(); };
+ed.verAjuste = nombre => {
+  ed.sel = []; ed.archivo = null; ed.ajuste = nombre;
+  document.querySelector('[data-tab="inspector"]')?.click?.();
+  ed.refrescar();
+};
 ed.verArchivo = ruta => { ed.sel = []; ed.ajuste = null; ed.archivo = ruta; ed.refrescar(); };
 ed.refrescar = () => {
   ed.sel = ed.sel.filter(o => motor.objetos.includes(o));
@@ -247,6 +251,8 @@ function pintarHerramientas() {
     boton('Importar Blender', ed.importarBlender),
     boton('Proyectos', ed.pantallaProyectos),
     boton('Guardar', ed.guardarAhora, { titulo: 'Ctrl+S' }),
+    boton('Rendimiento', () => ed.verAjuste('Rendimiento'), { titulo: 'FPS, memoria y mapas grandes' }),
+    boton('RTX', () => ed.verAjuste('Iluminación'), { titulo: 'Ray tracing, SSR y denoiser' }),
     boton('Buscar (Ctrl+K)', abrirPaleta),
     boton('Capas', e => menuBajo(e.target.closest('button'), ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'].map(c =>
       [(ed.capasOcultas.has(c) ? '[  ] ' : '[x] ') + c, () => { ed.capasOcultas.has(c) ? ed.capasOcultas.delete(c) : ed.capasOcultas.add(c); }]))),

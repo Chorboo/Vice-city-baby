@@ -408,6 +408,7 @@ export function montarInspector(ed) {
           grupo('Pipeline RTX', 'luz', [
             si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
             si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
+            si('raytracing','Previsualizar RTX con SSR','previewSSR'),
             ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
             el('div',{class:'aviso aviso-rt'},'RTX hardware se usará en el backend Vulkan nativo. El viewport del editor es WebGL y muestra una previsualización SSR automáticamente; así puedes trabajar sin una ventana externa.'),
           ]),
@@ -483,6 +484,22 @@ export function montarInspector(ed) {
             si('rendimiento','Resolución adaptativa','calidadAdaptativa'), num('rendimiento','FPS mínimo adaptativo','fpsMinimo',15,120,1),
             ran('rendimiento','Resolución mínima','resolucionMinima',0.25,1,0.05),
             num('rendimiento','Distancia sombras','sombrasDistancia',10,2000,10), num('rendimiento','Distancia reflejos','reflejosDistancia',10,1000,10),
+          ]),
+          grupo('Perfil rápido', 'paso', [
+            boton('Optimizar para mapa grande', () => {
+              const b = window.__gladosBorrador; if (!b) return;
+              Object.assign(b.rendimiento, { cullingDistancia: true, streamingSectores: true, tamanoSector: 64, sectoresCarga: 2, objetosMaximos: 12000, liberarAssets: true, calidadAdaptativa: true, fpsMinimo: 30, resolucionMinima: 0.6, sombrasDistancia: 100, reflejosDistancia: 40 });
+              Object.assign(b.vista, { resolucion: 0.8 });
+              Object.assign(b.raytracing, { muestras: 1, rebotes: 1, previewSSR: false });
+              ed.avisar('Perfil de mapa grande cargado. Pulsa Aplicar cambios.');
+            }),
+            boton('Desactivar efectos caros', () => {
+              const b = window.__gladosBorrador; if (!b) return;
+              Object.assign(b.efectos, { bloom: false, ssao: false, dof: false });
+              Object.assign(b.reflejos, { ssr: false, espejo: false });
+              Object.assign(b.raytracing, { previewSSR: false });
+              ed.avisar('Efectos caros desactivados en el borrador.');
+            }),
           ]),
         ])),
       ],
