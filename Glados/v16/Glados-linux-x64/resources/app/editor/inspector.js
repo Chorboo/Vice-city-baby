@@ -1,5 +1,5 @@
 // Panel Inspector: propiedades del objeto, de varios objetos, de un archivo o de la escena.
-import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, perfiles, esImagen, esModelo, esAudio } from '../runtime.js';
+import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio } from '../runtime.js';
 import { $, el, boton, menu, pedir, campo, vector, componente } from './ui.js';
 
 const capas = ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'];
@@ -235,15 +235,7 @@ export function montarInspector(ed) {
         s('Cielo', [col('vista', 'Color de fondo', 'fondo'), f('graficos', 'Imagen de cielo', 'lista', 'cieloImg', { opciones: imagenes }), ran('vista', 'Niebla', 'niebla', 0, 0.1, 0.002),
           ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'escena')],
       'Gráficos': () => [
-        s('Rendimiento', [
-          campo('Perfil', 'lista', () => '', v => { if (!v) return; const { resolucion, ...p } = perfiles[v]; Object.assign(A.rendimiento, p); A.vista.resolucion = resolucion; if (v !== 'Calidad') A.efectos.bloom = false; motor.aplicarAjustes(); }, redibujar('Perfil de rendimiento'), { opciones: ['', ...Object.keys(perfiles)] }),
-          f('rendimiento', 'Sombras', 'lista', 'sombras', { opciones: ['vivas', 'ahorro', 'no'] }),
-          num('rendimiento', 'Textura máxima (al reabrir)', 'textura', 256, 8192, 256),
-          num('rendimiento', 'Distancia de dibujado', 'distancia', 50, 5000, 50),
-          ran('rendimiento', 'Ocultar detalles lejanos', 'detalle', 0, 0.03, 0.001),
-          num('rendimiento', 'FPS máximos (0 sin límite)', 'fps', 0, 240, 5),
-          ran('vista', 'Resolución', 'resolucion', 0.4, 2, 0.05)], 'rejilla'),
-        s('Imagen', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3)], 'camara'),
+        s('Imagen', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3), ran('vista', 'Resolución', 'resolucion', 0.5, 2, 0.25)], 'camara'),
         s('Resplandor (bloom)', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz')]
     };
     return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)), ...paneles[nombre]()];

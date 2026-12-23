@@ -1,5 +1,5 @@
 // Editor: estado, selección, historial, menús, barra de herramientas y disco.
-import { crearMotor, perfiles, textoHud, porDefecto, esImagen, esModelo, esAudio } from '../runtime.js';
+import { crearMotor, textoHud, porDefecto, esImagen, esModelo, esAudio } from '../runtime.js';
 import { $, el, boton, icono, menu, menuBajo, cerrarMenu, dialogo, pedir, confirmar, paleta } from './ui.js';
 import { plantillas, categorias } from './plantillas.js';
 import { montarJerarquia } from './jerarquia.js';
@@ -50,6 +50,7 @@ ed.refrescar = () => {
   ed.inspector.pintar();
   ed.escena3d.marcar();
   ed.animador?.pintar();
+  ed.escena3d.redibujar(true);
 };
 
 // ---------- Historial ----------
@@ -60,7 +61,9 @@ ed.anotar = (nombre = 'Cambio') => {
   const foto = motor.serializar(false);
   if (historial[posicion]?.foto === foto) return;
   historial.splice(posicion + 1, Infinity, { foto, nombre });
-  if (historial.length > (motor.objetos.length > 500 ? 15 : 100)) historial.shift();
+  // Como mucho 100 pasos y unos 100 millones de caracteres en memoria
+  let total = historial.reduce((s, h) => s + h.foto.length, 0);
+  while (historial.length > 2 && (historial.length > 100 || total > 1e8)) total -= historial.shift().foto.length;
   posicion = historial.length - 1;
 };
 ed.reiniciarHistorial = () => { historial.length = 0; posicion = -1; ed.anotar('Abrir'); };
@@ -267,13 +270,12 @@ for (const d of document.querySelectorAll('.divisor')) d.onpointerdown = e => {
 ed.tema = t => { prefs.tema = t; document.documentElement.classList.toggle('oscuro', t === 'oscuro'); guardarPrefs(); };
 
 // ---------- Disco, importación y exportación ----------
-let abierto = false, guardado = '', ultimoGuardado = 0, ocupado = false, enviados = new Map();
+let abierto = false, guardado = '', ocupado = false, enviados = new Map(), coste = 0;
 ed.guardar = async (manual) => {
   if (!abierto || ocupado || !window.disco || motor.jugando) return;
-  // En proyectos grandes el autoguardado se espacia
-  if (manual !== true && motor.objetos.length > 500 && Date.now() - ultimoGuardado < 20000) return;
-  ultimoGuardado = Date.now();
+  const antes = performance.now();
   const escena = motor.serializar(false), archivos = motor.archivos;
+  coste = performance.now() - antes;
   const cambios = Object.fromEntries(Object.entries(archivos).filter(([n, t]) => enviados.get(n) !== t));
   const borrados = [...enviados.keys()].some(n => !(n in archivos));
   if (manual !== true && escena === guardado && !borrados && !Object.keys(cambios).length) return;
@@ -353,6 +355,7 @@ ed.importarJuego = () => elegirFichero('.html,.json', false, async ([f]) => {
   } catch (e) { motor.registrar('error', 'No se pudo importar: ' + e.message); }
 });
 ed.importarBlender = () => elegirFichero('.glb,.fbx,.obj', false, async ([f]) => {
+  if (f.size > 380e6) return motor.registrar('error', `${f.name} pesa ${Math.round(f.size / 1e6)} MB y el máximo es unos 380 MB. Divídelo o reduce las texturas en Blender.`);
   ed.parar();
   const ruta = ed.proyecto.rutaLibre('modelos/' + f.name.replace(/\.\w+$/, ''), f.name.match(/\.\w+$/)[0].toLowerCase());
   try {
@@ -365,12 +368,7 @@ ed.importarBlender = () => elegirFichero('.glb,.fbx,.obj', false, async ([f]) =>
 });
 ed.separar = async (ruta, punto, viejo) => {
   try {
-    ed.ocupado = true;
-    ocupado = true;
-    if ((motor.archivos[ruta]?.length ?? 0) > 8e7) {
-      const { resolucion, ...p } = perfiles['Proyecto grande'];
-      Object.assign(motor.ajustes.rendimiento, p); motor.ajustes.vista.resolucion = resolucion; motor.aplicarAjustes();
-    }
+    ocupado = ed.importando = true;
     progreso('Analizando el modelo'); await pintado();
     const nuevos = await motor.importarPiezas(ruta, f => progreso('Creando piezas y colisiones', f)), raiz = nuevos[0];
     for (const o of nuevos.slice(1)) if (nuevos.some(h => h.padre === o.uid)) ed.plegados.add(o.uid);
@@ -389,7 +387,8 @@ ed.separar = async (ruta, punto, viejo) => {
     ed.proyecto.pintar(); ed.seleccionar(raiz); ed.escena3d.encuadrar(); ed.anotar('Importar modelo');
     ed.avisar(`${piezas.length} pieza(s). Pulsa la flecha para ver el contenido`);
   } catch (e) { motor.registrar('error', 'No se pudo separar el modelo: ' + e.message); }
-  ocupado = ed.ocupado = false; finProgreso();
+  ocupado = ed.importando = false; finProgreso();
+  ed.escena3d.redibujar(true);
 };
 ed.jugadorA = p => {
   Object.assign(motor.ajustes.jugador, { inicioX: +p.x.toFixed(2), inicioY: +(p.y + 0.05).toFixed(2), inicioZ: +p.z.toFixed(2) });
@@ -495,7 +494,7 @@ pintarHerramientas();
 ed.verCentro('escena');
 motor.alEstado = e => { $('hud').textContent = textoHud(e); };
 motor.alCarga = (n, total) => n < total ? progreso('Cargando modelos', n / total) : finProgreso();
-motor.alModelo = o => { if (ed.sel.includes(o)) ed.refrescar(); };
+motor.alModelo = o => { ed.escena3d.redibujar(true); if (ed.sel.includes(o)) ed.refrescar(); };
 
 function escenaInicial() {
   motor.archivos = { 'scripts/': '', 'imagenes/': '', 'scripts/juego.js': '// Se ejecuta en cada fotograma al jugar.\n// Variables: dt, objetos, personaje, teclas, estado, api\n' };
@@ -528,6 +527,11 @@ ed.proyecto.pintar();
 ed.refrescar();
 ed.reiniciarHistorial();
 ed.escena3d.iniciar();
-setInterval(ed.guardar, 2000);
+// Cada 2 s en proyectos pequeños; en grandes se espacia para que no dé tirones
+const autoguardar = async () => {
+  if (!motor.arrastrando && !ed.importando) await ed.guardar();
+  setTimeout(autoguardar, Math.min(30000, Math.max(2000, coste * 150)));
+};
+setTimeout(autoguardar, 2000);
 addEventListener('beforeunload', () => { ed.parar(); ed.guardar(); });
 window.glados = ed;

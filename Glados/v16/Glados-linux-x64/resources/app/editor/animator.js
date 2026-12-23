@@ -100,5 +100,5 @@ export function montarAnimator(ed) {
     raiz.replaceChildren(arriba, controles, ...filas);
   }
   $('vista').addEventListener('pointerdown', () => { if (previo) { parar(); pintar(); } }, true);
-  return { pintar, parar };
+  return { pintar, parar, get reproduciendo() { return !!cuadro; } };
 }

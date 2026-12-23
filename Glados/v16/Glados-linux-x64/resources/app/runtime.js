@@ -79,15 +79,7 @@ export function muestrear(clip, t) {
   return v;
 }
 
-export const perfiles = {
-  Calidad: { textura: 4096, sombras: 'vivas', detalle: 0, distancia: 2000, fps: 0, resolucion: 1.5 },
-  Equilibrado: { textura: 2048, sombras: 'vivas', detalle: 0.002, distancia: 800, fps: 60, resolucion: 1 },
-  'Proyecto grande': { textura: 1024, sombras: 'ahorro', detalle: 0.006, distancia: 300, fps: 60, resolucion: 0.75 },
-  'Máximo rendimiento': { textura: 512, sombras: 'no', detalle: 0.012, distancia: 150, fps: 30, resolucion: 0.6 }
-};
-
 export const ajustesPorDefecto = () => ({
-  rendimiento: { textura: 2048, sombras: 'vivas', detalle: 0.002, distancia: 1000, fps: 60 },
   mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20 },
   vista: { fondo: '#202030', niebla: 0, sombras: true, exposicion: 1, resolucion: 1 },
   reflejos: { espejo: false, entorno: 0.4 },
@@ -301,15 +293,17 @@ export async function crearMotor(contenedor) {
     soltarCajas(o);
     if (!activa) return;
     o.malla.updateMatrixWorld(true);
-    const datos = [], p = new THREE.Vector3();
-    o.malla.traverse(h => {
-      if (!h.isMesh || (h === o.malla && o.modelo)) return;
+    const mallas = [], p = new THREE.Vector3();
+    o.malla.traverse(h => { if (h.isMesh && !(h === o.malla && o.modelo)) mallas.push(h); });
+    const datos = new Float32Array(mallas.reduce((s, h) => s + (h.geometry.index ?? h.geometry.attributes.position).count * 3, 0));
+    let n = 0;
+    for (const h of mallas) {
       const pos = h.geometry.attributes.position, ind = h.geometry.index;
       for (let i = 0; i < (ind ?? pos).count; i++) {
         p.fromBufferAttribute(pos, ind ? ind.getX(i) : i).applyMatrix4(h.matrixWorld);
-        datos.push(p.x, p.y, p.z);
+        datos[n++] = p.x; datos[n++] = p.y; datos[n++] = p.z;
       }
-    });
+    }
     if (!datos.length) return;
     const total = datos.length / 9, lim = new THREE.Box3().setFromArray(datos), tam = lim.getSize(new THREE.Vector3());
     const codigos = new Float64Array(total), orden = new Uint32Array(total);
@@ -426,7 +420,7 @@ export async function crearMotor(contenedor) {
   function crear(props = {}) {
     if (esFijo(props) && objetos.some(o => o.tipo === props.tipo)) return null;
     const id = fisicas.crear();
-    if (id < 0) { motor.registrar('aviso', 'Se ha alcanzado el máximo de 2048 cuerpos'); return null; }
+    if (id < 0) { motor.registrar('aviso', 'Se ha alcanzado el máximo de 32768 cuerpos'); return null; }
     const { id: _i, malla: _m, huella: _h, origen: _o, base: _b, rotVista: _r, ...limpio } = props;
     const o = { ...porDefecto(), nombre: 'Objeto ' + (id + 1), ...copiar(limpio), id };
     o.uid ||= nuevoUid();
@@ -489,23 +483,6 @@ export async function crearMotor(contenedor) {
     if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
     return abiertos.get(clave);
   }
-  function reducirTexturas(m) {
-    const max = ajustes.rendimiento.textura, vistas = new Set();
-    m.traverse(h => {
-      for (const mat of [h.material].flat().filter(Boolean)) for (const t of Object.values(mat)) {
-        if (!t?.isTexture || vistas.has(t) || !(t.image?.width > 0)) continue;
-        vistas.add(t);
-        const { width: w, height: alto } = t.image, k = max / Math.max(w, alto);
-        if (k >= 1) continue;
-        const lienzo = document.createElement('canvas');
-        lienzo.width = Math.max(1, Math.round(w * k)); lienzo.height = Math.max(1, Math.round(alto * k));
-        lienzo.getContext('2d').drawImage(t.image, 0, 0, lienzo.width, lienzo.height);
-        t.image.close?.();
-        t.image = lienzo; t.needsUpdate = true;
-      }
-    });
-    return m;
-  }
   async function leerModelo(n) {
     const texto = !archivos[n].startsWith('data:');
     const d = texto ? archivos[n] : await (await fetch(archivos[n])).arrayBuffer();
@@ -514,7 +491,7 @@ export async function crearMotor(contenedor) {
     if (/\.stl$/i.test(n)) return new THREE.Mesh(new STLLoader().parse(d), new THREE.MeshStandardMaterial({ color: 0xbbbbbb }));
     const g = await new GLTFLoader().parseAsync(d, '');
     g.scene.animations = g.animations;
-    return reducirTexturas(g.scene);
+    return g.scene;
   }
 
   async function cargarModelo(o) {
@@ -533,8 +510,6 @@ export async function crearMotor(contenedor) {
       m.traverse(h => { if (h.isMesh) h.castShadow = h.receiveShadow = true; });
       o.malla.material.visible = false;
       o.malla.add(g);
-      // La pieza solo se mueve por su raíz: sus hijos no recalculan matrices en cada fotograma
-      g.traverse(h => { h.updateMatrix(); h.matrixAutoUpdate = false; });
       if (o.nuevo) {
         delete o.nuevo;
         Object.assign(o, { ancho: t.x || 1, alto: t.y || 1, fondo: t.z || 1, y: (t.y || 1) / 2 }, o.pieza >= 0 ? { x: c.x, y: c.y, z: c.z } : {});
@@ -623,10 +598,7 @@ export async function crearMotor(contenedor) {
     colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
     brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
-    camara.fov = ajustes.fov; camara.far = ajustes.rendimiento.distancia; camara.updateProjectionMatrix();
-    renderer.shadowMap.autoUpdate = ajustes.rendimiento.sombras === 'vivas';
-    renderer.shadowMap.needsUpdate = true;
-    sol.castShadow = vista.sombras && ajustes.rendimiento.sombras !== 'no';
+    camara.fov = ajustes.fov; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
     [piernaI, piernaD].forEach(x => x.children[0].material.color.set(jugador.pantalon));
@@ -679,10 +651,10 @@ export async function crearMotor(contenedor) {
   const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
   function cargar(texto) {
     const d = typeof texto === 'string' ? JSON.parse(texto) : texto;
-    for (const o of [...objetos]) quitar(o);
+    for (let i = objetos.length - 1; i >= 0; i--) quitar(objetos[i]);
     if (d.archivos) archivos = d.archivos;
     const base = ajustesPorDefecto();
-    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'rendimiento']) Object.assign(ajustes[k], base[k], d[k]);
+    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
     asegurarBase((d.version ?? 1) < 2);
@@ -820,8 +792,13 @@ export async function crearMotor(contenedor) {
   }
 
   function seguirHijos(antes) {
+    let hijos = null;
     const mover = (padre, dx, dy, dz, vistos) => {
-      for (const h of objetos) if (h.padre === padre.uid && !vistos.has(h)) {
+      if (!hijos) {
+        hijos = new Map();
+        for (const h of objetos) if (h.padre) (hijos.get(h.padre) ?? hijos.set(h.padre, []).get(h.padre)).push(h);
+      }
+      for (const h of hijos.get(padre.uid) ?? []) if (!vistos.has(h)) {
         vistos.add(h);
         h.x += dx; h.y += dy; h.z += dz;
         if (h.origen) h.origen = [h.origen[0] + dx, h.origen[1] + dy, h.origen[2] + dz];
@@ -903,7 +880,6 @@ export async function crearMotor(contenedor) {
     }
   }
 
-  let fotogramas = 0;
   // Sincroniza efectos visuales y dibuja con la cámara indicada
   function dibujar(cam, reloj, efectos = true) {
     for (const o of objetos) {
@@ -913,16 +889,9 @@ export async function crearMotor(contenedor) {
       moverRotulo(o);
     }
     personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
-    const rend = ajustes.rendimiento, ocultos = [];
-    if (rend.sombras === 'ahorro' && ++fotogramas % 30 === 0) renderer.shadowMap.needsUpdate = true;
-    if (rend.detalle > 0 && cam.isPerspectiveCamera) for (const o of objetos) {
-      if (!o.modelo || !o.malla.visible) continue;
-      const lado = Math.max(o.ancho, o.alto, o.fondo), lejos = cam.position.distanceTo(o.malla.position);
-      if (lado / lejos < rend.detalle) { o.malla.visible = false; ocultos.push(o.malla); }
-    }
-    if (!ajustes.efectos.bloom || !efectos) renderer.render(escena, cam);
-    else { pasoRender.camera = cam; composer.render(); }
-    ocultos.forEach(m => m.visible = true);
+    if (!ajustes.efectos.bloom || !efectos) return renderer.render(escena, cam);
+    pasoRender.camera = cam;
+    composer.render();
   }
   function redimensionar(w, h) {
     if (!w || !h) return;

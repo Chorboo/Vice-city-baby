@@ -109,9 +109,6 @@ ipcMain.handle('ia-preguntar', async (e, system, messages) => {
   return d.content.filter(c => c.type === 'text').map(c => c.text).join('');
 });
 
-// Usar la gráfica dedicada aunque Chromium la tenga en su lista de exclusión
-for (const s of ['ignore-gpu-blocklist', 'enable-gpu-rasterization', 'enable-zero-copy', 'force_high_performance_gpu']) app.commandLine.appendSwitch(s);
-
 app.whenReady().then(() => {
   let ultimo;
   try { ultimo = fs.readFileSync(path.join(app.getPath('userData'), 'ultimo.txt'), 'utf8'); } catch {}

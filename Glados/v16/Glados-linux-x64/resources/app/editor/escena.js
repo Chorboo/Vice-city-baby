@@ -35,6 +35,8 @@ export function montarEscena(ed) {
   const lineaAyuda = new THREE.LineBasicMaterial({ color: 0xffe27a, depthTest: false });
   const cruz = new THREE.EdgesGeometry(new THREE.OctahedronGeometry(0.3));
 
+  const bordes = new Map();
+
   // ----- Gizmo para uno o varios objetos -----
   let inicio = null;
   function colocarPivote() {
@@ -92,10 +94,10 @@ export function montarEscena(ed) {
     gizmo.setRotationSnap(p.iman ? p.angulo * Math.PI / 180 : null);
     gizmo.setScaleSnap(p.iman ? p.escala : null);
     orbita.mouseButtons.LEFT = ed.herramienta === 'mano' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
-    contornos.children.forEach(c => c.geometry.dispose());
     contornos.clear();
     for (const o of ed.sel) {
-      const l = new THREE.LineSegments(new THREE.EdgesGeometry(o.malla.geometry, 25), lineaNaranja);
+      if (!bordes.has(o.forma)) bordes.set(o.forma, new THREE.EdgesGeometry(o.malla.geometry, 25));
+      const l = new THREE.LineSegments(bordes.get(o.forma), lineaNaranja);
       l.userData.objeto = o;
       l.matrixAutoUpdate = false;
       contornos.add(l);
@@ -305,6 +307,8 @@ export function montarEscena(ed) {
     const w = caja.clientWidth, h = caja.clientHeight;
     if (!w || !h) return;
     motor.redimensionar(w, h);
+    renderer.shadowMap.needsUpdate = true;
+    ultimoDibujo = 0;   // al cambiar el tamaño el lienzo queda en blanco
     persp.aspect = w / h; persp.updateProjectionMatrix();
     Object.assign(orto, { left: -10 * w / h, right: 10 * w / h, top: 10, bottom: -10 });
     orto.updateProjectionMatrix();
@@ -351,14 +355,36 @@ export function montarEscena(ed) {
     ocultos.forEach(o => o.malla.visible = true);
   }
 
+  // ----- Dibujo bajo demanda -----
+  // Solo se redibuja cuando algo cambia; las sombras, solo cuando cambia la escena
+  let pendientes = 0, ultimoDibujo = 0;
+  function redibujar(sombras = false) {
+    pendientes = 3;
+    if (sombras) renderer.shadowMap.needsUpdate = true;
+  }
+  for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'input', 'change', 'drop'])
+    addEventListener(t, () => redibujar(true), true);
+  for (const t of ['pointermove', 'wheel', 'resize']) addEventListener(t, () => redibujar(), true);
+  orbita.addEventListener('change', () => redibujar());
+  function tocaDibujar(ahora) {
+    const continuo = motor.jugando || ed.animador?.reproduciendo || (volando && vuelo.size);
+    renderer.shadowMap.autoUpdate = !!(motor.jugando || ed.animador?.reproduciendo);
+    // Mientras se importa o se cargan modelos, un dibujo por segundo para no frenar la carga
+    if (!motor.jugando && (motor.cargando || ed.importando)) {
+      if (ahora - ultimoDibujo < 1000) return false;
+      renderer.shadowMap.needsUpdate = true;
+    } else if (!continuo) {
+      if (pendientes > 0) pendientes--;
+      else if (ahora - ultimoDibujo < (motor.objetos.some(o => o.particulas) ? 33 : 1000)) return false;
+    }
+    ultimoDibujo = ahora;
+    return true;
+  }
+
   // ----- Bucle principal -----
   const tiempos = [];
   let antes = performance.now(), ultimoPanel = 0;
   function cuadro(ahora) {
-    const limite = motor.cargando || ed.ocupado ? 4 : motor.ajustes.rendimiento.fps;
-    if (limite > 0 && ahora - antes < 1000 / limite - 2) return;
-    const lejos = motor.ajustes.rendimiento.distancia;
-    if (persp.far !== lejos) { persp.far = lejos; persp.updateProjectionMatrix(); }
     const dt = Math.min(0.1, (ahora - antes) / 1000);
     antes = ahora;
     tiempos.push(dt * 1000);
@@ -368,7 +394,7 @@ export function montarEscena(ed) {
     $('hud').hidden = !motor.jugando || !juego;
     $('ejes').style.display = juego ? 'none' : '';
     $('proyeccion').hidden = juego;
-    if (ed.vistaCentro !== 'codigo') {
+    if (ed.vistaCentro !== 'codigo' && tocaDibujar(ahora)) {
       const reloj = motor.jugando ? motor.tiempo : ahora / 1000;
       if (juego) {
         const verRejilla = motor.rejilla.visible;
@@ -385,12 +411,10 @@ export function montarEscena(ed) {
     }
     if (ahora - ultimoPanel > 250) { ultimoPanel = ahora; rendimiento(); }
   }
-  const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
-  const grafica = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : 'desconocida';
   function rendimiento() {
     const media = tiempos.slice(-30).reduce((a, b) => a + b, 0) / Math.min(30, tiempos.length);
     const i = renderer.info;
-    const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}\nGráfica      ${grafica}`;
+    const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
     $('estadisticas').hidden = !op.stats;
     if (op.stats) $('estadisticas').textContent = texto;
     if ($('rendimiento').hidden) return;
@@ -412,7 +436,7 @@ export function montarEscena(ed) {
 
   pintarBarra();
   return {
-    marcar, encuadrar,
+    marcar, encuadrar, redibujar,
     centro: () => orbita.target.clone(),
     get volando() { return !!volando; },
     alCambiarVista() { orbita.enabled = ed.vistaCentro === 'escena'; redimensionar(); colocarPivote(); },

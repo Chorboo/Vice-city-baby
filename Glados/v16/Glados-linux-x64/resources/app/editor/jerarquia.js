@@ -39,7 +39,7 @@ export function montarJerarquia(ed) {
       return b;
     };
     return el('div', {
-      class: 'fila' + (ed.sel.includes(o) ? ' sel' : '') + (!o.activo || o.oculto ? ' apagado' : ''), draggable: true,
+      class: 'fila' + (marcados.has(o) ? ' sel' : '') + (!o.activo || o.oculto ? ' apagado' : ''), draggable: true,
       style: `padding-left:${4 + nivel * 13}px`,
       onclick: e => {
         if (e.shiftKey && ancla) {
@@ -61,9 +61,10 @@ export function montarJerarquia(ed) {
     icono(tipo(o)), el('span', { class: 'nombre' }, o.nombre), marca('bloqueado', 'candado', 'Bloquear'), marca('oculto', 'ojo', 'Ocultar'));
   }
 
-  let conHijos = new Set(), limite = 300;
+  let conHijos = new Set(), marcados = new Set();
   function pintar() {
     conHijos = new Set(motor.objetos.map(o => o.padre));
+    marcados = new Set(ed.sel);
     const q = buscar.value.trim().toLowerCase();
     const filas = [];
     visibles = [];
@@ -90,8 +91,7 @@ export function montarJerarquia(ed) {
       };
       recorrer('', 0);
     }
-    $('jerarquia').replaceChildren(...filas.slice(0, limite), ...(filas.length > limite
-      ? [boton(`Mostrar más (${filas.length - limite} ocultos)`, () => { limite += 300; pintar(); })] : []));
+    $('jerarquia').replaceChildren(...filas);
     $('p-info').textContent = `${motor.objetos.length} objetos, ${ed.sel.length} seleccionado(s)`;
   }
 
