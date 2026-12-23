@@ -246,7 +246,8 @@ export function montarInspector(ed) {
         s('Resplandor (bloom)', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz'),
         s('Oclusión ambiental (SSAO)', [si('efectos', 'Activado', 'ssao'), ran('efectos', 'Radio', 'ssaoRadio', 0.5, 16, 0.5), ran('efectos', 'Intensidad', 'ssaoIntensidad', 0, 4, 0.1)], 'cubo'),
         s('Profundidad de campo', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
-        s('Acabado', [si('efectos', 'Anti-aliasing (FXAA)', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Grano de película', 'grano', 0, 100, 1)], 'material')]
+        s('Acabado', [si('efectos', 'Anti-aliasing (FXAA)', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1),
+          ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01)], 'material')]
     };
     return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)), ...paneles[nombre]()];
   }
