@@ -252,7 +252,8 @@ export function montarInspector(ed) {
         ed.avisar('Subconfiguración restablecida al valor por defecto (borrador). Pulsa Aplicar cambios para confirmar.');
       };
 
-      const cuerpo = el('div', { class:'ajustes-ventana' }, ...construir(helpers(borrador, null, false)));
+      const bloques = construir(helpers(borrador, null, false));
+      const cuerpo = el('div', { class:'ajustes-ventana' }, el('div',{class:'cuerpo-grid'}, ...bloques));
       const d = dialogo(titulo, cuerpo, [
         ['Cancelar', () => { delete window.__gladosBorrador; }],
         ['Restablecer', () => { resetear(); }],

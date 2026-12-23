@@ -139,10 +139,10 @@ pre.previa-texto { margin: 8px; padding: 6px; background: var(--campo); overflow
 .menu div:hover { background: var(--sel); color: var(--selt); }
 .menu div small { opacity: .7; }
 .menu hr { border: 0; border-top: 1px solid var(--borde2); margin: 3px 0; }
-dialog { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 5px; padding: 0; min-width: 360px; max-width: 640px; box-shadow: 0 12px 40px #0008; }
-dialog::backdrop { background: #0005; }
-dialog h2 { margin: 0; padding: 7px 12px; font-size: 13px; background: var(--cab); border-bottom: 1px solid var(--borde); }
-dialog .cuerpo { padding: 12px; max-height: 60vh; overflow: auto; user-select: text; }
+dialog { background: var(--panel); color: var(--texto); border: 1px solid var(--borde); border-radius: 8px; padding: 0; min-width: min(760px, 92vw); max-width: min(1280px, 96vw); width: min(1120px, 94vw); box-shadow: 0 18px 60px #000a; }
+dialog::backdrop { background: #0007; backdrop-filter: blur(2px); }
+dialog h2 { margin: 0; padding: 10px 14px; font-size: 14px; background: linear-gradient(90deg, var(--cab), color-mix(in srgb, var(--acento) 10%, var(--cab))); border-bottom: 1px solid var(--borde); }
+dialog .cuerpo { padding: 14px; max-height: 82vh; overflow: auto; user-select: text; }
 dialog .cuerpo > input { width: 100%; height: 24px; }
 dialog .botones { display: flex; justify-content: flex-end; gap: 6px; padding: 8px 12px; }
 dialog table { border-collapse: collapse; width: 100%; }
@@ -184,7 +184,13 @@ dialog td { padding: 2px 8px; border-bottom: 1px solid var(--borde2); }
 #jerarquia .fila { content-visibility: auto; contain-intrinsic-size: auto 22px; }
 
 /* Ventanas de configuración */
-.ajustes-ventana { min-width: min(760px, 86vw); max-width: 980px; }
+.ajustes-ventana { min-width: min(980px, 92vw); max-width: 1400px; width: min(1200px, 94vw); }
+.ajustes-ventana .cuerpo-grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap:10px; align-items:start; }
+.ajustes-ventana .componente { margin-bottom: 0; border: 1px solid var(--borde2); border-radius: 8px; overflow: hidden; background: color-mix(in srgb, var(--panel) 92%, var(--campo)); }
+.ajustes-ventana .componente > .cuerpo { padding: 8px 10px 10px 14px; }
+.ajustes-ventana .campo { min-height: 26px; }
+dialog .botones { display:flex; justify-content:flex-end; gap:8px; padding:10px 14px; border-top:1px solid var(--borde2); background: color-mix(in srgb, var(--barra) 80%, transparent); }
+dialog .botones button { min-height: 28px; padding: 4px 12px; }
 .ajustes-ventana .componente { margin-bottom: 8px; border: 1px solid var(--borde2); border-radius: 6px; overflow: hidden; }
 .ajustes-ventana .titulo { background: linear-gradient(90deg, var(--cab), transparent); }
 .tarjeta-ajuste > .cuerpo { display: flex; flex-direction: column; gap: 8px; }

@@ -95,7 +95,7 @@ export function muestrear(clip, t) {
 export const ajustesPorDefecto = () => ({
   mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1 },
   vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
-  reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35 },
+  reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35, ssr: false, ssrFuerza: 0.45, ssrMaxDist: 30, ssrGrosor: 0.1, ssrDesenfoque: true },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
@@ -810,14 +810,20 @@ export async function crearMotor(contenedor) {
     brillo.enabled = !!efectos.bloom; brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
     ssao.enabled = !!efectos.ssao; ssao.kernelRadius = efectos.ssaoRadio ?? 4; ssao.output = SSAOPass.OUTPUT.Default; ssao.minDistance = 0.005; ssao.maxDistance = 0.1;
     dof.enabled = !!efectos.dof; dof.materialBokeh.uniforms.focus.value = efectos.dofFoco ?? 18; dof.materialBokeh.uniforms.aperture.value = efectos.dofApertura ?? 0.00008; dof.materialBokeh.uniforms.maxblur.value = efectos.dofMax ?? 0.01;
+    ssr.enabled = !!reflejos.ssr;
+    ssr.opacity = reflejos.ssrFuerza ?? 0.45;
+    ssr.maxDistance = reflejos.ssrMaxDist ?? 30;
+    ssr.thickness = reflejos.ssrGrosor ?? 0.1;
+    ssr.blur = reflejos.ssrDesenfoque !== false;
     fxaa.enabled = efectos.fxaa !== false;
     vineta.enabled = efectos.vineta !== false; vineta.uniforms.darkness.value = efectos.vinetaOscuridad ?? 1.1; vineta.uniforms.offset.value = efectos.vinetaOffset ?? 0.1;
     granoPass.enabled = !!efectos.grano; granoPass.uniforms.cantidad.value = Math.min(0.3, (efectos.grano ?? 0) / 100);
     aberracionPass.enabled = !!efectos.aberracion; aberracionPass.uniforms.cantidad.value = Math.min(0.02, (efectos.aberracion ?? 0) / 5000);
-    colorPass.enabled = !!(efectos.brilloImg || efectos.contraste !== 1 || efectos.saturacion !== 1 || efectos.posterizar > 1 || efectos.scanlines > 0 || (efectos.tinteFuerza ?? 0) > 0);
+    colorPass.enabled = !!((efectos.brilloImg ?? 0) || (efectos.contraste ?? 1) !== 1 || (efectos.saturacion ?? 1) !== 1 || (efectos.posterizar ?? 0) > 1 || (efectos.scanlines ?? 0) > 0 || (efectos.tinteFuerza ?? 0) > 0 || (efectos.nitidez ?? 0) > 0);
     colorPass.uniforms.brillo.value = efectos.brilloImg ?? 0; colorPass.uniforms.contraste.value = efectos.contraste ?? 1; colorPass.uniforms.saturacion.value = efectos.saturacion ?? 1;
     colorPass.uniforms.tinte.value.set(efectos.tinte ?? '#ffffff'); colorPass.uniforms.tinteFuerza.value = efectos.tinteFuerza ?? 0;
     colorPass.uniforms.posterizar.value = efectos.posterizar ?? 0; colorPass.uniforms.scanlines.value = efectos.scanlines ?? 0;
+    colorPass.uniforms.nitidez.value = efectos.nitidez ?? 0;
     camara.fov = ajustes.fov; camara.near = vista.near ?? 0.1; camara.far = vista.far ?? 1000; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
@@ -1148,18 +1154,21 @@ export async function crearMotor(contenedor) {
     if (granoPass.enabled) granoPass.uniforms.tiempo.value = reloj;
     if (colorPass.enabled) colorPass.uniforms.tiempo.value = reloj;
     const e = ajustes.efectos;
-    const post = efectos && (e.bloom || e.ssao || e.dof || e.fxaa !== false || e.vineta !== false || e.grano || e.aberracion || e.brilloImg || (e.contraste ?? 1) !== 1 || (e.saturacion ?? 1) !== 1 || (e.posterizar ?? 0) > 1 || (e.scanlines ?? 0) > 0 || (e.tinteFuerza ?? 0) > 0);
+    const r = ajustes.reflejos;
+    const post = efectos && (e.bloom || e.ssao || e.dof || r.ssr || e.fxaa !== false || e.vineta !== false || e.grano || e.aberracion || e.brilloImg || (e.contraste ?? 1) !== 1 || (e.saturacion ?? 1) !== 1 || (e.posterizar ?? 0) > 1 || (e.scanlines ?? 0) > 0 || (e.tinteFuerza ?? 0) > 0 || (e.nitidez ?? 0) > 0);
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
-    ssao.camera = cam; dof.camera = cam;
+    ssao.camera = cam; dof.camera = cam; ssr.camera = cam;
     composer.render();
   }
   function redimensionar(w, h) {
     if (!w || !h) return;
     camara.aspect = w / h; camara.updateProjectionMatrix();
     renderer.setSize(w, h); composer.setSize(w, h);
-    fxaa.material.uniforms['resolution'].value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio()));
-    ssao.setSize(w, h); dof.setSize(w, h);
+    const pr = renderer.getPixelRatio();
+    fxaa.material.uniforms['resolution'].value.set(1 / (w * pr), 1 / (h * pr));
+    colorPass.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
+    ssao.setSize(w, h); dof.setSize(w, h); ssr.setSize(w, h);
     // El mapa de sombras solo se actualiza cuando la escena cambia (lo activa el editor)
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
