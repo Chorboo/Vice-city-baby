@@ -748,13 +748,16 @@ void RtRenderer::uploadScene(const Scene& scene) {
   VkAccelerationStructureBuildGeometryInfoKHR build{
     VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
   build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-  build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+  build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
+                VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
   build.geometryCount = 1; build.pGeometries = &geometry;
   const std::uint32_t count = static_cast<std::uint32_t>(instances.size());
   VkAccelerationStructureBuildSizesInfoKHR sizes{
     VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR};
   pfnGetAccelerationStructureBuildSizes(device_, VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR,
                                         &build, &count, &sizes);
+  tlasUpdateScratchSize_ = sizes.updateScratchSize;
+  tlasInstanceCount_ = count;
   tlas_.storage = createBuffer(sizes.accelerationStructureSize,
     VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
     VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT);
@@ -792,11 +795,47 @@ void RtRenderer::uploadScene(const Scene& scene) {
 }
 
 void RtRenderer::updateInstanceTransforms(const std::vector<Instance>& instances) {
-  if (!hasScene_ || instances.empty()) return;
-  // The production bridge should update instanceBuffer_ with a persistent mapped staging ring.
-  // This method deliberately keeps the synchronization explicit and safe for the first backend.
-  (void)instances;
+  if (!hasScene_ || instances.empty() || instances.size() != tlasInstanceCount_) return;
   vkDeviceWaitIdle(device_);
+  std::vector<VkAccelerationStructureInstanceKHR> gpuInstances;
+  gpuInstances.reserve(instances.size());
+  for (const auto& instance : instances) {
+    VkAccelerationStructureInstanceKHR gpu{};
+    std::memcpy(gpu.transform.matrix, instance.transform, sizeof(instance.transform));
+    gpu.instanceCustomIndex = instance.customIndex;
+    gpu.mask = instance.mask;
+    gpu.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+    gpu.accelerationStructureReference = blas_.at(instance.mesh).address;
+    gpuInstances.push_back(gpu);
+  }
+  uploadBuffer(gpuInstances.data(), instanceBuffer_.size, instanceBuffer_);
+  VkAccelerationStructureGeometryInstancesDataKHR instanceData{
+    VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_INSTANCES_DATA_KHR};
+  instanceData.data.deviceAddress = instanceBuffer_.address;
+  VkAccelerationStructureGeometryKHR geometry{VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR};
+  geometry.geometryType = VK_GEOMETRY_TYPE_INSTANCES_KHR;
+  geometry.geometry.instances = instanceData;
+  VkAccelerationStructureBuildGeometryInfoKHR build{
+    VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR};
+  build.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
+  build.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR |
+                VK_BUILD_ACCELERATION_STRUCTURE_ALLOW_UPDATE_BIT_KHR;
+  build.mode = VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
+  build.srcAccelerationStructure = tlas_.handle;
+  build.dstAccelerationStructure = tlas_.handle;
+  build.geometryCount = 1;
+  build.pGeometries = &geometry;
+  Buffer scratch = createBuffer(tlasUpdateScratchSize_,
+    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT);
+  build.scratchData.deviceAddress = scratch.address;
+  VkAccelerationStructureBuildRangeInfoKHR range{
+    static_cast<std::uint32_t>(instances.size()), 0, 0, 0};
+  const VkAccelerationStructureBuildRangeInfoKHR* ranges[] = {&range};
+  VkCommandBuffer command = beginOneShot();
+  pfnCmdBuildAccelerationStructures(command, 1, &build, ranges);
+  endOneShot(command);
+  destroyBuffer(scratch);
 }
 
 void RtRenderer::barrierImage(VkCommandBuffer command, VkImage image,

@@ -171,6 +171,8 @@ private:
   VkStridedDeviceAddressRegionKHR hitRegion_{};
   VkStridedDeviceAddressRegionKHR callableRegion_{};
   VkQueryPool timestampQueryPool_ = VK_NULL_HANDLE;
+  VkDeviceSize tlasUpdateScratchSize_ = 0;
+  std::uint32_t tlasInstanceCount_ = 0;
   bool hasScene_ = false;
   bool outputInitialized_ = false;
   bool historyInitialized_ = false;
