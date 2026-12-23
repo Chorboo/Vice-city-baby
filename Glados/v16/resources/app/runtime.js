@@ -1116,18 +1116,22 @@ export async function crearMotor(contenedor) {
     const j = ajustes.jugador, d = j.distancia, p = personaje.position;
     camara.position.set(p.x + Math.sin(giro) * Math.cos(inclinacion) * d, p.y + j.altura + Math.sin(inclinacion) * d,
       p.z + Math.cos(giro) * Math.cos(inclinacion) * d);
+    const farDeseado = Math.max(50, +(ajustes.vista?.far ?? 1000));
+    if (camara.far !== farDeseado) { camara.far = farDeseado; camara.updateProjectionMatrix(); }
     camara.lookAt(p.x, p.y + j.altura, p.z);
     camara.translateX(j.hombro);
     if (j.primera) {
       camara.fov = j.fovPrimera ?? ajustes.fov; camara.updateProjectionMatrix();
-      camara.position.set(p.x, p.y + 1.75 * j.escala, p.z);
+      camara.position.set(p.x, p.y + (j.alturaOjos ?? 1.75) * j.escala, p.z);
       camara.rotation.set(-inclinacion + 0.35, giro, 0, 'YXZ');
     } else if (camara.fov !== ajustes.fov) { camara.fov = ajustes.fov; camara.updateProjectionMatrix(); }
   }
 
   // Sincroniza efectos visuales y dibuja con la cámara indicada
   function dibujar(cam, reloj, efectos = true) {
-    if (renderer.shadowMap.autoUpdate !== !!jugando) renderer.shadowMap.autoUpdate = !!jugando;
+    const sombrasDinamicas = (ajustes.rendimiento?.sombrasDinamicas ?? true);
+    const autoSombras = !!jugando && sombrasDinamicas;
+    if (renderer.shadowMap.autoUpdate !== autoSombras) renderer.shadowMap.autoUpdate = autoSombras;
     for (const o of objetos) {
       const ud = o.malla.userData;
       const luz = ud.luz;
@@ -1215,9 +1219,20 @@ export async function arrancarJugador() {
   await motor.listo();
   motor.jugar();
   let antes = performance.now();
+  let acum = 0;
   motor.renderer.setAnimationLoop(ahora => {
-    motor.simular((ahora - antes) / 1000);
+    const dt = Math.min(0.05, (ahora - antes) / 1000);
     antes = ahora;
+    const cfg = motor.ajustes?.rendimiento || {};
+    const dep = motor.ajustes?.depuracion || {};
+    if ((cfg.pausaSegundoPlano || dep.pausaAlPerderFoco) && document.hidden) return;
+    if (cfg.limitarFps) {
+      acum += dt; const paso = 1 / Math.max(10, +cfg.fpsObjetivo || 60);
+      if (acum < paso) return; acum = Math.min(acum - paso, paso*2);
+      motor.simular(paso);
+    } else {
+      motor.simular(dt);
+    }
     motor.camaraDeJuego();
     motor.dibujar(motor.camara, motor.tiempo);
   });

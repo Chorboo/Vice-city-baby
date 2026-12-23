@@ -65,8 +65,9 @@ export function montarJerarquia(ed) {
         ed.seleccionar(o, e.ctrlKey || e.metaKey);
         // Al hacer click, abrir inspector a la derecha
         ed.ajuste = null; ed.archivo = null;
-        document.querySelector('[data-tab="inspector"]')?.click?.();
-        ed.inspector.pintar();
+        const tab = document.querySelector('[data-tab="inspector"]');
+        if (tab && !tab.classList.contains('activa')) tab.click();
+        ed.inspector?.pintar?.();
       },
       ondblclick: () => ed.escena3d.encuadrar(),
       oncontextmenu: e => { e.preventDefault(); e.stopPropagation(); if (!ed.sel.includes(o)) ed.seleccionar(o); menu(e.clientX, e.clientY, opciones(o)); },
