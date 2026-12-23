@@ -139,6 +139,7 @@ private:
   VkExtent2D extent_{};
   std::vector<VkImage> swapchainImages_;
   std::vector<VkImageView> swapchainViews_;
+  std::vector<bool> swapchainInitialized_;
 
   VkImage outputImage_ = VK_NULL_HANDLE;
   VkDeviceMemory outputMemory_ = VK_NULL_HANDLE;
@@ -171,6 +172,8 @@ private:
   VkStridedDeviceAddressRegionKHR callableRegion_{};
   VkQueryPool timestampQueryPool_ = VK_NULL_HANDLE;
   bool hasScene_ = false;
+  bool outputInitialized_ = false;
+  bool historyInitialized_ = false;
 };
 
 } // namespace glados::vkrt
