@@ -215,3 +215,8 @@ button:hover { border-color: var(--acento); }
 .ventana-menu .grupo-menu .item-menu:hover { background:var(--hover); }
 .ventana-menu .grupo-menu .item-menu small { color:var(--tenue); }
 .ventana-menu .buscador-menu { width:100%; margin-bottom:10px; }
+
+body.sin-anim-ui *, body.sin-anim-ui *::before, body.sin-anim-ui *::after { transition: none !important; animation: none !important; scroll-behavior: auto !important; }
+.campo > label { white-space: normal; line-height: 1.2; }
+.campo select, .campo input[type=text], .campo input[type=number] { width: 100%; }
+.ajustes-ventana .boton-ancho { width: 100%; margin: 6px 0; }

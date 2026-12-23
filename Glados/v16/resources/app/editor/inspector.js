@@ -1,5 +1,5 @@
 // Panel Inspector: propiedades del objeto, de varios objetos, de un archivo o de la escena.
-import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio } from '../runtime.js';
+import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio, ajustesPorDefecto } from '../runtime.js';
 import { $, el, boton, menu, pedir, campo, vector, componente, dialogo, icono } from './ui.js';
 
 const capas = ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'];
@@ -271,7 +271,202 @@ export function montarInspector(ed) {
       ...lista()];
   }
 
-  function archivo(ruta) {
+  function ajuste(nombre) {
+    const A = motor.ajustes;
+    const D = () => (motor.__defsAjustesCache ||= (typeof ajustesPorDefecto === 'function' ? ajustesPorDefecto() : null)) || A;
+    const copiar = v => JSON.parse(JSON.stringify(v));
+    const asegurar = () => {
+      const base = typeof ajustesPorDefecto === 'function' ? ajustesPorDefecto() : null;
+      if (!base) return;
+      for (const k of Object.keys(base)) {
+        if (typeof base[k] === 'object' && base[k] && !Array.isArray(base[k])) A[k] = { ...base[k], ...(A[k]||{}) };
+        else if (A[k] === undefined) A[k] = base[k];
+      }
+    };
+    asegurar();
+
+    const abrirVentana = (titulo, construir) => {
+      const borrador = copiar(A);
+      const defs = (typeof ajustesPorDefecto === 'function' ? ajustesPorDefecto() : copiar(A));
+      for (const k of Object.keys(defs)) if (typeof defs[k] === 'object' && defs[k] && !Array.isArray(defs[k])) borrador[k] = { ...defs[k], ...(borrador[k]||{}) };
+      window.__gladosBorrador = borrador;
+      window.__resetKeys = [];
+      const aplicarAhora = () => {
+        for (const k of Object.keys(borrador)) {
+          if (typeof borrador[k] === 'object' && borrador[k] !== null && !Array.isArray(borrador[k])) A[k] = { ...(A[k]||{}), ...borrador[k] };
+          else A[k] = borrador[k];
+        }
+        motor.aplicarAjustes?.();
+        ed.escena3d?.marcar?.();
+        ed.refrescar?.();
+        ed.avisar?.(`Cambios aplicados: ${titulo}`);
+        delete window.__gladosBorrador;
+      };
+      const resetear = () => {
+        const dfl = (typeof ajustesPorDefecto === 'function' ? ajustesPorDefecto() : {});
+        (window.__resetKeys||[]).forEach(([sec,key]) => { if(sec && borrador[sec]) borrador[sec][key]=dfl?.[sec]?.[key]; else borrador[key]=dfl?.[key]; });
+        d.close();
+        delete window.__gladosBorrador;
+        abrirVentana(titulo, construir);
+        ed.avisar?.('Subconfiguración restablecida (borrador). Pulsa Aplicar cambios para confirmar.');
+      };
+      const bloques = construir(helpers(borrador));
+      const cuerpo = el('div', { class:'ajustes-ventana' }, el('div',{class:'aviso'},'Los cambios no se aplican hasta pulsar "Aplicar cambios".'), el('div',{class:'cuerpo-grid'}, ...bloques));
+      const d = dialogo(titulo, cuerpo, [['Cancelar', () => { delete window.__gladosBorrador; }], ['Restablecer', () => { resetear(); }], ['Aplicar cambios', () => { aplicarAhora(); }]]);
+      d.addEventListener('close', () => { if (window.__gladosBorrador === borrador) delete window.__gladosBorrador; }, { once:true });
+    };
+
+    const helpers = (B) => {
+      const reg = (sec,key) => { window.__resetKeys = window.__resetKeys || []; if(!window.__resetKeys.some(x=>x[0]===sec&&x[1]===key)) window.__resetKeys.push([sec,key]); };
+      const get = (sec,key) => sec ? B[sec][key] : B[key];
+      const set = (sec,key,val) => { if(sec) B[sec][key]=val; else B[key]=val; };
+      const num = (sec, nombre, key, min, max, paso=0.1) => { reg(sec,key); return campo(nombre,'numero',()=>get(sec,key), v=>set(sec,key,v), ()=>{}, {min,max,paso}); };
+      const ran = (sec, nombre, key, min, max, paso=0.01) => { reg(sec,key); return campo(nombre,'rango',()=>get(sec,key), v=>set(sec,key,v), ()=>{}, {min,max,paso}); };
+      const si  = (sec, nombre, key) => { reg(sec,key); return campo(nombre,'booleano',()=>!!get(sec,key), v=>set(sec,key,!!v), ()=>{}); };
+      const col = (sec, nombre, key) => { reg(sec,key); return campo(nombre,'color',()=>get(sec,key), v=>set(sec,key,v), ()=>{}); };
+      const txt = (sec, nombre, key) => { reg(sec,key); return campo(nombre,'texto',()=>get(sec,key) ?? '', v=>set(sec,key,v), ()=>{}); };
+      const lis = (sec, nombre, key, opciones) => { reg(sec,key); return campo(nombre,'lista',()=>get(sec,key), v=>set(sec,key,v), ()=>{}, {opciones}); };
+      return {num,ran,si,col,txt,lis,B};
+    };
+
+    const tarjeta = (titulo, desc, icoName, abrir) => el('div', { class:'componente tarjeta-ajuste' },
+      el('div', { class:'titulo', onclick: abrir }, icono(icoName||'cubo'), el('span', {}, titulo), el('span',{class:'hueco'}),
+        boton('Abrir', e => { e.stopPropagation(); abrir(); }, { ico:'mover' })),
+      el('div', { class:'cuerpo' }, el('div',{class:'aviso'}, desc)));
+
+    const grupo = (titulo, icoName, filas) => componente(titulo, filas, { ico: icoName });
+
+    const imagenes = ['', ...Object.keys(motor.archivos || {}).filter(esImagen)];
+    const paneles = {
+      'Jugador': () => [
+        tarjeta('Movimiento y cuerpo', 'Velocidades, salto visual, escala y vida.', 'persona', () => abrirVentana('Jugador · Movimiento', ({num,ran,si}) => [
+          grupo('Movimiento', 'persona', [ran('jugador','Altura cámara','altura',0.4,3,0.05), ran('jugador','Velocidad andando','andar',0.5,20,0.1), ran('jugador','Velocidad corriendo','correr',1,30,0.1), num('jugador','Vida inicial','vida',1,999,1), ran('jugador','Escala personaje','escala',0.2,3,0.05)]),
+          grupo('Acciones', 'jugar', [si('jugador','Permitir disparo (Q)','disparo'), si('jugador','Permitir empuje (G)','empuje'), si('jugador','Visible en juego','visible')]),
+        ])),
+        tarjeta('Cámara y controles', 'Sensibilidad, FOV, zoom y vista.', 'camara', () => abrirVentana('Jugador · Cámara y controles', ({num,ran,si}) => [
+          grupo('Control', 'mover', [ran('jugador','Sensibilidad ratón','sensibilidad',0.001,0.02,0.001), si('jugador','Invertir eje Y','invertirY'), si('jugador','Primera persona','primera'), ran('jugador','FOV primera persona','fovPrimera',40,120,1), ran('jugador','Balanceo cámara','bob',0,2,0.05)]),
+          grupo('Distancia/zoom', 'camara', [num('jugador','Distancia cámara','distancia',1,60,0.5), num('jugador','Zoom mínimo','zoomMin',1,20,0.5), num('jugador','Zoom máximo','zoomMax',5,80,0.5), num('jugador','Hombro','hombro',-3,3,0.05), ran('jugador','Altura ojos','alturaOjos',0.5,3,0.05)]),
+        ])),
+        tarjeta('Punto de inicio y apariencia', 'Spawn, colores y apariencia base.', 'escena', () => abrirVentana('Jugador · Inicio y apariencia', ({num,col,ran}) => [
+          grupo('Punto de inicio', 'escena', [num('jugador','Inicio X','inicioX',-9999,9999,0.5), num('jugador','Inicio Y','inicioY',-9999,9999,0.5), num('jugador','Inicio Z','inicioZ',-9999,9999,0.5), boton('Usar posición de la vista', () => { const c = ed.escena3d.centro(); const b=window.__gladosBorrador; if(b){ b.jugador.inicioX=+c.x.toFixed(2); b.jugador.inicioZ=+c.z.toFixed(2); ed.avisar('Posición copiada al borrador.'); } })]),
+          grupo('Apariencia', 'material', [col('jugador','Camisa','camisa'), col('jugador','Pantalón','pantalon'), col('jugador','Piel','piel'), ran('jugador','Inercia visual','inercia',0,1,0.01)]),
+        ])),
+      ],
+      'Cámara': () => [
+        tarjeta('Cámara general', 'FOV, recorte y comportamiento.', 'camara', () => abrirVentana('Cámara · General', ({num,ran}) => [
+          grupo('Lente y recorte', 'camara', [ran(null,'Campo de visión (FOV)','fov',30,120,1), num('vista','Near','near',0.01,10,0.01), num('vista','Far','far',50,10000,10)]),
+          grupo('Distancia de dibujado', 'escena', [num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10)]),
+        ])),
+      ],
+      'Entrada': () => [
+        tarjeta('Ratón y controles', 'Sensibilidad y opciones de entrada.', 'mover', () => abrirVentana('Entrada · Ratón', ({ran,si,num}) => [
+          grupo('Ratón', 'mover', [ran('jugador','Sensibilidad','sensibilidad',0.001,0.02,0.001), si('jugador','Invertir eje Y','invertirY')]),
+          grupo('Zoom', 'camara', [num('jugador','Zoom mínimo','zoomMin',1,20,0.5), num('jugador','Zoom máximo','zoomMax',5,80,0.5), ran('jugador','FOV primera persona','fovPrimera',40,120,1)]),
+        ])),
+      ],
+      'Mundo': () => [
+        tarjeta('Físicas globales', 'Gravedad, salto, pasos y viento.', 'cubo', () => abrirVentana('Mundo · Físicas', ({num,ran}) => [
+          grupo('Mundo', 'cubo', [num('mundo','Gravedad','gravedad',-80,0,0.5), num('mundo','Salto','salto',1,30,0.5), ran('mundo','Fricción aire','friccionAire',0,1,0.01), num('mundo','Escala de tiempo','escalaTiempo',0.05,3,0.05)]),
+          grupo('Simulación', 'paso', [num('mundo','Pasos máximos','pasosMax',1,20,1), num('mundo','Subpasos','subPasos',1,8,1), num('mundo','Caída límite','caidaLimite',-500,0,1)]),
+          grupo('Viento', 'escena', [num('mundo','Viento X','vientoX',-20,20,0.1), num('mundo','Viento Z','vientoZ',-20,20,0.1)]),
+        ])),
+        tarjeta('Entorno y suelo', 'Fondo, suelo y apariencia base.', 'escena', () => abrirVentana('Mundo · Entorno', ({num,col,si,lis}) => [
+          grupo('Fondo', 'escena', [col('vista','Color de fondo','fondo'), lis('graficos','Imagen de cielo','cieloImg',imagenes)]),
+          grupo('Suelo', 'cubo', [col('graficos','Color suelo','suelo'), num('graficos','Tamaño suelo','tamanoSuelo',10,2000,10), lis('graficos','Imagen suelo','sueloImg',imagenes), si('graficos','Mostrar suelo','verSuelo'), si('graficos','Mostrar rejilla','rejilla'), col('graficos','Color rejilla','rejillaColor'), ran('graficos','Opacidad rejilla','rejillaOpacidad',0,1,0.01)]),
+        ])),
+      ],
+      'Físicas': () => [
+        tarjeta('Cuerpo del jugador', 'Cápsula y escalones.', 'persona', () => abrirVentana('Físicas · Jugador', ({num,ran}) => [
+          grupo('Cápsula', 'persona', [num('mundo','Radio cápsula','radio',0.1,2,0.05), num('mundo','Alto cuerpo','altoCuerpo',0.5,4,0.05), num('mundo','Escalón máximo','escalon',0,2,0.05)]),
+        ])),
+      ],
+      'Iluminación': () => [
+        tarjeta('Sol y sombras', 'Luz principal, color y calidad de sombras.', 'sol', () => abrirVentana('Iluminación · Sol y sombras', ({num,ran,col,lis,si}) => [
+          grupo('Sol', 'sol', [ran('vista','Intensidad sol','sol',0,10,0.05), col('graficos','Color sol','colorSol'), si('vista','Sombras','sombras'), lis('graficos','Tipo de sombra','sombraTipo',['suave','pcf','dura']), lis('graficos','Resolución sombra','sombraTam',[512,1024,2048,4096]), ran('graficos','Suavidad sombra','sombraSuave',0,8,0.1)]),
+          grupo('Ambiente', 'luz', [ran('graficos','Intensidad ambiente','ambiente',0,4,0.05), col('graficos','Color ambiente','colorAmbiente')]),
+        ])),
+        tarjeta('Reflejos y entorno (RT/SSR)', 'Reflejos tipo espejo y screen-space reflections.', 'camara', () => abrirVentana('Iluminación · Reflejos', ({si,ran}) => [
+          grupo('Reflejos básicos', 'luz', [si('reflejos','Espejo suelo (planar)','espejo'), ran('reflejos','Reflejo suelo','reflejoSuelo',0,1,0.01), ran('reflejos','Entorno (IBL)','entorno',0,2,0.01)]),
+          grupo('SSR (ray-tracing aproximado en pantalla)', 'camara', [si('reflejos','Activar SSR','ssr'), ran('reflejos','Fuerza SSR','ssrFuerza',0,1,0.01), ran('reflejos','Distancia máxima SSR','ssrMaxDist',1,100,1), ran('reflejos','Grosor SSR','ssrGrosor',0.001,1,0.001), si('reflejos','Desenfoque SSR','ssrDesenfoque'), el('div',{class:'aviso'},'SSR mejora reflejos en superficies (suelo, metal, agua visual) sin ray tracing por hardware. Cuesta más rendimiento.')]),
+        ])),
+      ],
+      'Cielo': () => [
+        tarjeta('Cielo y hora', 'Cielo procedural, hora y ciclo.', 'sol', () => abrirVentana('Cielo · Atmósfera', ({si,num,ran}) => [
+          grupo('Cielo procedural', 'sol', [si('graficos','Usar cielo procedural','cieloProcedural'), ran('graficos','Turbidez','turbidez',0,20,0.1), ran('graficos','Rayleigh','rayleigh',0,10,0.1), ran('graficos','Mie','mie',0,0.2,0.001), ran('graficos','Dirección Mie','mieDir',0,1,0.01)]),
+          grupo('Hora del día', 'sol', [num('efectos','Hora','hora',0,24,0.1), si('efectos','Ciclo día/noche','cicloDia'), ran('efectos','Velocidad ciclo','velocidadDia',0,5,0.05)]),
+        ])),
+      ],
+      'Niebla': () => [
+        tarjeta('Niebla', 'Niebla exponencial o lineal.', 'escena', () => abrirVentana('Niebla', ({si,num,col,ran}) => [
+          grupo('Niebla', 'escena', [si('vista','Modo lineal','nieblaLineal'), col('vista','Color niebla','nieblaColor'), ran('vista','Densidad (exp)','niebla',0,0.2,0.001), num('vista','Cerca (lineal)','nieblaCerca',0,1000,1), num('vista','Lejos (lineal)','nieblaLejos',1,5000,1)]),
+        ])),
+      ],
+      'Gráficos': () => [
+        tarjeta('Calidad y pantalla', 'Resolución, DPR, tono y texturas.', 'luz', () => abrirVentana('Gráficos · Calidad', ({lis,ran,num,si}) => [
+          grupo('Imagen', 'camara', [lis('graficos','Mapa de tonos','tono',Object.keys(tonos||{ACES:'',AgX:'',Neutro:'',Lineal:'',Cineon:'',Realista:''})), ran('vista','Exposición','exposicion',0.1,3,0.01), ran('vista','Resolución interna','resolucion',0.5,2,0.05), lis('graficos','Límite DPR','dprMax',[1,1.5,2,3])]),
+          grupo('Texturas / detalle', 'material', [lis('graficos','Anisotropía','anisotropia',[1,2,4,8,16]), si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas')]),
+        ])),
+        tarjeta('Calidad rápida (presets)', 'Aplica un preset al borrador y luego pulsa Aplicar cambios.', 'luz', () => abrirVentana('Gráficos · Presets', ({lis}) => [
+          grupo('Presets', 'luz', [lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado']),
+            boton('Preset Bajo', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:0.75,sombras:true}); Object.assign(b.graficos,{dprMax:1,sombraTam:1024,sombraTipo:'dura',anisotropia:2}); Object.assign(b.efectos,{bloom:false,ssao:false,dof:false,fxaa:false,vineta:false,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false,espejo:false}); ed.avisar('Preset Bajo cargado en borrador.'); }),
+            boton('Preset Medio', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:1.5,sombraTam:2048,sombraTipo:'pcf',anisotropia:4}); Object.assign(b.efectos,{bloom:true,fuerza:0.4,ssao:false,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false,espejo:false}); ed.avisar('Preset Medio cargado en borrador.'); }),
+            boton('Preset Alto', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:2,sombraTam:2048,sombraTipo:'suave',anisotropia:8}); Object.assign(b.efectos,{bloom:true,fuerza:0.6,ssao:true,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); Object.assign(b.reflejos,{ssr:false}); ed.avisar('Preset Alto cargado en borrador.'); }),
+            boton('Preset Ultra', () => { const b=window.__gladosBorrador; if(!b) return; Object.assign(b.vista,{resolucion:1,sombras:true}); Object.assign(b.graficos,{dprMax:2,sombraTam:4096,sombraTipo:'suave',anisotropia:16}); Object.assign(b.efectos,{bloom:true,fuerza:0.7,ssao:true,dof:true,fxaa:true,vineta:true,grano:8,aberracion:2,nitidez:0.2}); Object.assign(b.reflejos,{ssr:true,ssrFuerza:0.35}); ed.avisar('Preset Ultra cargado en borrador.'); }),
+          ]),
+        ])),
+      ],
+      'Render': () => [
+        tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran}) => [
+          grupo('Bloom', 'luz', [si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01)]),
+          grupo('SSAO / DOF / AA', 'camara', [si('efectos','SSAO','ssao'), ran('efectos','Radio SSAO','ssaoRadio',0.5,16,0.5), ran('efectos','Intensidad SSAO','ssaoIntensidad',0,4,0.1), si('efectos','DOF','dof'), ran('efectos','Foco DOF','dofFoco',1,200,1), ran('efectos','Apertura DOF','dofApertura',0.00001,0.001,0.00001), ran('efectos','Max blur DOF','dofMax',0,0.05,0.001), si('efectos','FXAA','fxaa')]),
+        ])),
+        tarjeta('Color y estilo visual', 'Gradación de color, nitidez, grano y efectos de película.', 'material', () => abrirVentana('Render · Color y estilo', ({si,ran,col}) => [
+          grupo('Color grading', 'material', [ran('efectos','Brillo','brilloImg',-0.5,0.5,0.01), ran('efectos','Contraste','contraste',0.2,2.5,0.01), ran('efectos','Saturación','saturacion',0,2.5,0.01), col('efectos','Tinte','tinte'), ran('efectos','Fuerza tinte','tinteFuerza',0,1,0.01), ran('efectos','Nitidez','nitidez',0,2,0.05)]),
+          grupo('Película / retro', 'luz', [si('efectos','Viñeta','vineta'), ran('efectos','Oscuridad viñeta','vinetaOscuridad',0,2,0.05), ran('efectos','Offset viñeta','vinetaOffset',0,2,0.05), ran('efectos','Grano','grano',0,100,1), ran('efectos','Aberración cromática','aberracion',0,100,1), ran('efectos','Scanlines','scanlines',0,1,0.01), ran('efectos','Posterización','posterizar',0,32,1)]),
+        ])),
+      ],
+      'Audio': () => [
+        tarjeta('Mezcla', 'Volumen general y canales.', 'audio', () => abrirVentana('Audio · Mezcla', ({ran,si}) => [
+          grupo('Volumen', 'audio', [ran('audio','Volumen general','maestro',0,1,0.01), ran('audio','Música','musica',0,1,0.01), ran('audio','Efectos','efectos',0,1,0.01), si('audio','Silenciar todo','silencio')]),
+        ])),
+        tarjeta('Pruebas', 'Prueba rápida de sonidos.', 'jugar', () => abrirVentana('Audio · Pruebas', () => [
+          grupo('Probar sonidos', 'jugar', [boton('Moneda', () => motor.sonar('moneda',0.6)), boton('Salto', () => motor.sonar('salto',0.6)), boton('Portal', () => motor.sonar('portal',0.6)), boton('Golpe', () => motor.sonar('golpe',0.6))]),
+        ])),
+      ],
+      'Rendimiento': () => [
+        tarjeta('Límites y rendimiento', 'FPS y carga.', 'paso', () => abrirVentana('Rendimiento', ({si,num,lis}) => [
+          grupo('FPS', 'paso', [si('rendimiento','Limitar FPS','limitarFps'), num('rendimiento','FPS objetivo','fpsObjetivo',15,240,1), si('rendimiento','Pausar en segundo plano','pausaSegundoPlano')]),
+          grupo('Carga', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
+        ])),
+      ],
+      'Jugabilidad': () => [
+        tarjeta('Reglas de juego', 'Dificultad, HUD y flujo.', 'jugar', () => abrirVentana('Jugabilidad', ({lis,num,si}) => [
+          grupo('Reglas', 'jugar', [lis('jugabilidad','Dificultad','dificultad',['Fácil','Normal','Difícil','Experto']), num('jugabilidad','Vidas','vidas',1,99,1), si('jugabilidad','Reintentos','reintentos'), num('jugabilidad','Tiempo límite (0=sin)','tiempoLimite',0,36000,10)]),
+          grupo('HUD / sesión', 'escena', [si('jugabilidad','Mostrar HUD','mostrarHud'), si('jugabilidad','Mostrar puntero','mostrarPuntero'), si('jugabilidad','Autoguardado','autoguardado')]),
+        ])),
+      ],
+      'Interfaz': () => [
+        tarjeta('Interfaz del editor', 'Escala, densidad y comportamiento.', 'material', () => abrirVentana('Interfaz', ({num,lis,si}) => [
+          grupo('Aspecto', 'material', [num('interfaz','Escala UI (%)','escalaUi',75,160,5), lis('interfaz','Densidad','densidad',['compacta','comoda','amplia']), lis('interfaz','Idioma','idioma',['es','en'])]),
+          grupo('Comportamiento', 'cubo', [si('interfaz','Animaciones UI','animacionesUi'), si('interfaz','Mostrar consejos','mostrarConsejos'), si('interfaz','Confirmar al borrar','confirmarBorrado')]),
+        ])),
+      ],
+      'Depuración': () => [
+        tarjeta('Diagnóstico', 'Overlays y utilidades.', 'paso', () => abrirVentana('Depuración', ({si}) => [
+          grupo('Overlays', 'paso', [si('depuracion','Mostrar FPS/stats','mostrarFps'), si('depuracion','Mostrar físicas','mostrarFisicas'), si('depuracion','Mostrar luces','mostrarLuces'), si('depuracion','Mostrar ejes','mostrarEjes'), si('depuracion','Pausar al perder foco','pausaAlPerderFoco')]),
+          grupo('Acciones', 'script', [boton('Limpiar consola', () => { $('mensajes').innerHTML=''; }), boton('Volcar ajustes', () => motor.registrar('info', JSON.stringify(motor.ajustes, null, 2))), boton('Volcar renderer info', () => motor.registrar('info', JSON.stringify(motor.renderer?.info?.render ?? {}, null, 2)))]),
+        ])),
+      ],
+    };
+
+    const lista = paneles[nombre];
+    if (!lista) return [el('div', { class: 'aviso' }, 'Sin ajustes para esta categoría.')];
+    return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)),
+      el('div', { class: 'aviso' }, 'Abre una subconfiguración en ventana aparte. Los cambios se aplican solo con "Aplicar cambios".'),
+      ...lista()];
+  }
+
+    function archivo(ruta) {
     const t = motor.archivos[ruta];
     if (t === undefined) return [el('div', { class: 'aviso' }, 'El archivo ya no existe')];
     const partes = [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, ruta.split('/').pop())),
