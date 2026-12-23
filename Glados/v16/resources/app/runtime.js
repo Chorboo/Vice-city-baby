@@ -92,20 +92,24 @@ export function muestrear(clip, t) {
 }
 
 export const ajustesPorDefecto = () => ({
-  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20 },
-  vista: { fondo: '#202030', niebla: 0, nieblaColor: '#202030', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1 },
-  reflejos: { espejo: false, entorno: 0.4 },
+  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02 },
+  vista: { fondo: '#1a2230', niebla: 0, nieblaColor: '#1a2230', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
+  reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35 },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
     fxaa: true, vineta: true, vinetaOscuridad: 1.1, vinetaOffset: 0.1,
     grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1 },
   jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
-    camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true },
-  graficos: { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
+    camisa: '#2f8f8b', pantalon: '#1f2a36', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true,
+    sensibilidad: 0.005, invertirY: false, zoomMin: 2, zoomMax: 30, fovPrimera: 80, bob: 1 },
+  graficos: { tono: 'ACES', colorSol: '#fff2d6', ambiente: 0.55, colorAmbiente: '#9ec7ff', suelo: '#4a7a63', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
     umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
     sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
-    cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8 },
+    cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8,
+    rejillaColor: '#6a7a8a', rejillaOpacidad: 0.45 },
+  audio: { maestro: 1, musica: 0.8, efectos: 1, silencio: false },
+  depuracion: { mostrarFps: false, mostrarFisicas: false, mostrarLuces: false, mostrarEjes: true, pausaAlPerderFoco: false },
   sol: 2, fov: 75
 });
 
@@ -778,10 +782,12 @@ export async function crearMotor(contenedor) {
     const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
     if (sol.shadow.mapSize.x !== mapa) { sol.shadow.mapSize.set(mapa, mapa); sol.shadow.map?.dispose(); sol.shadow.map = null; }
     renderer.shadowMap.type = graficos.sombraTipo === 'dura' ? THREE.BasicShadowMap : graficos.sombraTipo === 'pcf' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
-    ambiente.intensity = graficos.ambiente;
+    ambiente.intensity = graficos.ambiente; ambiente.color.set(graficos.colorAmbiente ?? '#ffffff');
     escena.environmentIntensity = reflejos.entorno;
     const t = graficos.tamanoSuelo;
     suelo.scale.set(t, t, 1); espejo.scale.set(t, t, 1); rejilla.scale.set(t, 1, t);
+    rejilla.material.color?.set?.(graficos.rejillaColor ?? '#6a7a8a');
+    rejilla.material.opacity = graficos.rejillaOpacidad ?? 0.45; rejilla.material.transparent = (graficos.rejillaOpacidad ?? 0.45) < 1;
     suelo.visible = false;
     colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
@@ -794,7 +800,7 @@ export async function crearMotor(contenedor) {
     aberracionPass.enabled = !!efectos.aberracion; aberracionPass.uniforms.cantidad.value = Math.min(0.02, (efectos.aberracion ?? 0) / 5000);
     colorPass.enabled = !!(efectos.brilloImg || efectos.contraste !== 1 || efectos.saturacion !== 1);
     colorPass.uniforms.brillo.value = efectos.brilloImg ?? 0; colorPass.uniforms.contraste.value = efectos.contraste ?? 1; colorPass.uniforms.saturacion.value = efectos.saturacion ?? 1;
-    camara.fov = ajustes.fov; camara.updateProjectionMatrix();
+    camara.fov = ajustes.fov; camara.near = vista.near ?? 0.1; camara.far = vista.far ?? 1000; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
     [piernaI, piernaD].forEach(x => x.children[0].material.color.set(jugador.pantalon));

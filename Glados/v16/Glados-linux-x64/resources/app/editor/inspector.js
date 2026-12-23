@@ -208,6 +208,14 @@ export function montarInspector(ed) {
   // Ajustes globales de la escena
   function ajuste(nombre) {
     const A = motor.ajustes;
+    // Asegura subobjetos nuevos en proyectos antiguos
+    A.audio ??= { maestro: 1, musica: 0.8, efectos: 1, silencio: false };
+    A.depuracion ??= { mostrarFps: false, mostrarFisicas: false, mostrarLuces: false, mostrarEjes: true, pausaAlPerderFoco: false };
+    A.mundo.pasosMax ??= 5; A.mundo.friccionAire ??= 0.02;
+    A.vista.near ??= 0.1; A.vista.far ??= 1000; A.vista.nieblaColor ??= A.vista.fondo;
+    A.graficos.colorAmbiente ??= '#9ec7ff'; A.graficos.rejillaColor ??= '#6a7a8a'; A.graficos.rejillaOpacidad ??= 0.45;
+    A.jugador.sensibilidad ??= 0.005; A.jugador.invertirY ??= false; A.jugador.zoomMin ??= 2; A.jugador.zoomMax ??= 30; A.jugador.fovPrimera ??= 80; A.jugador.bob ??= 1;
+
     const f = (grupo, t, tipo, k, op) => campo(t, tipo, () => grupo ? A[grupo][k] : A[k],
       v => { (grupo ? A[grupo] : A)[k] = v; motor.aplicarAjustes(); if (grupo === 'efectos' && k === 'hora') motor.horaDelDia(v, true); }, cambiado(t), op);
     const num = (g, t, k, min, max, paso = 0.1) => f(g, t, 'numero', k, { min, max, paso });
@@ -220,36 +228,68 @@ export function montarInspector(ed) {
       Jugador: () => [
         s('Movimiento', [num('jugador', 'Andar', 'andar', 0.5, 30, 0.5), num('jugador', 'Correr', 'correr', 0.5, 60, 0.5), num('jugador', 'Vida máxima', 'vida', 1, 1000, 5),
           si('jugador', 'Puede disparar (Q)', 'disparo'), si('jugador', 'Puede empujar (G)', 'empuje')], 'persona'),
+        s('Controles y sensación', [ran('jugador', 'Sensibilidad ratón', 'sensibilidad', 0.001, 0.02, 0.001), si('jugador', 'Invertir eje Y', 'invertirY'),
+          ran('jugador', 'Balanceo de cámara', 'bob', 0, 2, 0.05), ran('jugador', 'FOV en 1ª persona', 'fovPrimera', 50, 120, 1)], 'mover'),
+        s('Límites de cámara', [num('jugador', 'Zoom mínimo', 'zoomMin', 1, 20, 0.5), num('jugador', 'Zoom máximo', 'zoomMax', 5, 80, 0.5)], 'camara'),
         s('Punto de inicio', [num('jugador', 'X', 'inicioX'), num('jugador', 'Y', 'inicioY', 0), num('jugador', 'Z', 'inicioZ'),
           boton('Usar la posición de la vista', () => { const c = ed.escena3d.centro(); Object.assign(A.jugador, { inicioX: +c.x.toFixed(2), inicioZ: +c.z.toFixed(2) }); motor.aplicarAjustes(); redibujar('Punto de inicio')(); })], 'mover'),
-        s('Aspecto', [si('jugador', 'Visible', 'visible'), ran('jugador', 'Tamaño', 'escala', 0.5, 3, 0.1), col('jugador', 'Camisa', 'camisa'), col('jugador', 'Pantalón', 'pantalon'), col('jugador', 'Piel', 'piel')], 'material')],
-      'Cámara': () => [s('Cámara de juego', [si('jugador', 'Primera persona', 'primera'), num('jugador', 'Distancia', 'distancia', 2, 40, 0.5), num('jugador', 'Altura', 'altura', 0, 10),
-        num('jugador', 'Desplazamiento lateral', 'hombro', -5, 5), ran(null, 'Campo de visión', 'fov', 30, 120, 1)], 'camara')],
+        s('Aspecto', [si('jugador', 'Visible', 'visible'), ran('jugador', 'Tamaño', 'escala', 0.5, 3, 0.1), col('jugador', 'Camisa', 'camisa'), col('jugador', 'Pantalón', 'pantalon'), col('jugador', 'Piel', 'piel')], 'material'),
+        s('Habilidades', [si('jugador', 'Disparo activo', 'disparo'), si('jugador', 'Empuje activo', 'empuje'), num('jugador', 'Distancia de cámara', 'distancia', 2, 40, 0.5)], 'jugar')],
+
+      'Cámara': () => [
+        s('Cámara de juego', [si('jugador', 'Primera persona', 'primera'), num('jugador', 'Distancia', 'distancia', 2, 40, 0.5), num('jugador', 'Altura', 'altura', 0, 10),
+          num('jugador', 'Desplazamiento lateral', 'hombro', -5, 5), ran(null, 'Campo de visión', 'fov', 30, 120, 1)], 'camara'),
+        s('Recorte (clipping)', [num('vista', 'Plano cercano (near)', 'near', 0.01, 10, 0.01), num('vista', 'Plano lejano (far)', 'far', 50, 5000, 10)], 'escena'),
+        s('Composición', [ran('jugador', 'Balanceo caminando', 'bob', 0, 2, 0.05), ran('jugador', 'FOV 1ª persona', 'fovPrimera', 50, 120, 1), si('jugador', 'Invertir Y', 'invertirY')], 'mover')],
+
       Mundo: () => [
         s('Cuerpo del jugador', [num('mundo', 'Radio', 'radio', 0.1, 2, 0.05), num('mundo', 'Altura', 'altoCuerpo', 0.5, 5, 0.1), num('mundo', 'Escalón máximo', 'escalon', 0, 1.5, 0.05)], 'persona'),
-        s('Físicas', [num('mundo', 'Gravedad', 'gravedad', -60, -1, 0.5), num('mundo', 'Salto', 'salto', 0, 40, 0.5), ran('mundo', 'Escala de tiempo', 'escalaTiempo', 0.1, 1, 0.05), num('mundo', 'Altura de caída', 'caidaLimite', -1000, 0, 1)], 'cubo'),
-        s('Suelo', [num('graficos', 'Tamaño de rejilla', 'tamanoSuelo', 10, 400, 5), si('graficos', 'Rejilla', 'rejilla'), si('reflejos', 'Suelo espejo', 'espejo')], 'rejilla')],
+        s('Físicas globales', [num('mundo', 'Gravedad', 'gravedad', -60, -1, 0.5), num('mundo', 'Salto', 'salto', 0, 40, 0.5), ran('mundo', 'Escala de tiempo', 'escalaTiempo', 0.1, 2, 0.05),
+          num('mundo', 'Altura de caída', 'caidaLimite', -1000, 0, 1), num('mundo', 'Pasos máx. por frame', 'pasosMax', 1, 20, 1)], 'cubo'),
+        s('Entorno', [col('vista', 'Color de fondo', 'fondo'), col('vista', 'Color de niebla', 'nieblaColor')], 'escena'),
+        s('Suelo y rejilla', [num('graficos', 'Tamaño de suelo/rejilla', 'tamanoSuelo', 10, 400, 5), si('graficos', 'Rejilla visible', 'rejilla'),
+          col('graficos', 'Color de rejilla', 'rejillaColor'), ran('graficos', 'Opacidad de rejilla', 'rejillaOpacidad', 0, 1, 0.05),
+          si('reflejos', 'Suelo espejo', 'espejo')], 'rejilla')],
+
       'Iluminación': () => [
-        s('Sol y ambiente', [ran(null, 'Intensidad del sol', 'sol', 0, 6, 0.1), col('graficos', 'Color del sol', 'colorSol'), ran('graficos', 'Luz ambiente', 'ambiente', 0, 3, 0.1), ran('reflejos', 'Brillo del entorno', 'entorno', 0, 2),
-          si('vista', 'Sombras', 'sombras'), ran('graficos', 'Suavidad de sombras', 'sombraSuave', 0, 10, 0.5),
-          f('graficos', 'Calidad de sombras', 'lista', 'sombraTam', { opciones: [512, 1024, 2048, 4096] }),
-          f('graficos', 'Tipo de sombra', 'lista', 'sombraTipo', { opciones: ['suave', 'pcf', 'dura'] })], 'sol'),
-        s('Cielo', [col('vista', 'Color de fondo', 'fondo'), f('graficos', 'Imagen de cielo', 'lista', 'cieloImg', { opciones: imagenes }),
+        s('Sol principal', [ran(null, 'Intensidad del sol', 'sol', 0, 8, 0.1), col('graficos', 'Color del sol', 'colorSol'),
+          ran('graficos', 'Suavidad de sombras', 'sombraSuave', 0, 10, 0.5), si('vista', 'Sombras activas', 'sombras')], 'sol'),
+        s('Sombras avanzadas', [f('graficos', 'Resolución mapa de sombras', 'lista', 'sombraTam', { opciones: [512, 1024, 2048, 4096] }),
+          f('graficos', 'Tipo de sombra', 'lista', 'sombraTipo', { opciones: ['suave', 'pcf', 'dura'] })], 'cubo'),
+        s('Ambiente y entorno', [ran('graficos', 'Luz ambiente', 'ambiente', 0, 3, 0.1), col('graficos', 'Color ambiente', 'colorAmbiente'),
+          ran('reflejos', 'Reflejo de entorno (IBL)', 'entorno', 0, 3, 0.05)], 'material'),
+        s('Cielo y atmósfera', [f('graficos', 'Imagen de cielo', 'lista', 'cieloImg', { opciones: imagenes }),
           si('graficos', 'Cielo procedural (atmosférico)', 'cieloProcedural'),
-          ran('graficos', 'Turbidez', 'turbidez', 0, 20, 0.1), ran('graficos', 'Rayleigh', 'rayleigh', 0, 4, 0.1), ran('graficos', 'Mie', 'mie', 0, 0.1, 0.001),
-          ran('vista', 'Niebla', 'niebla', 0, 0.1, 0.002), col('vista', 'Color de niebla', 'nieblaColor'),
-          si('vista', 'Niebla lineal', 'nieblaLineal'), num('vista', 'Niebla cerca', 'nieblaCerca', 0, 500, 1), num('vista', 'Niebla lejos', 'nieblaLejos', 1, 2000, 1),
-          ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'escena')],
+          ran('graficos', 'Turbidez', 'turbidez', 0, 20, 0.1), ran('graficos', 'Rayleigh', 'rayleigh', 0, 4, 0.1), ran('graficos', 'Mie', 'mie', 0, 0.1, 0.001), ran('graficos', 'Dirección Mie', 'mieDir', 0, 1, 0.01)], 'escena'),
+        s('Niebla', [ran('vista', 'Niebla exponencial', 'niebla', 0, 0.1, 0.002), col('vista', 'Color de niebla', 'nieblaColor'),
+          si('vista', 'Usar niebla lineal', 'nieblaLineal'), num('vista', 'Niebla cerca', 'nieblaCerca', 0, 500, 1), num('vista', 'Niebla lejos', 'nieblaLejos', 1, 2000, 1)], 'escena'),
+        s('Tiempo y ciclo', [ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día automático', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'paso')],
+
       'Gráficos': () => [
-        s('Imagen', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3), ran('vista', 'Resolución', 'resolucion', 0.5, 2, 0.25),
-          f('graficos', 'Límite de píxeles (DPR)', 'lista', 'dprMax', { opciones: [1, 1.5, 2, 3] })], 'camara'),
-        s('Resplandor (bloom)', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz'),
+        s('Imagen y tono', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3),
+          ran('vista', 'Resolución interna', 'resolucion', 0.5, 2, 0.25), f('graficos', 'Límite de píxeles (DPR)', 'lista', 'dprMax', { opciones: [1, 1.5, 2, 3] })], 'camara'),
+        s('Calidad de texturas', [f('graficos', 'Anisotropía', 'lista', 'anisotropia', { opciones: [1, 2, 4, 8, 16] })], 'material'),
+        s('Bloom / Resplandor', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz'),
         s('Oclusión ambiental (SSAO)', [si('efectos', 'Activado', 'ssao'), ran('efectos', 'Radio', 'ssaoRadio', 0.5, 16, 0.5), ran('efectos', 'Intensidad', 'ssaoIntensidad', 0, 4, 0.1)], 'cubo'),
-        s('Profundidad de campo', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
-        s('Acabado', [si('efectos', 'Anti-aliasing (FXAA)', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1),
-          ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01)], 'material')]
+        s('Profundidad de campo (DOF)', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
+        s('Anti-aliasing y pantalla', [si('efectos', 'FXAA', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Offset viñeta', 'vinetaOffset', 0, 2, 0.05)], 'material'),
+        s('Color grading', [ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01)], 'material'),
+        s('Efectos de película', [ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1)], 'luz')],
+
+      'Audio': () => [
+        s('Volumen maestro', [ran('audio', 'Volumen general', 'maestro', 0, 1, 0.01), si('audio', 'Silenciar todo', 'silencio')], 'audio'),
+        s('Canales', [ran('audio', 'Música', 'musica', 0, 1, 0.01), ran('audio', 'Efectos', 'efectos', 0, 1, 0.01)], 'audio'),
+        s('Prueba rápida', [boton('Probar sonido moneda', () => motor.sonar('moneda', 0.6)), boton('Probar sonido salto', () => motor.sonar('salto', 0.6)), boton('Probar sonido portal', () => motor.sonar('portal', 0.6))], 'jugar')],
+
+      'Depuración': () => [
+        s('Rendimiento', [si('depuracion', 'Mostrar estadísticas', 'mostrarFps')], 'paso'),
+        s('Visualización', [si('depuracion', 'Mostrar colisiones/físicas', 'mostrarFisicas'), si('depuracion', 'Mostrar ayudas de luces', 'mostrarLuces'), si('depuracion', 'Mostrar ejes/orientación', 'mostrarEjes')], 'escena'),
+        s('Comportamiento del editor', [si('depuracion', 'Pausar juego al perder foco', 'pausaAlPerderFoco')], 'cubo'),
+        s('Acciones', [boton('Limpiar consola', () => { $('mensajes').innerHTML=''; }), boton('Volcar ajustes a consola', () => motor.registrar('info', JSON.stringify(motor.ajustes, null, 2)))], 'script')]
     };
-    return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)), ...paneles[nombre]()];
+    const lista = paneles[nombre];
+    if (!lista) return [el('div', { class: 'aviso' }, 'Sin ajustes para esta categoría.')];
+    return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)), ...lista()];
   }
 
   function archivo(ruta) {
