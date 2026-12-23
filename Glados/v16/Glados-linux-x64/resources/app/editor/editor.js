@@ -354,12 +354,21 @@ ed.importarJuego = () => elegirFichero('.html,.json', false, async ([f]) => {
     ed.proyecto.pintar(); ed.refrescar(); ed.anotar('Importar juego');
   } catch (e) { motor.registrar('error', 'No se pudo importar: ' + e.message); }
 });
-ed.importarBlender = () => elegirFichero('.glb,.fbx,.obj', false, async ([f]) => {
+ed.importarBlender = () => elegirFichero('.glb,.fbx,.obj,image/*', true, async lista => {
+  const f = lista.find(x => /\.(glb|fbx|obj)$/i.test(x.name));
+  if (!f) return motor.registrar('error', 'Selecciona un modelo .glb, .fbx u .obj (puedes añadir también sus imágenes de textura)');
   if (f.size > 380e6) return motor.registrar('error', `${f.name} pesa ${Math.round(f.size / 1e6)} MB y el máximo es unos 380 MB. Divídelo o reduce las texturas en Blender.`);
   ed.parar();
   const ruta = ed.proyecto.rutaLibre('modelos/' + f.name.replace(/\.\w+$/, ''), f.name.match(/\.\w+$/)[0].toLowerCase());
   try {
     motor.archivos['modelos/'] ??= '';
+    motor.archivos['imagenes/'] ??= '';
+    // Importa también las texturas seleccionadas para que FBX/OBJ/GLTF externas se resuelvan
+    for (const img of lista) if (img !== f && esImagen(img.name)) {
+      const nombre = img.name.replace(/[^\w.\-]/g, '_'), ext = (nombre.match(/\.\w+$/)?.[0] ?? '.png').toLowerCase();
+      const destino = ed.proyecto.rutaLibre('imagenes/' + nombre.replace(/\.\w+$/, ''), ext);
+      motor.archivos[destino] = await leerArchivo(img, false);
+    }
     motor.archivos[ruta] = await leerArchivo(f, /\.obj$/i.test(ruta));
     ed.avisar('Separando el modelo en piezas…');
     await ed.separar(ruta);

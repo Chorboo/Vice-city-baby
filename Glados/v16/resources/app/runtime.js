@@ -400,11 +400,11 @@ export async function crearMotor(contenedor) {
   const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot, o.colision, o.mapa].join();
 
   const _texImagen = new Map();
-  function texturaImagen(src) {
-    if (_texImagen.has(src)) return _texImagen.get(src);
-    const t = new THREE.TextureLoader().load(src, () => { t.needsUpdate = true; });
+  function texturaImagen(src, clave = src) {
+    if (_texImagen.has(clave)) return _texImagen.get(clave);
+    const t = cargadorTex.load(src, () => { t.needsUpdate = true; });
     t.colorSpace = THREE.SRGBColorSpace;
-    _texImagen.set(src, t);
+    _texImagen.set(clave, t);
     return t;
   }
 
@@ -534,15 +534,13 @@ export async function crearMotor(contenedor) {
     soltarCajas(o);
     quitarHijo(o, 'particulas'); quitarHijo(o, 'rotulo');
     o.malla.userData.luz?.removeFromParent();
-    // No disponer maps/geometrías compartidas (cache de texturas/formas/modelos)
-    const geoCompartida = _geoCache && [..._geoCache.values()].includes(o.malla.geometry);
-    if (!geoCompartida) o.malla.geometry.dispose();
+    // No disponer geometrías ni texturas compartidas (cache de formas/texturas/modelos)
+    if (![..._geoCache.values()].includes(o.malla.geometry)) o.malla.geometry.dispose();
     o.malla.material.dispose();
-    // Disponer geometrías/materiales propios del modelo cargado
+    // Solo disponer materiales propios (clonados para aplicar overrides); las geometrías se reutilizan
     const modelo = o.malla.getObjectByName('__modelo');
     if (modelo) modelo.traverse(n => {
       if (!n.isMesh) return;
-      if (n.geometry && !horneadas || n.geometry) { /* geometrías horneadas se reutilizan; no dispose */ }
       const mats = Array.isArray(n.material) ? n.material : [n.material];
       for (const mat of mats) { if (mat && !mat.userData?._compartido) mat.dispose(); }
     });
@@ -582,8 +580,31 @@ export async function crearMotor(contenedor) {
       await respiro();
     });
   }
-  const abiertos = new Map(), cargadorTex = new THREE.TextureLoader(), cargadorGltf = new GLTFLoader(), cargadorObj = new OBJLoader(), cargadorFbx = new FBXLoader(), cargadorStl = new STLLoader();
+  // Resuelve texturas externas de FBX/OBJ/GLTF contra las imágenes guardadas en el proyecto
+  const gestorModelos = new THREE.LoadingManager();
+  let mapaTexturas = new Map();
+  function actualizarMapaTexturas() {
+    mapaTexturas = new Map();
+    for (const [ruta, datos] of Object.entries(archivos))
+      if (esImagen(ruta) && typeof datos === 'string' && datos.startsWith('data:')) {
+        mapaTexturas.set(ruta.toLowerCase(), datos);
+        mapaTexturas.set(ruta.split('/').pop().toLowerCase(), datos);
+      }
+  }
+  gestorModelos.setURLModifier(url => {
+    if (!url || url.startsWith('data:') || url.startsWith('blob:')) return url;
+    let limpio;
+    try { limpio = decodeURI(url.split('?')[0]).replace(/\\/g, '/').toLowerCase(); } catch { return url; }
+    if (mapaTexturas.has(limpio)) return mapaTexturas.get(limpio);
+    const base = limpio.split('/').pop();
+    if (mapaTexturas.has(base)) return mapaTexturas.get(base);
+    for (const [k, v] of mapaTexturas) if (k.endsWith('/' + base)) return v;
+    return url;
+  });
+  const abiertos = new Map(), cargadorTex = new THREE.TextureLoader(gestorModelos), cargadorGltf = new GLTFLoader(gestorModelos),
+    cargadorObj = new OBJLoader(gestorModelos), cargadorFbx = new FBXLoader(gestorModelos), cargadorStl = new STLLoader(gestorModelos);
   function abrirModelo(n) {
+    actualizarMapaTexturas();
     const clave = n + archivos[n].length;
     if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
     return abiertos.get(clave);
@@ -620,11 +641,8 @@ export async function crearMotor(contenedor) {
         const mats = Array.isArray(n.material) ? n.material : [n.material];
         for (const mat of mats) {
           if (!mat) continue;
-          // Asegura que las texturas embebidas de Blender/GLB se vean correctamente
+          // Asegura que las texturas embebidas de Blender/GLB se vean con el color correcto
           for (const k of ['map', 'emissiveMap']) if (mat[k]) { mat[k].colorSpace = THREE.SRGBColorSpace; mat[k].needsUpdate = true; }
-          for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','displacementMap','alphaMap']) {
-            if (mat[k]) { mat[k].flipY = false; mat[k].needsUpdate = true; }
-          }
           mat.needsUpdate = true;
         }
       });
@@ -748,15 +766,12 @@ export async function crearMotor(contenedor) {
     if (!graficos.cieloImg) escena.background = fondo;
     if (clave === claveAssets) return;
     claveAssets = clave;
-    const cargar = (n, usar) => archivos[n] ? new THREE.TextureLoader().load(archivos[n], t => { t.colorSpace = THREE.SRGBColorSpace; usar(t); }) : usar(null);
-    cargar(graficos.sueloImg, t => {
-      if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 20); }
-      suelo.material.map = t; suelo.material.needsUpdate = true; color();
-    });
-    cargar(graficos.cieloImg, t => {
-      if (t) t.mapping = THREE.EquirectangularReflectionMapping;
-      escena.background = t ?? fondo;
-    });
+    const tSuelo = archivos[graficos.sueloImg] ? texturaImagen(archivos[graficos.sueloImg], 'suelo:' + clave) : null;
+    if (tSuelo) { tSuelo.wrapS = tSuelo.wrapT = THREE.RepeatWrapping; tSuelo.repeat.set(20, 20); }
+    suelo.material.map = tSuelo; suelo.material.needsUpdate = true; color();
+    const tCielo = archivos[graficos.cieloImg] ? texturaImagen(archivos[graficos.cieloImg], 'cielo:' + clave) : null;
+    if (tCielo) tCielo.mapping = THREE.EquirectangularReflectionMapping;
+    escena.background = tCielo ?? fondo;
   }
   function colocarEnInicio() {
     const j = ajustes.jugador;
@@ -777,6 +792,7 @@ export async function crearMotor(contenedor) {
     const d = typeof texto === 'string' ? JSON.parse(texto) : texto;
     for (let i = objetos.length - 1; i >= 0; i--) quitar(objetos[i]);
     if (d.archivos) archivos = d.archivos;
+    actualizarMapaTexturas();
     const base = ajustesPorDefecto();
     for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;

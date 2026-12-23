@@ -103,10 +103,17 @@ export function montarEscena(ed) {
       contornos.add(l);
     }
     colocarPivote();
+    ayudaClave = '';
   }
 
   // ----- Iconos de objetos sin malla y alcance de luces y enemigos -----
+  const circuloUnitario = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 65 }, (_, i) =>
+    new THREE.Vector3(Math.cos(i / 32 * Math.PI), 0, Math.sin(i / 32 * Math.PI))));
+  let ayudaClave = '';
   function actualizarAyudas() {
+    const clave = [op.colisiones, op.gizmos, motor.objetos.length, ed.sel.map(o => `${o.uid}:${o.luz}:${o.alcanceLuz}:${o.comportamiento}:${o.alcance}`).join('|')].join('/');
+    if (clave === ayudaClave && !motor.arrastrando) return;
+    ayudaClave = clave;
     colisiones.clear();
     if (op.colisiones) for (const o of motor.objetos) {
       if (!o.solido || !o.activo || o.forma === 'vacio' || motor.esFijo(o)) continue;
@@ -122,16 +129,14 @@ export function montarEscena(ed) {
     const sinMalla = op.gizmos ? motor.objetos.filter(o => o.forma === 'vacio' && o.activo && !o.oculto) : [];
     while (ayudas.children.length < sinMalla.length) ayudas.add(new THREE.LineSegments(cruz, lineaAyuda));
     ayudas.children.forEach((c, i) => { c.visible = !!sinMalla[i]; if (sinMalla[i]) c.position.copy(sinMalla[i].malla.position); });
-    ejesLuz.children.forEach(c => c.geometry.dispose());
     ejesLuz.clear();
     if (!op.gizmos) return;
     for (const o of ed.sel) {
       const radio = o.luz ? o.alcanceLuz : o.comportamiento === 'enemigo' ? o.alcance : 0;
       if (!radio) continue;
-      const circulo = new THREE.BufferGeometry().setFromPoints(Array.from({ length: 65 }, (_, i) =>
-        new THREE.Vector3(Math.cos(i / 32 * Math.PI) * radio, 0, Math.sin(i / 32 * Math.PI) * radio)));
-      const l = new THREE.Line(circulo, lineaAyuda);
+      const l = new THREE.Line(circuloUnitario, lineaAyuda);
       l.position.copy(o.malla.position);
+      l.scale.setScalar(radio);
       ejesLuz.add(l);
     }
   }
@@ -320,8 +325,10 @@ export function montarEscena(ed) {
   const alambreEncima = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.25, depthWrite: false });
   const luzPlana = new THREE.AmbientLight(0xffffff, 2.5);
   function dibujarEscena(reloj) {
-    const ocultos = motor.objetos.filter(o => ed.capasOcultas.has(o.capa) && o.malla.visible);
-    ocultos.forEach(o => o.malla.visible = false);
+    const ocultos = [];
+    for (const o of motor.objetos) if (ed.capasOcultas.has(o.capa) && o.malla.visible) {
+      o.malla.visible = false; ocultos.push(o);
+    }
     const verRejilla = rejilla.visible;
     rejilla.visible = verRejilla && op.rejilla;
     const apagadas = [];
@@ -359,7 +366,8 @@ export function montarEscena(ed) {
   // Solo se redibuja cuando algo cambia; las sombras, solo cuando cambia la escena
   let pendientes = 0, ultimoDibujo = 0;
   function redibujar(sombras = false) {
-    pendientes = 3;
+    pendientes = 2;
+    ayudaClave = '';
     if (sombras) renderer.shadowMap.needsUpdate = true;
   }
   for (const t of ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup', 'input', 'change', 'drop'])

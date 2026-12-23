@@ -96,9 +96,8 @@ export function montarEscena(ed) {
     orbita.mouseButtons.LEFT = ed.herramienta === 'mano' ? THREE.MOUSE.PAN : THREE.MOUSE.ROTATE;
     contornos.clear();
     for (const o of ed.sel) {
-      const clave = o.forma + (o.modelo ? ':' + o.uid : '');
-      if (!bordes.has(clave)) bordes.set(clave, new THREE.EdgesGeometry(o.malla.geometry, 25));
-      const l = new THREE.LineSegments(bordes.get(clave), lineaNaranja);
+      if (!bordes.has(o.forma)) bordes.set(o.forma, new THREE.EdgesGeometry(o.malla.geometry, 25));
+      const l = new THREE.LineSegments(bordes.get(o.forma), lineaNaranja);
       l.userData.objeto = o;
       l.matrixAutoUpdate = false;
       contornos.add(l);
@@ -325,7 +324,6 @@ export function montarEscena(ed) {
   const sustitutos = { Alambre: new THREE.MeshBasicMaterial({ color: 0x222222, wireframe: true }), Normales: new THREE.MeshNormalMaterial() };
   const alambreEncima = new THREE.MeshBasicMaterial({ color: 0x000000, wireframe: true, transparent: true, opacity: 0.25, depthWrite: false });
   const luzPlana = new THREE.AmbientLight(0xffffff, 2.5);
-  const lucesEscena = new Set();
   function dibujarEscena(reloj) {
     const ocultos = [];
     for (const o of motor.objetos) if (ed.capasOcultas.has(o.capa) && o.malla.visible) {
@@ -335,7 +333,6 @@ export function montarEscena(ed) {
     rejilla.visible = verRejilla && op.rejilla;
     const apagadas = [];
     if (!op.luces || op.modo === 'Sin luz') {
-      lucesEscena.clear();
       escena.traverse(x => { if (x.isLight && x.visible) { x.visible = false; apagadas.push(x); } });
       escena.add(luzPlana);
     }
