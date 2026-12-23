@@ -943,7 +943,7 @@ void RtRenderer::drawFrame(float timeSeconds) {
   check(vkBeginCommandBuffer(frame.commandBuffer, &begin), "vkBeginCommandBuffer");
   submitTrace(frame.commandBuffer, imageIndex, timeSeconds);
   check(vkEndCommandBuffer(frame.commandBuffer), "vkEndCommandBuffer");
-  VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+  VkPipelineStageFlags waitStage = VK_PIPELINE_STAGE_TRANSFER_BIT;
   VkSubmitInfo submit{VK_STRUCTURE_TYPE_SUBMIT_INFO};
   submit.waitSemaphoreCount = 1; submit.pWaitSemaphores = &frame.imageAvailable;
   submit.pWaitDstStageMask = &waitStage;

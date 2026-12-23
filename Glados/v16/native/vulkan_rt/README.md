@@ -25,6 +25,25 @@ The sample creates a Vulkan window, selects the RTX device, builds one BLAS and
 one TLAS, executes a ray-generation/miss/closest-hit/any-hit pipeline, applies
 temporal accumulation and presents the storage image.
 
+Expected result: a window titled `Glados - Vulkan RT` with a blue triangle on a
+blue background. The process must print
+`Glados Vulkan RT GPU: NVIDIA GeForce RTX 2060`.
+
+For a quick validation run without manually closing the window:
+
+```bash
+timeout 10s /tmp/glados-vkrt-build/glados_vkrt
+echo $? # 124 means it was intentionally stopped after running
+```
+
+For the in-tree build directory:
+
+```bash
+cmake -S native/vulkan_rt -B native/vulkan_rt/build -DCMAKE_BUILD_TYPE=Release
+cmake --build native/vulkan_rt/build -j"$(nproc)"
+native/vulkan_rt/build/glados_vkrt
+```
+
 ## Backend boundary
 
 `RtRenderer.hpp` is the contract that the editor bridge must use:
