@@ -5,7 +5,13 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
+import { BokehPass } from 'three/addons/postprocessing/BokehPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { FXAAShader } from 'three/addons/shaders/FXAAShader.js';
+import { VignetteShader } from 'three/addons/shaders/VignetteShader.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Sky } from 'three/addons/objects/Sky.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
@@ -87,13 +93,19 @@ export function muestrear(clip, t) {
 
 export const ajustesPorDefecto = () => ({
   mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20 },
-  vista: { fondo: '#202030', niebla: 0, sombras: true, exposicion: 1, resolucion: 1 },
+  vista: { fondo: '#202030', niebla: 0, nieblaColor: '#202030', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1 },
   reflejos: { espejo: false, entorno: 0.4 },
-  efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5 },
+  efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
+    ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
+    dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
+    fxaa: true, vineta: true, vinetaOscuridad: 1.1, vinetaOffset: 0.1,
+    grano: 0, aberracion: 0 },
   jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
     camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true },
   graficos: { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
-    umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true },
+    umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
+    sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
+    cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8 },
   sol: 2, fov: 75
 });
 
@@ -144,6 +156,11 @@ export async function crearMotor(contenedor) {
   camara.position.set(0, 4, 8);
   escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
 
+  const cielo = new Sky();
+  cielo.scale.setScalar(450000);
+  cielo.visible = false;
+  escena.add(cielo);
+
   const sol = new THREE.DirectionalLight(0xffffff, 2);
   sol.position.set(15, 30, 12);
   sol.castShadow = true;
@@ -184,7 +201,20 @@ export async function crearMotor(contenedor) {
   const composer = new EffectComposer(renderer);
   const pasoRender = new RenderPass(escena, camara);
   const brillo = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.4, 0.85);
-  composer.addPass(pasoRender); composer.addPass(brillo); composer.addPass(new OutputPass());
+  const ssao = new SSAOPass(escena, camara, 512, 512);
+  ssao.kernelRadius = 4;
+  ssao.minDistance = 0.005; ssao.maxDistance = 0.1;
+  const dof = new BokehPass(escena, camara, { focus: 18, aperture: 0.00008, maxblur: 0.01, width: 512, height: 512 });
+  const fxaa = new ShaderPass(FXAAShader);
+  const vineta = new ShaderPass(VignetteShader);
+  vineta.uniforms.offset.value = 0.95; vineta.uniforms.darkness.value = 1.1;
+  const granoPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, cantidad: { value: 0 }, tiempo: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; uniform float cantidad; uniform float tiempo; varying vec2 vUv; float rnd(vec2 co){ return fract(sin(dot(co.xy, vec2(12.9898,78.233))+tiempo)*43758.5453); } void main(){ vec4 c=texture2D(tDiffuse,vUv); float g=(rnd(vUv)-0.5)*cantidad; gl_FragColor=vec4(c.rgb+g, c.a); }'
+  });
+  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
+  ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true;
 
   const objetos = [];
   const ajustes = ajustesPorDefecto();
@@ -726,12 +756,17 @@ export async function crearMotor(contenedor) {
     const { mundo, vista, reflejos, efectos, jugador, graficos } = ajustes;
     fisicas.mundo(mundo.gravedad, mundo.salto);
     fisicas.capsula(mundo.radio, mundo.altoCuerpo, mundo.escalon);
-    fondo.set(vista.fondo); escena.fog.color.set(vista.fondo); escena.fog.density = vista.niebla;
+    fondo.set(vista.fondo); escena.fog.color.set(vista.nieblaColor ?? vista.fondo);
+    if (vista.nieblaLineal) { escena.fog = new THREE.Fog(vista.nieblaColor ?? vista.fondo, vista.nieblaCerca, vista.nieblaLejos); }
+    else { escena.fog = new THREE.FogExp2(vista.nieblaColor ?? vista.fondo, vista.niebla); }
     renderer.toneMapping = tonos[graficos.tono] ?? THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = vista.exposicion;
-    renderer.setPixelRatio(vista.resolucion);
+    renderer.setPixelRatio(Math.min(graficos.dprMax ?? 2, (vista.resolucion ?? 1) * (window.devicePixelRatio || 1)));
     sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
     sol.shadow.radius = graficos.sombraSuave;
+    const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
+    if (sol.shadow.mapSize.x !== mapa) { sol.shadow.mapSize.set(mapa, mapa); sol.shadow.map?.dispose(); sol.shadow.map = null; }
+    renderer.shadowMap.type = graficos.sombraTipo === 'dura' ? THREE.BasicShadowMap : graficos.sombraTipo === 'pcf' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     ambiente.intensity = graficos.ambiente;
     escena.environmentIntensity = reflejos.entorno;
     const t = graficos.tamanoSuelo;
@@ -739,7 +774,12 @@ export async function crearMotor(contenedor) {
     suelo.visible = false;
     colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
-    brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
+    brillo.enabled = !!efectos.bloom; brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
+    ssao.enabled = !!efectos.ssao; ssao.kernelRadius = efectos.ssaoRadio ?? 4; ssao.output = SSAOPass.OUTPUT.Default; ssao.minDistance = 0.005; ssao.maxDistance = 0.1;
+    dof.enabled = !!efectos.dof; dof.materialBokeh.uniforms.focus.value = efectos.dofFoco ?? 18; dof.materialBokeh.uniforms.aperture.value = efectos.dofApertura ?? 0.00008; dof.materialBokeh.uniforms.maxblur.value = efectos.dofMax ?? 0.01;
+    fxaa.enabled = efectos.fxaa !== false;
+    vineta.enabled = efectos.vineta !== false; vineta.uniforms.darkness.value = efectos.vinetaOscuridad ?? 1.1; vineta.uniforms.offset.value = efectos.vinetaOffset ?? 0.1;
+    granoPass.enabled = !!efectos.grano; granoPass.uniforms.cantidad.value = Math.min(0.3, (efectos.grano ?? 0) / 100);
     camara.fov = ajustes.fov; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
@@ -756,22 +796,41 @@ export async function crearMotor(contenedor) {
     sol.position.set(Math.cos(a) * 30, Math.max(2, dia * 30), 12);
     sol.intensity = ajustes.sol * (0.05 + dia);
     fondo.setHex(0x05060f).lerp(new THREE.Color(0x87b5e8), dia);
-    escena.fog.color.copy(fondo);
+    escena.fog.color.set(ajustes.vista.nieblaColor ?? fondo.getStyle());
+    if (!ajustes.graficos.cieloProcedural) escena.fog.color.copy(fondo);
+    if (ajustes.graficos.cieloProcedural) aplicarAssets();
   }
   function aplicarAssets() {
     const { graficos } = ajustes;
-    const clave = [graficos.sueloImg, graficos.cieloImg].map(n => n + (archivos[n]?.length ?? '')).join('|');
+    const clave = [graficos.sueloImg, graficos.cieloImg, graficos.cieloProcedural, graficos.turbidez, graficos.rayleigh, graficos.mie, graficos.mieDir].join('|');
     const color = () => suelo.material.color.set(suelo.material.map ? '#ffffff' : graficos.suelo);
     color();
-    if (!graficos.cieloImg) escena.background = fondo;
-    if (clave === claveAssets) return;
-    claveAssets = clave;
-    const tSuelo = archivos[graficos.sueloImg] ? texturaImagen(archivos[graficos.sueloImg], 'suelo:' + clave) : null;
-    if (tSuelo) { tSuelo.wrapS = tSuelo.wrapT = THREE.RepeatWrapping; tSuelo.repeat.set(20, 20); }
-    suelo.material.map = tSuelo; suelo.material.needsUpdate = true; color();
-    const tCielo = archivos[graficos.cieloImg] ? texturaImagen(archivos[graficos.cieloImg], 'cielo:' + clave) : null;
-    if (tCielo) tCielo.mapping = THREE.EquirectangularReflectionMapping;
-    escena.background = tCielo ?? fondo;
+    if (clave !== claveAssets) {
+      claveAssets = clave;
+      const tSuelo = archivos[graficos.sueloImg] ? texturaImagen(archivos[graficos.sueloImg], 'suelo:' + graficos.sueloImg) : null;
+      if (tSuelo) { tSuelo.wrapS = tSuelo.wrapT = THREE.RepeatWrapping; tSuelo.repeat.set(20, 20); tSuelo.anisotropy = graficos.anisotropia ?? 8; }
+      suelo.material.map = tSuelo; suelo.material.needsUpdate = true; color();
+      const tCielo = archivos[graficos.cieloImg] ? texturaImagen(archivos[graficos.cieloImg], 'cielo:' + graficos.cieloImg) : null;
+      if (tCielo) tCielo.mapping = THREE.EquirectangularReflectionMapping;
+      escena.userData._tCielo = tCielo;
+    }
+    if (graficos.cieloProcedural) {
+      cielo.visible = true;
+      const u = cielo.material.uniforms;
+      u.turbidez.value = graficos.turbidez ?? 8;
+      u.rayleigh.value = graficos.rayleigh ?? 2;
+      u.mieCoefficient.value = graficos.mie ?? 0.005;
+      u.mieDirectionalG.value = graficos.mieDir ?? 0.8;
+      // Posición del sol en el cielo
+      const h = (ajustes.efectos?.hora ?? 14);
+      const phi = THREE.MathUtils.degToRad(90 - ((h - 6) / 12) * 90);
+      const theta = THREE.MathUtils.degToRad(180);
+      u.sunPosition.value.setFromSphericalCoords(1, Math.max(0.01, phi), theta);
+      escena.background = null;
+    } else {
+      cielo.visible = false;
+      escena.background = escena.userData._tCielo ?? fondo;
+    }
   }
   function colocarEnInicio() {
     const j = ajustes.jugador;
@@ -1043,14 +1102,19 @@ export async function crearMotor(contenedor) {
       if (ud.rotulo) moverRotulo(o);
     }
     personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
-    if (!ajustes.efectos.bloom || !efectos) return renderer.render(escena, cam);
+    if (granoPass.enabled) granoPass.uniforms.tiempo.value = reloj;
+    const post = efectos && (ajustes.efectos.bloom || ajustes.efectos.ssao || ajustes.efectos.dof || ajustes.efectos.fxaa !== false || ajustes.efectos.vineta !== false || ajustes.efectos.grano);
+    if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
+    ssao.camera = cam; dof.camera = cam;
     composer.render();
   }
   function redimensionar(w, h) {
     if (!w || !h) return;
     camara.aspect = w / h; camara.updateProjectionMatrix();
     renderer.setSize(w, h); composer.setSize(w, h);
+    fxaa.material.uniforms['resolution'].value.set(1 / (w * renderer.getPixelRatio()), 1 / (h * renderer.getPixelRatio()));
+    ssao.setSize(w, h); dof.setSize(w, h);
     // El mapa de sombras solo se actualiza cuando la escena cambia (lo activa el editor)
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
