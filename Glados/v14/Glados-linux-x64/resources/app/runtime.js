@@ -1,0 +1,918 @@
+// Motor de juego de Glados. Lo usan el editor y los juegos exportados.
+import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/addons/loaders/OBJLoader.js';
+import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
+import { STLLoader } from 'three/addons/loaders/STLLoader.js';
+
+export const esImagen = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
+export const esModelo = n => /\.(glb|gltf|obj|fbx|stl)$/i.test(n);
+export const esAudio = n => /\.(mp3|wav|ogg|m4a)$/i.test(n);
+
+export const formas = {
+  caja: () => new THREE.BoxGeometry(1, 1, 1),
+  esfera: () => new THREE.SphereGeometry(0.5, 32, 16),
+  cilindro: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32),
+  capsula: () => new THREE.CapsuleGeometry(0.3, 0.4, 8, 16),
+  cono: () => new THREE.ConeGeometry(0.5, 1, 32),
+  piramide: () => new THREE.ConeGeometry(0.7, 1, 4),
+  toro: () => new THREE.TorusGeometry(0.35, 0.15, 16, 48),
+  nudo: () => new THREE.TorusKnotGeometry(0.3, 0.1, 96, 16),
+  gema: () => new THREE.OctahedronGeometry(0.5),
+  icosaedro: () => new THREE.IcosahedronGeometry(0.5),
+  dodecaedro: () => new THREE.DodecahedronGeometry(0.5),
+  tetraedro: () => new THREE.TetrahedronGeometry(0.6),
+  tubo: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, true),
+  prisma: () => new THREE.CylinderGeometry(0.55, 0.55, 1, 6),
+  semiesfera: () => new THREE.SphereGeometry(0.5, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
+  plano: () => new THREE.BoxGeometry(1, 0.02, 1),
+  vacio: () => new THREE.BoxGeometry(0.3, 0.3, 0.3)
+};
+
+export const comportamientos = ['ninguno', 'girar', 'flotar', 'moneda', 'enemigo', 'peligro', 'curacion', 'trampolin',
+  'acelerador', 'portal', 'teletransporte', 'checkpoint', 'puerta', 'mensaje', 'meta'];
+export const texturas = ['ninguna', 'ajedrez', 'ladrillos', 'ruido', 'rayas', 'rejilla', 'puntos', 'madera', 'imagen'];
+
+// Valores por defecto de un objeto. Los proyectos antiguos se completan con estos.
+export const porDefecto = () => ({
+  tipo: '', nombre: 'Objeto', forma: 'caja', x: 0, y: 0.5, z: 0, ancho: 1, alto: 1, fondo: 1, rot: [0, 0, 0],
+  activo: true, estatico: false, bloqueado: false, oculto: false, uid: '', padre: '', capa: 'Default', etiqueta: '',
+  dinamico: false, solido: true, gravedad: 1, rebote: 0.3, friccion: 5, masa: 1,
+  comportamiento: 'ninguno', velocidad: 2, alcance: 12, dano: 30, fuerza: 13, puntos: 1, destino: '', mensaje: '', requisito: 0,
+  color: '#b5793a', emision: '#000000', rugosidad: 0.7, metalico: 0, opacidad: 1, barniz: 0, transmision: 0, ior: 1.5,
+  iridiscencia: 0, terciopelo: 0, relieve: 0, brilloEmision: 1, textura: 'ninguna', repetir: 1, texGiro: 0, texX: 0, texY: 0,
+  alambre: false, facetado: false, sombra: true, visible: true,
+  luz: 0, colorLuz: '#ffddaa', alcanceLuz: 0,
+  giroX: 0, giroY: 0, giroZ: 0, vaivenX: 0, vaivenY: 0, vaivenZ: 0, ritmo: 1,
+  anims: [], pieza: -1, colision: 'auto', modelo: '', mapa: false, scripts: [], props: {},
+  particulas: null, audio: null, rotulo: null, generador: null, vidaUtil: 0
+});
+
+export const componentesNuevos = {
+  particulas: () => ({ cantidad: 80, color: '#ffaa33', tamano: 0.15, vida: 1.5, velocidad: 2, dispersion: 0.6, gravedad: -1 }),
+  audio: () => ({ clip: 'moneda', volumen: 0.6, bucle: false, alIniciar: false, alTocar: true }),
+  rotulo: () => ({ texto: 'Rótulo', color: '#ffffff', tamano: 1, altura: 1 }),
+  generador: () => ({ intervalo: 2, maximo: 10, impulso: 4 })
+};
+
+export const fotograma = o => ({ x: o.x, y: o.y, z: o.z, rot: [...o.rot], ancho: o.ancho, alto: o.alto, fondo: o.fondo, color: o.color, opacidad: o.opacidad, luz: o.luz });
+const suavizados = { lineal: k => k, suave: k => k * k * (3 - 2 * k), entrar: k => k * k, salir: k => k * (2 - k), salto: k => k < 1 ? 0 : 1,
+  rebote: k => { const n = 7.5625, d = 2.75; return k < 1 / d ? n * k * k : k < 2 / d ? n * (k -= 1.5 / d) * k + 0.75 : k < 2.5 / d ? n * (k -= 2.25 / d) * k + 0.9375 : n * (k -= 2.625 / d) * k + 0.984375; },
+  elastico: k => k === 0 || k === 1 ? k : 2 ** (-10 * k) * Math.sin((k * 10 - 0.75) * 2.0944) + 1 };
+// Estado de un clip en el segundo t
+export function muestrear(clip, t) {
+  const c = clip.claves;
+  if (!c.length) return null;
+  const i = c.findIndex(k => k.t >= t);
+  if (i <= 0) return i === 0 ? c[0] : c.at(-1);
+  const a = c[i - 1], b = c[i], f = (suavizados[a.suave] ?? suavizados.suave)((t - a.t) / (b.t - a.t || 1));
+  const m = (x, y) => x + (y - x) * f;
+  const v = Object.fromEntries(['x', 'y', 'z', 'ancho', 'alto', 'fondo', 'opacidad', 'luz'].map(k => [k, m(a[k], b[k])]));
+  v.rot = a.rot.map((x, j) => m(x, b.rot[j]));
+  v.color = '#' + new THREE.Color(a.color).lerp(new THREE.Color(b.color), Math.min(1, Math.max(0, f))).getHexString();
+  return v;
+}
+
+export const ajustesPorDefecto = () => ({
+  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20 },
+  vista: { fondo: '#202030', niebla: 0, sombras: true, exposicion: 1, resolucion: 1 },
+  reflejos: { espejo: false, entorno: 0.4 },
+  efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5 },
+  jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
+    camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true },
+  graficos: { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
+    umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true },
+  sol: 2, fov: 75
+});
+
+export const tonos = { ACES: THREE.ACESFilmicToneMapping, AgX: THREE.AgXToneMapping, Neutro: THREE.NeutralToneMapping,
+  Cine: THREE.CineonToneMapping, Ninguno: THREE.NoToneMapping };
+
+const nuevoUid = () => Math.random().toString(36).slice(2, 10);
+const copiar = v => JSON.parse(JSON.stringify(v));
+
+function dibujarTextura(tipo) {
+  const lienzo = document.createElement('canvas');
+  lienzo.width = lienzo.height = 128;
+  const g = lienzo.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#777';
+  if (tipo === 'ajedrez') { g.fillRect(0, 0, 64, 64); g.fillRect(64, 64, 64, 64); }
+  if (tipo === 'ladrillos') for (let f = 0; f < 4; f++) {
+    g.fillRect(0, f * 32, 128, 4);
+    for (let x = (f % 2) * 32; x < 128; x += 64) g.fillRect(x, f * 32, 4, 32);
+  }
+  if (tipo === 'ruido') for (let i = 0; i < 2000; i++) g.fillRect(Math.random() * 128, Math.random() * 128, 3, 3);
+  if (tipo === 'rayas') for (let x = 0; x < 128; x += 32) g.fillRect(x, 0, 16, 128);
+  if (tipo === 'rejilla') for (let x = 0; x < 128; x += 32) { g.fillRect(x, 0, 3, 128); g.fillRect(0, x, 128, 3); }
+  if (tipo === 'puntos') for (let x = 16; x < 128; x += 32) for (let y = 16; y < 128; y += 32) { g.beginPath(); g.arc(x, y, 8, 0, 7); g.fill(); }
+  if (tipo === 'madera') for (let y = 0; y < 128; y += 6) { g.globalAlpha = 0.2 + Math.random() * 0.6; g.fillRect(0, y, 128, 2 + Math.random() * 3); }
+  const t = new THREE.CanvasTexture(lienzo);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return t;
+}
+
+export async function crearMotor(contenedor) {
+  const bytes = Uint8Array.from(atob(window.FISICAS_WASM), c => c.charCodeAt(0));
+  const fisicas = (await WebAssembly.instantiate(bytes)).instance.exports;
+
+  const escena = new THREE.Scene();
+  const fondo = new THREE.Color('#202030');
+  escena.background = fondo;
+  escena.fog = new THREE.FogExp2(0x202030, 0);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.shadowMap.enabled = true;
+  contenedor.appendChild(renderer.domElement);
+  const camara = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
+  camara.position.set(0, 4, 8);
+  escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+
+  const sol = new THREE.DirectionalLight(0xffffff, 2);
+  sol.position.set(15, 30, 12);
+  sol.castShadow = true;
+  Object.assign(sol.shadow.camera, { left: -40, right: 40, top: 40, bottom: -40, far: 120 });
+  sol.shadow.mapSize.set(2048, 2048);
+  const ambiente = new THREE.AmbientLight(0xffffff, 0.5);
+  const suelo = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ color: 0x3a6b45 }));
+  suelo.rotation.x = -Math.PI / 2;
+  suelo.receiveShadow = true;
+  const rejilla = new THREE.GridHelper(1, 60, 0x555555, 0x555555);
+  const espejo = new Reflector(new THREE.PlaneGeometry(1, 1), { textureWidth: 1024, textureHeight: 1024, color: 0x889099 });
+  espejo.rotation.x = -Math.PI / 2;
+  espejo.position.y = 0.01;
+  espejo.visible = false;
+  escena.add(sol, ambiente, suelo, rejilla, espejo);
+
+  // Personaje
+  const caja = (w, h, d, color) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
+  const personaje = new THREE.Group();
+  const torso = caja(0.7, 0.8, 0.4, 0x3366dd); torso.position.y = 1.15;
+  const cabeza = caja(0.45, 0.45, 0.45, 0xf1c27d); cabeza.position.y = 1.8;
+  const nariz = caja(0.1, 0.1, 0.1, 0xc98c5a); nariz.position.set(0, 1.78, 0.27);
+  personaje.add(torso, cabeza, nariz);
+  const extremidad = (x, y, color) => {
+    const pivote = new THREE.Group();
+    pivote.position.set(x, y, 0);
+    const malla = caja(0.22, 0.75, 0.25, color);
+    malla.position.y = -0.375;
+    pivote.add(malla);
+    personaje.add(pivote);
+    return pivote;
+  };
+  const piernaI = extremidad(-0.18, 0.75, 0x222233), piernaD = extremidad(0.18, 0.75, 0x222233);
+  const brazoI = extremidad(-0.47, 1.5, 0xf1c27d), brazoD = extremidad(0.47, 1.5, 0xf1c27d);
+  personaje.traverse(m => { if (m.isMesh) m.castShadow = true; });
+  escena.add(personaje);
+
+  const composer = new EffectComposer(renderer);
+  const pasoRender = new RenderPass(escena, camara);
+  const brillo = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.6, 0.4, 0.85);
+  composer.addPass(pasoRender); composer.addPass(brillo); composer.addPass(new OutputPass());
+
+  const objetos = [];
+  const ajustes = ajustesPorDefecto();
+  const teclas = new Set();
+  let archivos = {};
+  let jugando = false, pausado = false, copia = null, estado = {}, tiempo = 0, paso = 0;
+  let porObjeto = [], globales = [], cronometros = new Map();
+  let giro = 0, inclinacion = 0.35, sonando = [], audioCtx = null;
+
+  const motor = {
+    THREE, escena, renderer, camara, sol, suelo, rejilla, personaje, objetos, ajustes, teclas, fisicas, fondo,
+    registrar: (tipo, texto) => (tipo === 'error' ? console.error : console.log)(texto),
+    alEstado: () => {}, alCrearse: () => {}, alModelo: () => {},
+    get archivos() { return archivos; }, set archivos(a) { archivos = a; },
+    get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) { pausado = v; if (v) pararSonidos(); },
+    get estado() { return estado; }, get tiempo() { return tiempo; }
+  };
+
+  // Audio: sonidos sintetizados y archivos del proyecto
+  const presets = { moneda: [880, 1320, 0.12], salto: [300, 600, 0.15], golpe: [160, 60, 0.18], laser: [1200, 200, 0.2],
+    portal: [200, 900, 0.5], victoria: [523, 1046, 0.6], alarma: [700, 500, 0.4] };
+  motor.sonidos = Object.keys(presets);
+  function sonar(clip, volumen = 0.5, bucle = false) {
+    if (archivos[clip]) {
+      const a = new Audio(archivos[clip]);
+      a.volume = Math.min(1, volumen); a.loop = bucle; a.muted = motor.silencio;
+      a.play().catch(() => {});
+      sonando.push(a);
+      return;
+    }
+    const p = presets[clip];
+    if (!p || motor.silencio) return;
+    audioCtx ??= new AudioContext();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
+    o.type = 'square';
+    o.frequency.setValueAtTime(p[0], t);
+    o.frequency.exponentialRampToValueAtTime(p[1], t + p[2]);
+    g.gain.setValueAtTime(volumen * 0.2, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + p[2]);
+    o.connect(g).connect(audioCtx.destination);
+    o.start(t); o.stop(t + p[2]);
+  }
+  function pararSonidos() { sonando.forEach(a => a.pause()); sonando = []; }
+  motor.sonar = sonar;
+  motor.silencio = false;
+
+  // Partículas y rótulos
+  function quitarHijo(o, clave) {
+    const h = o.malla.userData[clave];
+    if (!h) return;
+    h.removeFromParent();
+    h.geometry?.dispose(); h.material.map?.dispose(); h.material.dispose();
+    delete o.malla.userData[clave];
+  }
+  function montarParticulas(o) {
+    quitarHijo(o, 'particulas');
+    const p = o.particulas;
+    if (!p) return;
+    const n = Math.max(1, Math.min(2000, Math.round(p.cantidad)));
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+    const puntos = new THREE.Points(g, new THREE.PointsMaterial({ color: p.color, size: p.tamano, transparent: true, opacity: 0.9, depthWrite: false }));
+    puntos.frustumCulled = false;
+    puntos.userData.semillas = Array.from({ length: n }, () => [Math.random() - 0.5, Math.random(), Math.random() - 0.5, Math.random()]);
+    escena.add(puntos);
+    o.malla.userData.particulas = puntos;
+  }
+  function moverParticulas(o, reloj) {
+    const puntos = o.malla.userData.particulas;
+    if (!puntos) return;
+    const p = o.particulas, pos = puntos.geometry.attributes.position;
+    puntos.visible = o.activo;
+    puntos.position.copy(o.malla.position);
+    puntos.userData.semillas.forEach(([a, b, c, d], i) => {
+      const t = (reloj / p.vida + d) % 1 * p.vida;
+      pos.setXYZ(i, a * p.dispersion * p.velocidad * t * 2, (0.3 + b * 0.7) * p.velocidad * t + p.gravedad * t * t / 2, c * p.dispersion * p.velocidad * t * 2);
+    });
+    pos.needsUpdate = true;
+  }
+  function montarRotulo(o) {
+    quitarHijo(o, 'rotulo');
+    const r = o.rotulo;
+    if (!r) return;
+    const c = document.createElement('canvas');
+    c.width = 512; c.height = 128;
+    const g = c.getContext('2d');
+    g.font = 'bold 56px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 8; g.strokeStyle = '#000'; g.strokeText(r.texto, 256, 64, 500);
+    g.fillStyle = r.color; g.fillText(r.texto, 256, 64, 500);
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c) }));
+    s.material.map.colorSpace = THREE.SRGBColorSpace;
+    escena.add(s);
+    o.malla.userData.rotulo = s;
+  }
+  function moverRotulo(o) {
+    const s = o.malla.userData.rotulo;
+    if (!s) return;
+    s.visible = o.activo;
+    s.position.copy(o.malla.position).y += o.alto / 2 + o.rotulo.altura / 2;
+    s.scale.set(4 * o.rotulo.tamano, o.rotulo.tamano, 1);
+  }
+
+  // Mapas de colisión a partir de las mallas de un modelo
+  function soltarCajas(o) {
+    (o.malla.userData.cajas ?? []).forEach(i => fisicas.quitar(i));
+    o.malla.userData.cajas = [];
+  }
+  // Colisión exacta: los triángulos de la malla, en coordenadas del mundo
+  const exacta = o => !o.dinamico && o.forma !== 'vacio' && (o.mapa || o.colision === 'malla' ||
+    (o.colision === 'auto' && (!!o.modelo || o.forma !== 'caja' || o.rot.some(Boolean))));
+  function cajasMapa(o) {
+    const activa = exacta(o) && o.activo && o.solido;
+    const clave = activa ? huella(o) + o.malla.children.length : '';
+    if (o.malla.userData.claveCol === clave) return;
+    o.malla.userData.claveCol = clave;
+    soltarCajas(o);
+    if (!activa) return;
+    o.malla.updateMatrixWorld(true);
+    const datos = [], p = new THREE.Vector3();
+    o.malla.traverse(h => {
+      if (!h.isMesh || (h === o.malla && o.modelo)) return;
+      const pos = h.geometry.attributes.position, ind = h.geometry.index;
+      for (let i = 0; i < (ind ?? pos).count; i++) {
+        p.fromBufferAttribute(pos, ind ? ind.getX(i) : i).applyMatrix4(h.matrixWorld);
+        datos.push(p.x, p.y, p.z);
+      }
+    });
+    if (!datos.length) return;
+    const id = fisicas.crear();
+    if (id < 0) return;
+    fisicas.config(id, 0, 0, 0, 0, 0, 0, false, true, 0, 0, 0, 1);
+    const ptr = fisicas.mallaIni(id, datos.length / 9);
+    if (!ptr) { fisicas.quitar(id); return motor.registrar('aviso', 'Demasiados triángulos: simplifica ' + o.nombre + ' en Blender (Decimate)'); }
+    new Float32Array(fisicas.memory.buffer, ptr, datos.length).set(datos);
+    fisicas.mallaFin(id);
+    o.malla.userData.cajas.push(id);
+  }
+
+  function aplicarFisica(o) {
+    if (esFijo(o)) {
+      const j = ajustes.jugador;
+      if (o.listo && !jugando) {
+        if (o.tipo === 'jugador') { Object.assign(j, { inicioX: o.x, inicioY: o.y - 1, inicioZ: o.z }); colocarEnInicio(); }
+        else {
+          j.distancia = Math.max(2, (o.z - j.inicioZ) / Math.cos(0.35));
+          j.altura = o.y - j.inicioY - Math.sin(0.35) * j.distancia;
+          j.hombro = o.x - j.inicioX;
+        }
+      }
+      fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, false, false, 0, 0, 0, 1);
+      colocarMarcadores();
+      o.huella = huella(o);
+      return;
+    }
+    fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.dinamico && o.activo,
+      o.solido && o.activo && o.forma !== 'vacio' && !exacta(o), o.gravedad, o.rebote, o.friccion, o.masa);
+    o.malla.position.set(o.x, o.y, o.z);
+    o.malla.scale.set(o.ancho, o.alto, o.fondo);
+    // Al jugar solo se pisa el giro si cambia el dato, para respetar lo que hagan los scripts
+    const giroDato = o.rot.join();
+    if (!jugando || o.rotVista !== giroDato) { o.malla.rotation.set(...o.rot); o.rotVista = giroDato; }
+    o.huella = huella(o);
+    cajasMapa(o);
+  }
+  const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot, o.colision, o.mapa].join();
+
+  function aplicarAspecto(o) {
+    const m = o.malla.material;
+    if (esFijo(o)) {
+      m.color.set(o.tipo === 'jugador' ? '#33ddff' : '#ffcc33'); m.emissive.copy(m.color); m.wireframe = true;
+      o.malla.layers.set(1); o.malla.castShadow = false; o.malla.visible = !o.oculto;
+      return;
+    }
+    m.color.set(o.color); m.emissive.set(o.emision);
+    m.roughness = o.rugosidad; m.metalness = o.metalico;
+    m.opacity = o.opacidad; m.transparent = o.opacidad < 1;
+    m.wireframe = o.alambre; m.flatShading = o.facetado;
+    m.side = ['tubo', 'semiesfera'].includes(o.forma) ? THREE.DoubleSide : THREE.FrontSide;
+    m.clearcoat = o.barniz; m.transmission = o.transmision; m.ior = o.ior; m.thickness = o.transmision;
+    m.iridescence = o.iridiscencia; m.sheen = o.terciopelo; m.emissiveIntensity = o.brilloEmision;
+    const clave = [o.textura, o.textura === 'imagen' ? o.imagenData?.length : ''].join();
+    if (o.malla.userData.claveTextura !== clave) {
+      o.malla.userData.claveTextura = clave;
+      m.map?.dispose();
+      m.map = null;
+      if (o.textura === 'imagen' && o.imagenData) {
+        const t = new THREE.TextureLoader().load(o.imagenData, () => { m.needsUpdate = true; });
+        t.colorSpace = THREE.SRGBColorSpace;
+        m.map = t;
+      } else if (o.textura !== 'ninguna' && o.textura !== 'imagen') m.map = dibujarTextura(o.textura);
+    }
+    if (m.map) {
+      m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping;
+      m.map.repeat.set(o.repetir, o.repetir);
+      m.map.rotation = o.texGiro;
+      m.map.offset.set(o.texX, o.texY);
+    }
+    m.bumpMap = m.map; m.bumpScale = o.relieve;
+    m.needsUpdate = true;
+    o.malla.castShadow = o.malla.receiveShadow = o.sombra;
+    o.malla.visible = o.activo && !o.oculto && (o.forma === 'vacio' ? false : o.visible);
+    let luz = o.malla.userData.luz;
+    if (o.luz && !luz) escena.add(luz = o.malla.userData.luz = new THREE.PointLight());
+    if (luz) {
+      luz.intensity = o.activo && !o.oculto ? o.luz : 0;
+      luz.color.set(o.colorLuz); luz.distance = o.alcanceLuz; luz.position.copy(o.malla.position);
+    }
+  }
+
+  const esFijo = o => o?.tipo === 'jugador' || o?.tipo === 'camara';
+  function colocarMarcadores() {
+    const j = ajustes.jugador;
+    for (const o of objetos.filter(esFijo)) {
+      if (o.tipo === 'jugador') Object.assign(o, { x: j.inicioX, y: j.inicioY + 1, z: j.inicioZ, ancho: 0.8, alto: 2, fondo: 0.8 });
+      else Object.assign(o, { x: j.inicioX + j.hombro, y: j.inicioY + j.altura + Math.sin(0.35) * j.distancia, z: j.inicioZ + Math.cos(0.35) * j.distancia, ancho: 0.5, alto: 0.5, fondo: 0.8 });
+      o.malla.position.set(o.x, o.y, o.z); o.malla.scale.set(o.ancho, o.alto, o.fondo);
+    }
+  }
+  // Jugador, cámara y suelo existen siempre como objetos de la escena
+  function asegurarBase(conSuelo = true) {
+    const g = ajustes.graficos;
+    for (const [tipo, nombre] of [['jugador', 'Jugador'], ['camara', 'Cámara']])
+      if (!objetos.some(o => o.tipo === tipo)) crear({ tipo, nombre, solido: false });
+    if (conSuelo && !objetos.some(o => o.etiqueta === 'plataforma'))
+      crear({ tipo: 'suelo', nombre: 'Suelo', etiqueta: 'plataforma', capa: 'Entorno', estatico: true, y: -1, alto: 2,
+        ancho: g.tamanoSuelo, fondo: g.tamanoSuelo, color: g.suelo, oculto: !g.verSuelo, solido: true,
+        ...(archivos[g.sueloImg] ? { textura: 'imagen', imagenData: archivos[g.sueloImg], color: '#ffffff', repetir: 20 } : {}) });
+  }
+
+  function crear(props = {}) {
+    if (esFijo(props) && objetos.some(o => o.tipo === props.tipo)) return null;
+    const id = fisicas.crear();
+    if (id < 0) { motor.registrar('aviso', 'Se ha alcanzado el máximo de 2048 cuerpos'); return null; }
+    const { id: _i, malla: _m, huella: _h, origen: _o, base: _b, rotVista: _r, ...limpio } = props;
+    const o = { ...porDefecto(), nombre: 'Objeto ' + (id + 1), ...copiar(limpio), id };
+    o.uid ||= nuevoUid();
+    o.malla = new THREE.Mesh((formas[o.forma] ?? formas.caja)(), new THREE.MeshPhysicalMaterial());
+    o.malla.userData.objeto = o;
+    escena.add(o.malla);
+    objetos.push(o);
+    delete o.listo;
+    colocarMarcadores();
+    aplicarFisica(o); o.listo = true; aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
+    if (o.modelo) cargarModelo(o);
+    motor.alCrearse(o);
+    return o;
+  }
+
+  function quitar(o) {
+    const i = objetos.indexOf(o);
+    if (i < 0) return;
+    soltarCajas(o);
+    quitarHijo(o, 'particulas'); quitarHijo(o, 'rotulo');
+    o.malla.userData.luz?.removeFromParent();
+    o.malla.material.map?.dispose();
+    o.malla.geometry.dispose(); o.malla.material.dispose();
+    escena.remove(o.malla);
+    fisicas.quitar(o.id);
+    objetos.splice(i, 1);
+  }
+
+  function cambiarForma(o, forma) {
+    o.forma = forma;
+    o.malla.geometry.dispose();
+    o.malla.geometry = formas[forma]();
+    aplicarFisica(o); aplicarAspecto(o);
+  }
+
+  const mallasDe = m => { const l = []; m.updateMatrixWorld(true); m.traverse(h => { if (h.isMesh) l.push(h); }); return l; };
+  const suelta = h => new THREE.Mesh(h.geometry.clone().applyMatrix4(h.matrixWorld), h.material);
+  const abiertos = new Map();
+  function abrirModelo(n) {
+    const clave = n + archivos[n].length;
+    if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
+    return abiertos.get(clave);
+  }
+  async function leerModelo(n) {
+    const texto = !archivos[n].startsWith('data:');
+    const d = texto ? archivos[n] : await (await fetch(archivos[n])).arrayBuffer();
+    if (/\.obj$/i.test(n)) return new OBJLoader().parse(d);
+    if (/\.fbx$/i.test(n)) return new FBXLoader().parse(d, '');
+    if (/\.stl$/i.test(n)) return new THREE.Mesh(new STLLoader().parse(d), new THREE.MeshStandardMaterial({ color: 0xbbbbbb }));
+    const g = await new GLTFLoader().parseAsync(d, '');
+    g.scene.animations = g.animations;
+    return g.scene;
+  }
+
+  async function cargarModelo(o) {
+    if (!archivos[o.modelo]) return motor.registrar('aviso', 'Falta el modelo ' + o.modelo);
+    try {
+      const entero = await abrirModelo(o.modelo);
+      const h = o.pieza >= 0 ? mallasDe(entero)[o.pieza] : null;
+      if (o.pieza >= 0 && !h) return motor.registrar('aviso', 'El modelo ya no tiene la pieza de ' + o.nombre);
+      const m = h ? suelta(h) : entero.clone();
+      if (!objetos.includes(o)) return;
+      const limites = new THREE.Box3().setFromObject(m), t = limites.getSize(new THREE.Vector3()), c = limites.getCenter(new THREE.Vector3());
+      const g = new THREE.Group();
+      g.add(m); m.position.sub(c);
+      g.scale.set(1 / (t.x || 1), 1 / (t.y || 1), 1 / (t.z || 1));
+      m.traverse(h => { if (h.isMesh) h.castShadow = h.receiveShadow = true; });
+      o.malla.material.visible = false;
+      o.malla.add(g);
+      if (o.nuevo) {
+        delete o.nuevo;
+        Object.assign(o, { ancho: t.x || 1, alto: t.y || 1, fondo: t.z || 1, y: (t.y || 1) / 2 }, o.pieza >= 0 ? { x: c.x, y: c.y, z: c.z } : {});
+      }
+      aplicarFisica(o);
+      motor.alModelo(o);
+    } catch (e) { motor.registrar('error', 'No se pudo cargar ' + o.modelo + ': ' + e.message); }
+  }
+
+  // Las animaciones de Blender se muestrean y pasan al Animator de cada pieza
+  function animacionesDe(modelo, malla, o) {
+    const base = malla.matrixWorld.clone(), inversa = base.clone().invert(), salida = [];
+    for (const clip of modelo.animations ?? []) {
+      const mezcla = new THREE.AnimationMixer(modelo), accion = mezcla.clipAction(clip), n = Math.min(48, Math.max(8, Math.ceil(clip.duration * 12)));
+      accion.play();
+      const claves = [];
+      let antes = [0, 0, 0], mueve = false;
+      for (let i = 0; i <= n; i++) {
+        accion.time = i / n * clip.duration; mezcla.update(0); modelo.updateMatrixWorld(true);
+        const delta = malla.matrixWorld.clone().multiply(inversa), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+        delta.decompose(p, q, s);
+        if (delta.elements.some((e, k) => Math.abs(e - (k % 5 ? 0 : 1)) > 1e-3)) mueve = true;
+        const e = new THREE.Euler().setFromQuaternion(q);
+        antes = [e.x, e.y, e.z].map((a, k) => a + Math.round((antes[k] - a) / (2 * Math.PI)) * 2 * Math.PI);
+        const c = new THREE.Vector3(o.x, o.y, o.z).applyMatrix4(delta);
+        claves.push({ ...fotograma(o), t: i / n * clip.duration, suave: 'lineal', x: c.x, y: c.y, z: c.z, rot: antes, ancho: o.ancho * s.x, alto: o.alto * s.y, fondo: o.fondo * s.z });
+      }
+      accion.stop(); mezcla.uncacheRoot(modelo); modelo.updateMatrixWorld(true);
+      if (mueve) salida.push({ nombre: clip.name, duracion: clip.duration || 1, modo: 'bucle', inicio: 'jugar', claves });
+    }
+    return salida;
+  }
+
+  // Cada malla del archivo pasa a ser un objeto. Prefijos: col_ invisible, din_ se mueve, nc_ sin colisión
+  async function importarPiezas(ruta) {
+    const modelo = await abrirModelo(ruta), mallas = mallasDe(modelo);
+    if (!mallas.length) throw new Error('El archivo no tiene mallas');
+    const grupo = crear({ nombre: ruta.split('/').pop().replace(/\.\w+$/, ''), forma: 'vacio', solido: false, y: 0 });
+    const piezas = [], grupos = [], hechos = new Map([[modelo, grupo?.uid]]);
+    // Reproduce la jerarquía de Blender: cada nodo con hijos es un objeto desplegable
+    const padreDe = nodo => {
+      const n = nodo.parent;
+      if (!n || n === modelo) return grupo?.uid;
+      if (!hechos.has(n)) {
+        const p = n.getWorldPosition(new THREE.Vector3());
+        const g = crear({ nombre: n.name || 'Grupo', forma: 'vacio', solido: false, x: p.x, y: p.y, z: p.z, padre: padreDe(n) });
+        hechos.set(n, g?.uid); grupos.push(g);
+      }
+      return hechos.get(n);
+    };
+    for (const [i, h] of mallas.entries()) {
+      const nombre = h.name || 'Pieza ' + (i + 1), din = /^din_/i.test(nombre);
+      const o = crear({ nombre, padre: padreDe(h), dinamico: din, colision: din ? 'caja' : 'malla',
+        solido: !/^nc_/i.test(nombre), visible: !/^col_/i.test(nombre), rebote: 0.1 });
+      if (!o) break;
+      Object.assign(o, { modelo: ruta, pieza: i, nuevo: true });
+      await cargarModelo(o);
+      o.anims = animacionesDe(modelo, h, o);
+      aplicarAspecto(o);
+      hechos.set(h, o.uid);
+      piezas.push(o);
+    }
+    return [grupo, ...piezas, ...grupos].filter(Boolean);
+  }
+
+  // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
+  let claveAssets = '';
+  function aplicarAjustes() {
+    const { mundo, vista, reflejos, efectos, jugador, graficos } = ajustes;
+    fisicas.mundo(mundo.gravedad, mundo.salto);
+    fisicas.capsula(mundo.radio, mundo.altoCuerpo, mundo.escalon);
+    fondo.set(vista.fondo); escena.fog.color.set(vista.fondo); escena.fog.density = vista.niebla;
+    renderer.toneMapping = tonos[graficos.tono] ?? THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = vista.exposicion;
+    renderer.setPixelRatio(vista.resolucion);
+    sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
+    sol.shadow.radius = graficos.sombraSuave;
+    ambiente.intensity = graficos.ambiente;
+    escena.environmentIntensity = reflejos.entorno;
+    const t = graficos.tamanoSuelo;
+    suelo.scale.set(t, t, 1); espejo.scale.set(t, t, 1); rejilla.scale.set(t, 1, t);
+    suelo.visible = false;
+    colocarMarcadores(); espejo.visible = reflejos.espejo;
+    rejilla.visible = graficos.rejilla;
+    brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
+    camara.fov = ajustes.fov; camara.updateProjectionMatrix();
+    personaje.scale.setScalar(jugador.escala);
+    torso.material.color.set(jugador.camisa);
+    [piernaI, piernaD].forEach(x => x.children[0].material.color.set(jugador.pantalon));
+    [cabeza, brazoI.children[0], brazoD.children[0]].forEach(x => x.material.color.set(jugador.piel));
+    personaje.visible = jugador.visible;
+    if (!jugando) colocarEnInicio();
+    horaDelDia(efectos.hora, false);
+    aplicarAssets();
+  }
+  function horaDelDia(h, forzar) {
+    if (!forzar && !ajustes.efectos.cicloDia && h === 14) { sol.position.set(15, 30, 12); return; }
+    const a = (h - 6) / 12 * Math.PI, dia = Math.max(0, Math.sin(a));
+    sol.position.set(Math.cos(a) * 30, Math.max(2, dia * 30), 12);
+    sol.intensity = ajustes.sol * (0.05 + dia);
+    fondo.setHex(0x05060f).lerp(new THREE.Color(0x87b5e8), dia);
+    escena.fog.color.copy(fondo);
+  }
+  function aplicarAssets() {
+    const { graficos } = ajustes;
+    const clave = [graficos.sueloImg, graficos.cieloImg].map(n => n + (archivos[n]?.length ?? '')).join('|');
+    const color = () => suelo.material.color.set(suelo.material.map ? '#ffffff' : graficos.suelo);
+    color();
+    if (!graficos.cieloImg) escena.background = fondo;
+    if (clave === claveAssets) return;
+    claveAssets = clave;
+    const cargar = (n, usar) => archivos[n] ? new THREE.TextureLoader().load(archivos[n], t => { t.colorSpace = THREE.SRGBColorSpace; usar(t); }) : usar(null);
+    cargar(graficos.sueloImg, t => {
+      if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(20, 20); }
+      suelo.material.map = t; suelo.material.needsUpdate = true; color();
+    });
+    cargar(graficos.cieloImg, t => {
+      if (t) t.mapping = THREE.EquirectangularReflectionMapping;
+      escena.background = t ?? fondo;
+    });
+  }
+  function colocarEnInicio() {
+    const j = ajustes.jugador;
+    fisicas.reiniciar();
+    fisicas.colocar(j.inicioX, j.inicioY, j.inicioZ);
+    personaje.position.set(j.inicioX, j.inicioY, j.inicioZ);
+    personaje.rotation.y = 0;
+    for (const x of [piernaI, piernaD, brazoI, brazoD]) x.rotation.x = 0;
+  }
+
+  // Serialización (compatible con proyecto.json)
+  const datosEscena = () => {
+    const { sol: s, fov, ...resto } = ajustes;
+    return { version: 2, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
+  };
+  const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
+  function cargar(texto) {
+    const d = typeof texto === 'string' ? JSON.parse(texto) : texto;
+    for (const o of [...objetos]) quitar(o);
+    if (d.archivos) archivos = d.archivos;
+    const base = ajustesPorDefecto();
+    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
+    ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
+    for (const p of d.objetos ?? []) crear(p);
+    asegurarBase((d.version ?? 1) < 2);
+    aplicarAjustes();
+  }
+
+  // Ejecución del juego
+  function compilar(nombre, args) {
+    try { return { nombre, f: new Function(...args, 'api', archivos[nombre] + '\n//# sourceURL=' + encodeURI(nombre)) }; }
+    catch (e) { throw new Error(nombre + ': ' + e.message); }
+  }
+  const api = {
+    registrar: (...a) => motor.registrar('info', a.join(' ')),
+    aviso: (...a) => motor.registrar('aviso', a.join(' ')),
+    buscar: nombre => objetos.find(o => o.nombre === nombre),
+    conEtiqueta: e => objetos.filter(o => o.etiqueta === e),
+    crear: p => crear({ ...p }),
+    destruir: o => { if (o) o.destruido = true; },
+    sonido: (clip, volumen) => sonar(clip, volumen),
+    mensaje: (texto, segundos = 3) => { estado.mensaje = texto; estado.finMensaje = tiempo + segundos; },
+    sumar: n => { estado.puntos += n; },
+    danar: n => { estado.vida -= n; },
+    impulsar: (o, x, y, z) => fisicas.lanzar(o.id, x, y, z),
+    distancia: (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z),
+    animar: (o, nombre) => { if (o) (o.relojes ??= {})[nombre] = 0; },
+    get tiempo() { return tiempo; }
+  };
+
+  function jugar() {
+    if (jugando) return true;
+    copia = serializar(false);
+    try {
+      const usados = new Set(objetos.flatMap(o => o.scripts));
+      porObjeto = objetos.flatMap(o => o.scripts.filter(n => n in archivos)
+        .map(n => ({ o, ...compilar(n, ['objeto', 'dt', 'objetos', 'personaje', 'teclas', 'estado']) })));
+      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && !usados.has(n))
+        .map(n => compilar(n, ['dt', 'objetos', 'personaje', 'teclas', 'estado']));
+    } catch (e) { motor.registrar('error', 'Error de sintaxis en ' + e.message); return false; }
+    tiempo = 0; cronometros = new Map();
+    estado = { vida: ajustes.jugador.vida, puntos: 0, mensaje: '', ganado: false, inicio: null };
+    giro = 0; inclinacion = 0.35;
+    jugando = true; pausado = false;
+    colocarEnInicio();
+    for (const o of objetos) if (o.activo && o.audio?.alIniciar) sonar(o.audio.clip, o.audio.volumen, o.audio.bucle);
+    motor.alEstado(estado);
+    return true;
+  }
+  function parar() {
+    if (!jugando) return;
+    jugando = false; pausado = false; teclas.clear(); pararSonidos();
+    if (document.pointerLockElement) document.exitPointerLock();
+    cargar(copia);
+  }
+
+  function reaparecer() {
+    const i = estado.inicio ?? [ajustes.jugador.inicioX, ajustes.jugador.inicioY, ajustes.jugador.inicioZ];
+    estado.vida = ajustes.jugador.vida;
+    fisicas.colocar(...i);
+  }
+
+  function animar(o, dt, entra) {
+    for (const clip of o.anims ?? []) {
+      const marcas = o.relojes ??= {};
+      if (!(clip.nombre in marcas)) {
+        if (clip.inicio === 'jugar' || (clip.inicio === 'tocar' && entra)) marcas[clip.nombre] = 0;
+        else continue;
+      } else marcas[clip.nombre] += dt;
+      const s = marcas[clip.nombre], d = clip.duracion;
+      if (clip.modo === 'una' && s - dt > d) continue;
+      const v = muestrear(clip, clip.modo === 'bucle' ? s % d : clip.modo === 'vaiven' ? d - Math.abs(s % (2 * d) - d) : Math.min(s, d));
+      if (!v) continue;
+      // Solo se aplica lo que cambia dentro del clip, para poder combinar varios
+      const cambia = k => clip.claves.some(c => String(c[k]) !== String(clip.claves[0][k]));
+      let aspecto = false;
+      for (const k in v) if (cambia(k)) { o[k] = v[k]; if (['color', 'opacidad', 'luz'].includes(k)) aspecto = true; }
+      if (aspecto) aplicarAspecto(o);
+      if (o.dinamico) aplicarFisica(o);
+    }
+  }
+
+  function logica(dt) {
+    const p = personaje.position;
+    for (const o of [...objetos]) {
+      if (!o.activo || esFijo(o)) continue;
+      if (o.dinamico && o.y < ajustes.mundo.caidaLimite) o.destruido = true;
+      const c = o.comportamiento, m = o.malla;
+      const cerca = Math.abs(p.x - o.x) < o.ancho / 2 + 0.5 && Math.abs(p.z - o.z) < o.fondo / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
+      const entra = cerca && !o.tocando;
+      o.tocando = cerca;
+      if (c === 'girar' || c === 'moneda') m.rotation.y += dt * o.velocidad;
+      if (c === 'flotar') { o.base ??= o.y; o.y = o.base + Math.sin(tiempo * o.velocidad) * 0.5; }
+      if (c === 'moneda' && cerca && o.visible) { o.visible = false; m.visible = false; estado.puntos += o.puntos; }
+      if (c === 'enemigo') {
+        const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz);
+        if (d < o.alcance && d > 0.6) { o.x += dx / d * o.velocidad * dt; o.z += dz / d * o.velocidad * dt; }
+      }
+      if ((c === 'enemigo' || c === 'peligro') && cerca) estado.vida -= o.dano * dt;
+      if (c === 'curacion' && cerca && o.visible) { o.visible = false; m.visible = false; estado.vida = Math.min(ajustes.jugador.vida, estado.vida + o.dano); }
+      if (c === 'trampolin' && cerca) fisicas.impulso(o.fuerza);
+      if (c === 'acelerador' && cerca && p.y <= o.y + o.alto / 2 + 0.05) fisicas.colocar(p.x + Math.sin(personaje.rotation.y) * o.fuerza * dt, p.y, p.z + Math.cos(personaje.rotation.y) * o.fuerza * dt);
+      if (c === 'portal' && cerca) fisicas.colocar(0, 8, 0);
+      if (c === 'teletransporte' && entra) {
+        const d = api.buscar(o.destino);
+        if (d) { fisicas.colocar(d.x, d.y + d.alto / 2 + 0.1, d.z); d.tocando = true; }
+      }
+      if (c === 'checkpoint' && entra) { estado.inicio = [o.x, o.y + o.alto / 2 + 0.1, o.z]; api.mensaje('Punto de control guardado', 2); }
+      if (c === 'puerta' && estado.puntos >= o.requisito) { o.base ??= o.y; o.y = Math.min(o.base + o.alto, o.y + dt * o.velocidad); }
+      if (c === 'mensaje' && entra && o.mensaje) api.mensaje(o.mensaje, 4);
+      if (c === 'meta' && entra) { estado.ganado = true; sonar('victoria', 0.6); }
+      if (entra && o.audio?.alTocar) sonar(o.audio.clip, o.audio.volumen);
+
+      animar(o, dt, entra);
+      m.rotation.x += o.giroX * dt; m.rotation.y += o.giroY * dt; m.rotation.z += o.giroZ * dt;
+      if (o.vaivenX || o.vaivenY || o.vaivenZ) {
+        o.origen ??= [o.x, o.y, o.z];
+        const k = Math.sin(tiempo * o.ritmo);
+        [o.x, o.y, o.z] = [o.vaivenX, o.vaivenY, o.vaivenZ].map((v, i) => o.origen[i] + v * k);
+      }
+      if (o.generador) {
+        const g = o.generador, c2 = cronometros.get(o) ?? { t: 0, hijos: [] };
+        cronometros.set(o, c2);
+        c2.t += dt;
+        c2.hijos = c2.hijos.filter(h => objetos.includes(h));
+        if (c2.t >= Math.max(0.1, g.intervalo) && c2.hijos.length < g.maximo) {
+          c2.t = 0;
+          const h = crear({ nombre: o.nombre + ' (copia)', forma: 'esfera', x: o.x, y: o.y + o.alto / 2 + 0.3, z: o.z,
+            ancho: 0.5, alto: 0.5, fondo: 0.5, color: o.color, dinamico: true, vidaUtil: 8 });
+          if (h) { fisicas.lanzar(h.id, (Math.random() - 0.5) * g.impulso, g.impulso, (Math.random() - 0.5) * g.impulso); c2.hijos.push(h); }
+        }
+      }
+      if (o.vidaUtil) { o.edad = (o.edad ?? 0) + dt; if (o.edad > o.vidaUtil) o.destruido = true; }
+    }
+    if (estado.vida <= 0 || p.y < ajustes.mundo.caidaLimite) { sonar('golpe'); reaparecer(); }
+  }
+
+  function seguirHijos(antes) {
+    const mover = (padre, dx, dy, dz, vistos) => {
+      for (const h of objetos) if (h.padre === padre.uid && !vistos.has(h)) {
+        vistos.add(h);
+        h.x += dx; h.y += dy; h.z += dz;
+        if (h.origen) h.origen = [h.origen[0] + dx, h.origen[1] + dy, h.origen[2] + dz];
+        mover(h, dx, dy, dz, vistos);
+      }
+    };
+    for (const [o, x, y, z] of antes) {
+      const dx = o.x - x, dy = o.y - y, dz = o.z - z;
+      if (dx || dy || dz) mover(o, dx, dy, dz, new Set([o]));
+    }
+  }
+
+  function entradaMando() {
+    const g = navigator.getGamepads?.()[0];
+    if (!g) return { a: 0, l: 0, salta: false, corre: false };
+    const z = v => Math.abs(v) > 0.2 ? v : 0;
+    giro -= z(g.axes[2] ?? 0) * 0.04;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + z(g.axes[3] ?? 0) * 0.03, 0.05, 1.2);
+    return { a: -z(g.axes[1]), l: z(g.axes[0]), salta: g.buttons[0]?.pressed, corre: g.buttons[1]?.pressed };
+  }
+
+  function simular(dt) {
+    dt = Math.min(dt, 0.05) * ajustes.mundo.escalaTiempo;
+    tiempo += dt;
+    const padres = new Set(objetos.map(o => o.padre).filter(Boolean));
+    const antes = objetos.filter(o => padres.has(o.uid)).map(o => [o, o.x, o.y, o.z]);
+    const yo = objetos.find(o => o.tipo === 'jugador');
+    if (yo) { const p = personaje.position; Object.assign(yo, { x: p.x, y: p.y + 1, z: p.z }); yo.malla.position.set(yo.x, yo.y, yo.z); }
+    const mando = entradaMando();
+    const t = k => teclas.has(k) ? 1 : 0;
+    const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
+    const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
+    const dir = new THREE.Vector3(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0, -Math.cos(giro) * avance - Math.sin(giro) * lado);
+    let velocidad = 0;
+    if (dir.lengthSq() > 0) {
+      velocidad = teclas.has('ShiftLeft') || mando.corre ? ajustes.jugador.correr : ajustes.jugador.andar;
+      dir.normalize();
+      const objetivo = Math.atan2(dir.x, dir.z);
+      const dif = Math.atan2(Math.sin(objetivo - personaje.rotation.y), Math.cos(objetivo - personaje.rotation.y));
+      personaje.rotation.y += dif * Math.min(1, 12 * dt);
+      paso += dt * velocidad * 2.5;
+    }
+    logica(dt);
+    try {
+      for (const s of porObjeto) if (objetos.includes(s.o) && s.o.activo) s.f(s.o, dt, objetos, personaje, teclas, estado, api);
+      for (const s of globales) s.f(dt, objetos, personaje, teclas, estado, api);
+    } catch (e) { motor.registrar('error', 'Error en un script: ' + e.message); pausado = true; }
+    seguirHijos(antes);
+    for (const o of objetos.filter(o => o.destruido)) quitar(o);
+    for (const o of objetos) if (!esFijo(o) && !o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
+    fisicas.paso(dir.x * velocidad, dir.z * velocidad, teclas.has('Space') || mando.salta ? 1 : 0, dt);
+    personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
+    for (const o of objetos) {
+      if (!o.dinamico || !o.activo) continue;
+      o.x = fisicas.cx(o.id); o.y = fisicas.cy(o.id); o.z = fisicas.cz(o.id);
+      o.malla.position.set(o.x, o.y, o.z);
+    }
+    const balanceo = velocidad ? Math.sin(paso) * 0.7 : 0;
+    piernaI.rotation.x = brazoD.rotation.x = balanceo;
+    piernaD.rotation.x = brazoI.rotation.x = -balanceo;
+    if (ajustes.efectos.cicloDia) {
+      ajustes.efectos.hora = (ajustes.efectos.hora + dt * ajustes.efectos.velocidadDia) % 24;
+      horaDelDia(ajustes.efectos.hora, true);
+    }
+    if (estado.mensaje && tiempo > estado.finMensaje) estado.mensaje = '';
+    motor.alEstado(estado);
+  }
+
+  // Coloca la cámara de juego detrás del personaje
+  function camaraDeJuego() {
+    const j = ajustes.jugador, d = j.distancia, p = personaje.position;
+    camara.position.set(p.x + Math.sin(giro) * Math.cos(inclinacion) * d, p.y + j.altura + Math.sin(inclinacion) * d,
+      p.z + Math.cos(giro) * Math.cos(inclinacion) * d);
+    camara.lookAt(p.x, p.y + j.altura, p.z);
+    camara.translateX(j.hombro);
+    if (j.primera) {
+      camara.position.set(p.x, p.y + 1.75 * j.escala, p.z);
+      camara.rotation.set(-inclinacion + 0.35, giro, 0, 'YXZ');
+    }
+  }
+
+  // Sincroniza efectos visuales y dibuja con la cámara indicada
+  function dibujar(cam, reloj, efectos = true) {
+    for (const o of objetos) {
+      const luz = o.malla.userData.luz;
+      if (luz) luz.position.copy(o.malla.position);
+      moverParticulas(o, reloj);
+      moverRotulo(o);
+    }
+    personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
+    if (!ajustes.efectos.bloom || !efectos) return renderer.render(escena, cam);
+    pasoRender.camera = cam;
+    composer.render();
+  }
+  function redimensionar(w, h) {
+    if (!w || !h) return;
+    camara.aspect = w / h; camara.updateProjectionMatrix();
+    renderer.setSize(w, h); composer.setSize(w, h);
+  }
+
+  const escribiendo = e => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
+  addEventListener('keydown', e => {
+    if (!jugando || escribiendo(e) || e.ctrlKey || e.metaKey) return;
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
+    teclas.add(e.code);
+    if (e.repeat || pausado) return;
+    if (e.code === 'Space') sonar('salto', 0.2);
+    const p = personaje.position, x = Math.sin(personaje.rotation.y), z = Math.cos(personaje.rotation.y);
+    if (e.code === 'KeyQ' && ajustes.jugador.disparo) {
+      const b = crear({ nombre: 'Bala', forma: 'esfera', x: p.x + x, y: p.y + 1.3, z: p.z + z, ancho: 0.4, alto: 0.4, fondo: 0.4,
+        dinamico: true, color: '#ffcc33', masa: 0.5, vidaUtil: 6 });
+      if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
+    }
+    if (e.code === 'KeyE') for (const o of objetos) {
+      if (Math.hypot(Math.max(0, Math.abs(o.x - p.x) - o.ancho / 2), Math.max(0, Math.abs(o.z - p.z) - o.fondo / 2)) > 1.5) continue;
+      for (const clip of o.anims ?? []) if (clip.inicio === 'usar') (o.relojes ??= {})[clip.nombre] = 0;
+    }
+    if (e.code === 'KeyG' && ajustes.jugador.empuje) for (const o of objetos)
+      if (o.dinamico && Math.hypot(o.x - p.x, o.z - p.z) < 5) fisicas.lanzar(o.id, x * 12, 8, z * 12);
+  });
+  addEventListener('keyup', e => teclas.delete(e.code));
+  addEventListener('blur', () => teclas.clear());
+  addEventListener('mousemove', e => {
+    if (!jugando || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
+    if (!document.pointerLockElement && e.buttons !== 1) return;
+    giro -= e.movementX * 0.005;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * 0.005, 0.05, 1.2);
+  });
+  renderer.domElement.addEventListener('wheel', e => {
+    if (jugando) ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, 2, 30);
+  }, { passive: true });
+
+  Object.assign(motor, { crear, quitar, cambiarForma, aplicarFisica, aplicarAspecto, aplicarAjustes, montarParticulas,
+    montarRotulo, importarPiezas, asegurarBase, esFijo, serializar, cargar, jugar, parar, simular, camaraDeJuego, dibujar, redimensionar, horaDelDia });
+  aplicarAjustes();
+  return motor;
+}
+
+export const textoHud = e => `Vida ${Math.ceil(e.vida)}   Puntos ${e.puntos}${e.ganado ? '   Nivel completado' : ''}${e.mensaje ? '\n' + e.mensaje : ''}`;
+
+// Arranque de un juego exportado (sin editor)
+export async function arrancarJugador() {
+  const motor = await crearMotor(document.body);
+  const hud = document.createElement('pre');
+  hud.style.cssText = 'position:fixed;left:12px;top:8px;margin:0;color:#fff;font:600 16px sans-serif;text-shadow:0 1px 3px #000';
+  document.body.append(hud);
+  motor.alEstado = e => hud.textContent = textoHud(e);
+  addEventListener('resize', () => motor.redimensionar(innerWidth, innerHeight));
+  motor.cargar(document.getElementById('datos').textContent);
+  motor.redimensionar(innerWidth, innerHeight);
+  motor.rejilla.visible = false;
+  motor.jugar();
+  let antes = performance.now();
+  motor.renderer.setAnimationLoop(ahora => {
+    motor.simular((ahora - antes) / 1000);
+    antes = ahora;
+    motor.camaraDeJuego();
+    motor.dibujar(motor.camara, motor.tiempo);
+  });
+}
