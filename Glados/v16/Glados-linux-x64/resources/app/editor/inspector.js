@@ -287,8 +287,10 @@ export function montarInspector(ed) {
         s('Oclusión ambiental (SSAO)', [si('efectos', 'Activado', 'ssao'), ran('efectos', 'Radio', 'ssaoRadio', 0.5, 16, 0.5), ran('efectos', 'Intensidad', 'ssaoIntensidad', 0, 4, 0.1)], 'cubo'),
         s('Profundidad de campo (DOF)', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
         s('Anti-aliasing y pantalla', [si('efectos', 'FXAA', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Offset viñeta', 'vinetaOffset', 0, 2, 0.05)], 'material'),
-        s('Color grading', [ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01)], 'material'),
-        s('Efectos de película', [ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1)], 'luz')],
+        s('Color grading', [ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01),
+          col('efectos', 'Tinte de color', 'tinte'), ran('efectos', 'Fuerza del tinte', 'tinteFuerza', 0, 1, 0.01)], 'material'),
+        s('Efectos de película / estilo', [ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1),
+          ran('efectos', 'Scanlines', 'scanlines', 0, 1, 0.01), ran('efectos', 'Posterización (niveles)', 'posterizar', 0, 32, 1)], 'luz')],
 
       'Audio': () => [
         s('Volumen maestro', [ran('audio', 'Volumen general', 'maestro', 0, 1, 0.01), si('audio', 'Silenciar todo', 'silencio')], 'audio'),
