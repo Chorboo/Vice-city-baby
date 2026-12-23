@@ -1,7 +1,7 @@
 // Panel Jerarquía: árbol de objetos con padres, filtro, visibilidad y bloqueo.
 import { $, el, boton, icono, menu } from './ui.js';
 
-const ajustes = [['Jugador', 'persona'], ['Cámara', 'camara'], ['Mundo', 'escena'], ['Iluminación', 'sol'], ['Gráficos', 'material']];
+const ajustes = [['Mundo', 'escena'], ['Iluminación', 'sol'], ['Gráficos', 'material']];
 
 export function montarJerarquia(ed) {
   const { motor } = ed;

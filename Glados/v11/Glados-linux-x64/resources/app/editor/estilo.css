@@ -146,3 +146,11 @@ dialog td { padding: 2px 8px; border-bottom: 1px solid var(--borde2); }
 .paleta { width: 520px; } .paleta .opciones { max-height: 300px; overflow: auto; margin-top: 6px; }
 .paleta .opciones div { display: flex; justify-content: space-between; padding: 3px 8px; cursor: pointer; }
 .paleta .opciones div.sel { background: var(--sel); color: var(--selt); }
+
+#ia { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; padding: 6px; }
+.ia-chat { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+.ia-msg { white-space: pre-wrap; line-height: 1.5; padding: 6px 8px; border-radius: 4px; user-select: text; background: var(--campo); }
+.ia-msg.yo { background: var(--sel); color: var(--selt); align-self: flex-end; max-width: 90%; }
+.ia-msg button { display: flex; margin-top: 6px; }
+#ia textarea { height: auto; resize: vertical; }
+.ia-pie { display: flex; justify-content: space-between; }

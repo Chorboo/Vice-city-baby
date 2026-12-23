@@ -6,6 +6,7 @@ import { montarJerarquia } from './jerarquia.js';
 import { montarInspector } from './inspector.js';
 import { montarProyecto } from './proyecto.js';
 import { montarEscena } from './escena.js';
+import { montarIA } from './ia.js';
 
 const prefs = { tema: 'claro', paso: 0.5, angulo: 15, escala: 0.25, iman: false, maximizar: false };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('glados') ?? '{}')); } catch {}
@@ -118,7 +119,7 @@ ed.copiar = () => { portapapeles = ed.descendientes(ed.sel).map(datosDe); ed.avi
 ed.pegar = () => { if (portapapeles.length) { ed.pegarDatos(portapapeles); ed.anotar('Pegar'); } };
 ed.duplicar = () => { if (ed.sel.length) { ed.pegarDatos(ed.descendientes(ed.sel).map(datosDe)); ed.anotar('Duplicar'); } };
 ed.borrar = () => {
-  const lista = ed.descendientes(ed.sel.filter(o => !o.bloqueado));
+  const lista = ed.descendientes(ed.sel.filter(o => !o.bloqueado && !motor.esFijo(o))).filter(o => !motor.esFijo(o));
   if (!lista.length) return;
   lista.forEach(o => motor.quitar(o));
   ed.sel = [];
@@ -413,6 +414,7 @@ ed.jerarquia = montarJerarquia(ed);
 ed.inspector = montarInspector(ed);
 ed.escena3d = montarEscena(ed);
 ed.pintarHerramientas = pintarHerramientas;
+montarIA(ed);
 pintarHerramientas();
 ed.verCentro('escena');
 motor.alEstado = e => { $('hud').textContent = textoHud(e); };
@@ -424,6 +426,7 @@ function escenaInicial() {
     const a = i * 2.4, r = 5 + i * 0.8;
     motor.crear({ nombre: 'Cubo ' + (i + 1), x: +(Math.cos(a) * r).toFixed(2), z: +(Math.sin(a) * r).toFixed(2), dinamico: i % 2 === 0, capa: 'Default' });
   }
+  motor.asegurarBase();
 }
 
 try {

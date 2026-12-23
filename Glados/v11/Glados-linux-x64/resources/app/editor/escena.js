@@ -14,6 +14,7 @@ export function montarEscena(ed) {
   persp.position.set(10, 8, 14);
   const orto = new THREE.OrthographicCamera(-10, 10, 10, -10, -500, 2000);
   let camara = persp;
+  persp.layers.enable(1); orto.layers.enable(1);   // marcadores de jugador y cámara
   const op = { modo: modos[0], luces: true, efectos: true, rejilla: true, gizmos: true, stats: false, dosD: false };
 
   const orbita = new OrbitControls(camara, lienzo);
@@ -200,6 +201,7 @@ export function montarEscena(ed) {
 
   // ----- Selección con clic y arrastre de recursos -----
   const rayo = new THREE.Raycaster();
+  rayo.layers.enable(1);
   function rayoDesde(e) {
     const r = lienzo.getBoundingClientRect();
     rayo.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2), camara);

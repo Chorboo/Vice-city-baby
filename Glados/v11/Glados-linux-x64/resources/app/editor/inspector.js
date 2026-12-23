@@ -103,6 +103,7 @@ export function montarInspector(ed) {
 
   function objeto(lista) {
     const o = lista.at(-1);
+    if (motor.esFijo(o)) return ajuste(o.tipo === 'jugador' ? 'Jugador' : 'Cámara');
     const n = (nombre, clave, min, max, paso = 0.1, despues) => crearCampo(lista, nombre, 'numero', clave, { min, max, paso }, despues);
     const r = (nombre, clave, min, max, paso = 0.05) => crearCampo(lista, nombre, 'rango', clave, { min, max, paso });
     const c = (nombre, clave) => crearCampo(lista, nombre, 'color', clave);
@@ -224,8 +225,7 @@ export function montarInspector(ed) {
         num('jugador', 'Desplazamiento lateral', 'hombro', -5, 5), ran(null, 'Campo de visión', 'fov', 30, 120, 1)], 'camara')],
       Mundo: () => [
         s('Físicas', [num('mundo', 'Gravedad', 'gravedad', -60, -1, 0.5), num('mundo', 'Salto', 'salto', 0, 40, 0.5), ran('mundo', 'Escala de tiempo', 'escalaTiempo', 0.1, 1, 0.05), num('mundo', 'Altura de caída', 'caidaLimite', -1000, 0, 1)], 'cubo'),
-        s('Suelo', [si('graficos', 'Visible', 'verSuelo'), col('graficos', 'Color', 'suelo'), num('graficos', 'Tamaño', 'tamanoSuelo', 10, 400, 5), si('graficos', 'Rejilla', 'rejilla'),
-          f('graficos', 'Textura', 'lista', 'sueloImg', { opciones: imagenes }), si('reflejos', 'Suelo espejo', 'espejo')], 'rejilla')],
+        s('Suelo', [num('graficos', 'Tamaño de rejilla', 'tamanoSuelo', 10, 400, 5), si('graficos', 'Rejilla', 'rejilla'), si('reflejos', 'Suelo espejo', 'espejo')], 'rejilla')],
       'Iluminación': () => [
         s('Sol y ambiente', [ran(null, 'Intensidad del sol', 'sol', 0, 6, 0.1), col('graficos', 'Color del sol', 'colorSol'), ran('graficos', 'Luz ambiente', 'ambiente', 0, 3, 0.1), ran('reflejos', 'Brillo del entorno', 'entorno', 0, 2),
           si('vista', 'Sombras', 'sombras'), ran('graficos', 'Suavidad de sombras', 'sombraSuave', 0, 10, 0.5)], 'sol'),
@@ -245,7 +245,7 @@ export function montarInspector(ed) {
       el('div', { class: 'aviso' }, `${ruta}\n${(t.length / 1024).toFixed(1)} KB`)];
     if (esImagen(ruta)) partes.push(el('img', { class: 'previa', src: t }),
       el('div', { class: 'aviso' }, ...[['Aplicar a la selección', () => ed.proyecto.aplicarImagen(ruta, ed.ultimaSeleccion ?? [])],
-        ['Usar en el suelo', () => { motor.ajustes.graficos.sueloImg = ruta; motor.aplicarAjustes(); ed.anotar('Textura de suelo'); }],
+        ['Usar en el suelo', () => ed.proyecto.aplicarImagen(ruta, motor.objetos.filter(o => o.etiqueta === 'plataforma'))],
         ['Usar de cielo', () => { motor.ajustes.graficos.cieloImg = ruta; motor.aplicarAjustes(); ed.anotar('Cielo'); }]].map(([n, f]) => boton(n, f))));
     else if (esAudio(ruta)) partes.push(el('audio', { class: 'previa', controls: true, src: t }));
     else if (esModelo(ruta)) partes.push(el('div', { class: 'aviso' },

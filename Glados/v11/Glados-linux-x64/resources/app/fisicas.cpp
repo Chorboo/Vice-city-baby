@@ -16,6 +16,8 @@ const float R = 0.35f, ALTO = 2.0f;
 static float mayor(float a, float b) { return a > b ? a : b; }
 
 static bool solapa(float x, float y, float z, float w, float h, float d, const Cuerpo& o) {
+    const float e = 0.001f;   // tocarse no es chocar
+    w -= e; h -= e; d -= e;
     return o.activo && o.solido &&
         x + w/2 > o.x - o.w/2 && x - w/2 < o.x + o.w/2 &&
         y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2 &&
@@ -51,8 +53,7 @@ static void mover(int i, int eje, float dt) {
         *pos[eje] = opos[eje] - (v > 0 ? 1 : -1) * (otam[eje] + mio[eje]) / 2;
         choca = true;
     }
-    if (eje == 1 && a.y < a.h/2) { a.y = a.h/2; choca = true; }
-    if (!choca) return;
+        if (!choca) return;
     *vel[eje] = (v > 1 || v < -1) ? -v * a.rebote : 0;
     if (eje == 1 && v < 0) {             // fricción al tocar el suelo
         float f = mayor(0, 1 - a.friccion * dt);
@@ -92,7 +93,6 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
         else py = c[j].y - c[j].h/2 - ALTO;
         pvy = 0;
     }
-    if (py <= 0) { py = 0; pvy = 0; suelo = true; }
 }
 EXPORTAR float posX() { return px; }
 EXPORTAR float posY() { return py; }

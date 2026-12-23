@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
 const fs = require('fs'), path = require('path');
 const esImagen = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
 const esTexto = n => /\.(js|txt|json|obj|gltf)$/i.test(n);
@@ -70,6 +70,22 @@ ipcMain.handle('motor', () => ({
   runtime: fs.readFileSync(path.join(__dirname, 'runtime.js'), 'utf8'),
   wasm: fs.readFileSync(path.join(__dirname, 'wasm.js'), 'utf8')
 }));
+
+// La clave vive en la carpeta de usuario, nunca en el proyecto ni en el juego exportado
+const ficheroClave = () => path.join(app.getPath('userData'), 'clave-ia');
+ipcMain.handle('ia-clave', (e, k) => fs.writeFileSync(ficheroClave(),
+  safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(k) : k, { mode: 0o600 }));
+ipcMain.handle('ia-preguntar', async (e, system, messages) => {
+  if (!fs.existsSync(ficheroClave())) throw new Error('Falta la clave: pulsa "Clave API".');
+  const b = fs.readFileSync(ficheroClave());
+  const clave = safeStorage.isEncryptionAvailable() ? safeStorage.decryptString(b) : b.toString();
+  const r = await fetch('https://api.anthropic.com/v1/messages', { method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': clave, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: 'claude-sonnet-5-6', max_tokens: 8000, system, messages }) });
+  const d = await r.json();
+  if (!r.ok) throw new Error('La API respondió: ' + (d.error?.message ?? r.status));
+  return d.content.filter(c => c.type === 'text').map(c => c.text).join('');
+});
 
 app.whenReady().then(() => {
   let ultimo;

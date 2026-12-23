@@ -41,7 +41,7 @@ export const texturas = ['ninguna', 'ajedrez', 'ladrillos', 'ruido', 'rayas', 'r
 
 // Valores por defecto de un objeto. Los proyectos antiguos se completan con estos.
 export const porDefecto = () => ({
-  nombre: 'Objeto', forma: 'caja', x: 0, y: 0.5, z: 0, ancho: 1, alto: 1, fondo: 1, rot: [0, 0, 0],
+  tipo: '', nombre: 'Objeto', forma: 'caja', x: 0, y: 0.5, z: 0, ancho: 1, alto: 1, fondo: 1, rot: [0, 0, 0],
   activo: true, estatico: false, bloqueado: false, oculto: false, uid: '', padre: '', capa: 'Default', etiqueta: '',
   dinamico: false, solido: true, gravedad: 1, rebote: 0.3, friccion: 5, masa: 1,
   comportamiento: 'ninguno', velocidad: 2, alcance: 12, dano: 30, fuerza: 13, puntos: 1, destino: '', mensaje: '', requisito: 0,
@@ -278,6 +278,21 @@ export async function crearMotor(contenedor) {
   }
 
   function aplicarFisica(o) {
+    if (esFijo(o)) {
+      const j = ajustes.jugador;
+      if (o.listo && !jugando) {
+        if (o.tipo === 'jugador') { Object.assign(j, { inicioX: o.x, inicioY: o.y - 1, inicioZ: o.z }); colocarEnInicio(); }
+        else {
+          j.distancia = Math.max(2, (o.z - j.inicioZ) / Math.cos(0.35));
+          j.altura = o.y - j.inicioY - Math.sin(0.35) * j.distancia;
+          j.hombro = o.x - j.inicioX;
+        }
+      }
+      fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, false, false, 0, 0, 0, 1);
+      colocarMarcadores();
+      o.huella = huella(o);
+      return;
+    }
     fisicas.config(o.id, o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.dinamico && o.activo,
       o.solido && o.activo && o.forma !== 'vacio', o.gravedad, o.rebote, o.friccion, o.masa);
     o.malla.position.set(o.x, o.y, o.z);
@@ -292,6 +307,11 @@ export async function crearMotor(contenedor) {
 
   function aplicarAspecto(o) {
     const m = o.malla.material;
+    if (esFijo(o)) {
+      m.color.set(o.tipo === 'jugador' ? '#33ddff' : '#ffcc33'); m.emissive.copy(m.color); m.wireframe = true;
+      o.malla.layers.set(1); o.malla.castShadow = false; o.malla.visible = !o.oculto;
+      return;
+    }
     m.color.set(o.color); m.emissive.set(o.emision);
     m.roughness = o.rugosidad; m.metalness = o.metalico;
     m.opacity = o.opacidad; m.transparent = o.opacidad < 1;
@@ -328,7 +348,28 @@ export async function crearMotor(contenedor) {
     }
   }
 
+  const esFijo = o => o?.tipo === 'jugador' || o?.tipo === 'camara';
+  function colocarMarcadores() {
+    const j = ajustes.jugador;
+    for (const o of objetos.filter(esFijo)) {
+      if (o.tipo === 'jugador') Object.assign(o, { x: j.inicioX, y: j.inicioY + 1, z: j.inicioZ, ancho: 0.8, alto: 2, fondo: 0.8 });
+      else Object.assign(o, { x: j.inicioX + j.hombro, y: j.inicioY + j.altura + Math.sin(0.35) * j.distancia, z: j.inicioZ + Math.cos(0.35) * j.distancia, ancho: 0.5, alto: 0.5, fondo: 0.8 });
+      o.malla.position.set(o.x, o.y, o.z); o.malla.scale.set(o.ancho, o.alto, o.fondo);
+    }
+  }
+  // Jugador, cámara y suelo existen siempre como objetos de la escena
+  function asegurarBase(conSuelo = true) {
+    const g = ajustes.graficos;
+    for (const [tipo, nombre] of [['jugador', 'Jugador'], ['camara', 'Cámara']])
+      if (!objetos.some(o => o.tipo === tipo)) crear({ tipo, nombre, solido: false });
+    if (conSuelo && !objetos.some(o => o.etiqueta === 'plataforma'))
+      crear({ tipo: 'suelo', nombre: 'Suelo', etiqueta: 'plataforma', capa: 'Entorno', estatico: true, y: -1, alto: 2,
+        ancho: g.tamanoSuelo, fondo: g.tamanoSuelo, color: g.suelo, oculto: !g.verSuelo, solido: true,
+        ...(archivos[g.sueloImg] ? { textura: 'imagen', imagenData: archivos[g.sueloImg], color: '#ffffff', repetir: 20 } : {}) });
+  }
+
   function crear(props = {}) {
+    if (esFijo(props) && objetos.some(o => o.tipo === props.tipo)) return null;
     const id = fisicas.crear();
     if (id < 0) { motor.registrar('aviso', 'Se ha alcanzado el máximo de 2048 cuerpos'); return null; }
     const { id: _i, malla: _m, huella: _h, origen: _o, base: _b, rotVista: _r, ...limpio } = props;
@@ -338,7 +379,9 @@ export async function crearMotor(contenedor) {
     o.malla.userData.objeto = o;
     escena.add(o.malla);
     objetos.push(o);
-    aplicarFisica(o); aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
+    delete o.listo;
+    colocarMarcadores();
+    aplicarFisica(o); o.listo = true; aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
     if (o.modelo) cargarModelo(o);
     motor.alCrearse(o);
     return o;
@@ -409,7 +452,8 @@ export async function crearMotor(contenedor) {
     escena.environmentIntensity = reflejos.entorno;
     const t = graficos.tamanoSuelo;
     suelo.scale.set(t, t, 1); espejo.scale.set(t, t, 1); rejilla.scale.set(t, 1, t);
-    suelo.visible = graficos.verSuelo; espejo.visible = reflejos.espejo;
+    suelo.visible = false;
+    colocarMarcadores(); espejo.visible = reflejos.espejo;
     rejilla.visible = graficos.rejilla;
     brillo.strength = efectos.fuerza; brillo.threshold = graficos.umbral; brillo.radius = graficos.radio;
     camara.fov = ajustes.fov; camara.updateProjectionMatrix();
@@ -460,7 +504,7 @@ export async function crearMotor(contenedor) {
   // Serialización (compatible con proyecto.json)
   const datosEscena = () => {
     const { sol: s, fov, ...resto } = ajustes;
-    return { objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, ...o }) => o), ...resto, sol: s, fov };
+    return { version: 2, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, ...o }) => o), ...resto, sol: s, fov };
   };
   const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
   function cargar(texto) {
@@ -471,6 +515,7 @@ export async function crearMotor(contenedor) {
     for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
+    asegurarBase((d.version ?? 1) < 2);
     aplicarAjustes();
   }
 
@@ -530,7 +575,8 @@ export async function crearMotor(contenedor) {
   function logica(dt) {
     const p = personaje.position;
     for (const o of [...objetos]) {
-      if (!o.activo) continue;
+      if (!o.activo || esFijo(o)) continue;
+      if (o.dinamico && o.y < ajustes.mundo.caidaLimite) o.destruido = true;
       const c = o.comportamiento, m = o.malla;
       const cerca = Math.abs(p.x - o.x) < o.ancho / 2 + 0.5 && Math.abs(p.z - o.z) < o.fondo / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
       const entra = cerca && !o.tocando;
@@ -609,6 +655,8 @@ export async function crearMotor(contenedor) {
     tiempo += dt;
     const padres = new Set(objetos.map(o => o.padre).filter(Boolean));
     const antes = objetos.filter(o => padres.has(o.uid)).map(o => [o, o.x, o.y, o.z]);
+    const yo = objetos.find(o => o.tipo === 'jugador');
+    if (yo) { const p = personaje.position; Object.assign(yo, { x: p.x, y: p.y + 1, z: p.z }); yo.malla.position.set(yo.x, yo.y, yo.z); }
     const mando = entradaMando();
     const t = k => teclas.has(k) ? 1 : 0;
     const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
@@ -630,7 +678,7 @@ export async function crearMotor(contenedor) {
     } catch (e) { motor.registrar('error', 'Error en un script: ' + e.message); pausado = true; }
     seguirHijos(antes);
     for (const o of objetos.filter(o => o.destruido)) quitar(o);
-    for (const o of objetos) if (!o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
+    for (const o of objetos) if (!esFijo(o) && !o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
     fisicas.paso(dir.x * velocidad, dir.z * velocidad, teclas.has('Space') || mando.salta ? 1 : 0, dt);
     personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
     for (const o of objetos) {
@@ -710,7 +758,7 @@ export async function crearMotor(contenedor) {
   }, { passive: true });
 
   Object.assign(motor, { crear, quitar, cambiarForma, aplicarFisica, aplicarAspecto, aplicarAjustes, montarParticulas,
-    montarRotulo, serializar, cargar, jugar, parar, simular, camaraDeJuego, dibujar, redimensionar, horaDelDia });
+    montarRotulo, asegurarBase, esFijo, serializar, cargar, jugar, parar, simular, camaraDeJuego, dibujar, redimensionar, horaDelDia });
   aplicarAjustes();
   return motor;
 }

@@ -5,5 +5,6 @@ contextBridge.exposeInMainWorld('disco', {
   nuevo: nombre => ipc.invoke('nuevo', nombre),
   elegir: () => ipc.invoke('elegir'),
   ver: () => ipc.invoke('ver'),
+  ia: { clave: k => ipc.invoke('ia-clave', k), preguntar: (s, m) => ipc.invoke('ia-preguntar', s, m) },
   motor: () => ipc.invoke('motor')
 });

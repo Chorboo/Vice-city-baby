@@ -13,6 +13,7 @@ export const plantillas = {
   'Tubo': una({ forma: 'tubo' }), 'Cúpula': una({ forma: 'semiesfera' }), 'Plano': una({ forma: 'plano', y: 0.02, ancho: 4, fondo: 4, color: gris }),
   'Cubo físico': una({ y: 3, dinamico: true }),
   'Pelota': una({ forma: 'esfera', y: 4, dinamico: true, rebote: 0.85, color: '#d8433b' }),
+  'Plataforma': una({ y: 1, ancho: 6, alto: 0.4, fondo: 6, color: gris, etiqueta: 'plataforma', estatico: true, capa: 'Entorno' }),
   'Muro': una({ y: 1.5, ancho: 6, alto: 3, fondo: 0.5, textura: 'ladrillos', repetir: 3, capa: 'Entorno' }),
   'Escalera': cinco(i => ({ nombre: 'Escalón', x: i, y: (i + 1) * 0.2, alto: (i + 1) * 0.4, ancho: 1, fondo: 3, color: gris, capa: 'Entorno' })),
   'Torre de cajas': cinco(i => ({ nombre: 'Caja', y: 0.5 + i, dinamico: true, rebote: 0, textura: 'madera' })),
@@ -46,7 +47,7 @@ export const plantillas = {
 
 export const categorias = [
   ['Formas', ['Vacío', 'Cubo', 'Esfera', 'Cilindro', 'Cápsula', 'Cono', 'Pirámide', 'Toro', 'Nudo', 'Prisma', 'Icosaedro', 'Dodecaedro', 'Tubo', 'Cúpula', 'Plano']],
-  ['Construcción', ['Cubo físico', 'Pelota', 'Muro', 'Escalera', 'Torre de cajas', 'Habitación', 'Plataforma flotante', 'Plataforma móvil']],
+  ['Construcción', ['Cubo físico', 'Pelota', 'Plataforma', 'Muro', 'Escalera', 'Torre de cajas', 'Habitación', 'Plataforma flotante', 'Plataforma móvil']],
   ['Efectos', ['Luz puntual', 'Fuego', 'Fuente de partículas', 'Rótulo', 'Emisor de sonido', 'Generador de bolas']],
   ['Juego', ['Moneda', 'Botiquín', 'Enemigo', 'Zona de peligro', 'Trampolín', 'Acelerador', 'Portal', 'Teletransporte', 'Punto de control', 'Puerta', 'Cartel informativo', 'Meta']]
 ];
