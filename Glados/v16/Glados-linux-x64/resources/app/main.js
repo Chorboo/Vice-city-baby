@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('ele
 const fs = require('fs'), path = require('path'), net = require('net'), { spawn } = require('child_process');
 const esImagen = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
 const esTexto = n => /\.(js|txt|json|obj|gltf)$/i.test(n);
+const modoJuego = process.argv.includes('--game');
 let carpeta, cache = {};
 let vulkanProcess = null, vulkanSocket = null, vulkanSocketPath = '';
 
@@ -93,6 +94,31 @@ ipcMain.handle('motor', () => ({
   runtime: fs.readFileSync(path.join(__dirname, 'runtime.js'), 'utf8'),
   wasm: fs.readFileSync(path.join(__dirname, 'wasm.js'), 'utf8')
 }));
+ipcMain.handle('exportar-steam-linux', async (e, html, nombre = 'MiJuego') => {
+  const elegido = await dialog.showOpenDialog({ title: 'Carpeta para el build de Steam', properties: ['openDirectory', 'createDirectory'] });
+  if (elegido.canceled || !elegido.filePaths[0]) return null;
+  const limpio = String(nombre).replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'MiJuego';
+  const destino = path.join(elegido.filePaths[0], `${limpio}_Steam`);
+  const origen = path.dirname(process.resourcesPath);
+  const relativo = path.relative(origen, destino);
+  if (relativo && !relativo.startsWith('..' + path.sep) && relativo !== '..') {
+    throw new Error('El destino no puede estar dentro de la instalación de Glados.');
+  }
+  fs.rmSync(destino, { recursive: true, force: true });
+  fs.cpSync(origen, destino, { recursive: true });
+  const appDir = path.join(destino, 'resources', 'app');
+  fs.writeFileSync(path.join(appDir, 'game.html'), html, 'utf8');
+  fs.writeFileSync(path.join(destino, 'steam_appid.txt'), '0\n');
+  fs.writeFileSync(path.join(destino, 'README_STEAM.txt'),
+    'Build Linux generado por Glados.\n\n' +
+    '1. Sustituye 0 en steam_appid.txt por el App ID de Steam.\n' +
+    '2. Sube esta carpeta como depot Linux mediante SteamPipe.\n' +
+    '3. Ejecuta ./run-game.sh para probarlo localmente.\n');
+  const launcher = '#!/bin/sh\ncd "$(dirname "$0")"\nexec ./Glados --game "$@"\n';
+  fs.writeFileSync(path.join(destino, 'run-game.sh'), launcher, { mode: 0o755 });
+  try { fs.chmodSync(path.join(destino, 'Glados'), 0o755); } catch {}
+  return destino;
+});
 
 function localizarVulkan() {
   const candidatos = [
@@ -157,7 +183,7 @@ app.whenReady().then(() => {
   usar(ultimo && fs.existsSync(ultimo) ? ultimo : path.join(raiz(), 'MiProyecto'));
   const v = new BrowserWindow({ width: 1500, height: 900, minWidth: 1000, minHeight: 640, autoHideMenuBar: true, title: 'Glados', icon: path.join(__dirname, 'icono.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.js') } });
-  v.loadFile('index.html');
+  v.loadFile(path.join(__dirname, modoJuego ? 'game.html' : 'index.html'));
 });
 app.on('window-all-closed', () => app.quit());
 app.on('will-quit', () => { if (vulkanProcess && !vulkanProcess.killed) vulkanProcess.kill(); });

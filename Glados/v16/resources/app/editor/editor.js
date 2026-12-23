@@ -340,6 +340,32 @@ ed.exportar = async () => {
   finProgreso();
   motor.registrar('info', 'Juego exportado como mi-juego.html');
 };
+ed.exportarSteam = async () => {
+  if (!window.disco?.exportarSteam) return ed.avisar('La exportación Steam requiere la aplicación de escritorio Linux');
+  try {
+    ed.parar();
+    progreso('Preparando build de Steam', 0.1); await pintado();
+    const { runtime, wasm } = await window.disco.motor();
+    const json = motor.serializar(true).replace(/</g, '\\u003c');
+    const mapa = { imports: {
+      three: './node_modules/three/build/three.module.js',
+      'three/addons/': './node_modules/three/examples/jsm/'
+    }};
+    const fin = '</scr' + 'ipt>';
+    const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>${motor.ajustes?.titulo ?? 'Juego'}</title>
+<style>html,body{margin:0;overflow:hidden;background:#000}canvas{display:block}</style>
+<script type="importmap">${JSON.stringify(mapa)}${fin}
+<script type="application/json" id="datos">${json}${fin}</head><body>
+<script>${wasm}${fin}
+<script type="module">${runtime}\narrancarJugador();${fin}</body></html>`;
+    const ruta = await window.disco.exportarSteam(html, motor.ajustes?.titulo || 'MiJuego');
+    finProgreso();
+    if (ruta) ed.avisar(`Build Steam creado en ${ruta}`);
+  } catch (e) {
+    finProgreso(); motor.registrar('error', 'No se pudo exportar para Steam: ' + e.message);
+    ed.avisar('Falló la exportación Steam; revisa la consola.');
+  }
+};
 const elegirFichero = (tipos, varios, hacer) => {
   const i = el('input', { type: 'file', accept: tipos, multiple: varios });
   i.onchange = () => hacer([...i.files]);
@@ -465,7 +491,7 @@ const menus = {
   Archivo: () => abrirVentanaMenu('Archivo', [
     { titulo:'Proyecto', items:[['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Abrir carpeta del proyecto', () => window.disco?.ver()]] },
     { titulo:'Guardar', items:[['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo], ['Guardar escena como...', () => ed.proyecto.guardarEscena()]] },
-    { titulo:'Importar / Exportar', items:[['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Captura de pantalla', ed.captura], ['Exportar animaciones (.json)', ed.exportarAnimaciones], ['Importar animaciones (.json)', ed.importarAnimaciones]] },
+    { titulo:'Importar / Exportar', items:[['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Exportar build para Steam (Linux)', ed.exportarSteam], ['Captura de pantalla', ed.captura], ['Exportar animaciones (.json)', ed.exportarAnimaciones], ['Importar animaciones (.json)', ed.importarAnimaciones]] },
     { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena]] },
   ]),
   Editar: () => abrirVentanaMenu('Editar', [
