@@ -569,12 +569,11 @@ motor.alCarga = (n, total) => n < total ? progreso('Cargando modelos', n / total
 motor.alModelo = o => { ed.escena3d.redibujar(true); if (ed.sel.includes(o)) ed.refrescar(); };
 
 function escenaInicial() {
-  motor.archivos = { 'scripts/': '', 'imagenes/': '', 'scripts/juego.js': '// Se ejecuta en cada fotograma al jugar.\n// Variables: dt, objetos, personaje, teclas, estado, api\n' };
-  for (let i = 0; i < 12; i++) {
-    const a = i * 2.4, r = 5 + i * 0.8;
-    motor.crear({ nombre: 'Cubo ' + (i + 1), x: +(Math.cos(a) * r).toFixed(2), z: +(Math.sin(a) * r).toFixed(2), dinamico: i % 2 === 0, capa: 'Default' });
-  }
-  motor.asegurarBase();
+  motor.cargar({
+    version: 3,
+    objetos: [],
+    archivos: { 'scripts/': '', 'imagenes/': '' }
+  });
 }
 
 try {

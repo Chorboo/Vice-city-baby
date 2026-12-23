@@ -6,6 +6,9 @@ const cinco = f => [0, 1, 2, 3, 4].map(f);
 const gris = '#9a9aa0';
 
 export const plantillas = {
+  'Jugador': una({ tipo: 'jugador', nombre: 'Jugador', solido: false, x: 0, y: 1, z: 0 }),
+  'Cámara': una({ tipo: 'camara', nombre: 'Cámara', solido: false, x: 0, y: 2, z: 5 }),
+  'Suelo': una({ tipo: 'suelo', nombre: 'Suelo', etiqueta: 'plataforma', capa: 'Entorno', estatico: true, y: -1, alto: 2, ancho: 60, fondo: 60, color: '#4d6a58', solido: true }),
   'Vacío': una({ forma: 'vacio', solido: false, y: 1 }),
   'Cubo': una({}), 'Esfera': una({ forma: 'esfera' }), 'Cilindro': una({ forma: 'cilindro' }), 'Cápsula': una({ forma: 'capsula', y: 1, alto: 2 }),
   'Cono': una({ forma: 'cono' }), 'Pirámide': una({ forma: 'piramide' }), 'Toro': una({ forma: 'toro' }), 'Nudo': una({ forma: 'nudo' }),
@@ -46,6 +49,7 @@ export const plantillas = {
 };
 
 export const categorias = [
+  ['Escena', ['Jugador', 'Cámara', 'Suelo']],
   ['Formas', ['Vacío', 'Cubo', 'Esfera', 'Cilindro', 'Cápsula', 'Cono', 'Pirámide', 'Toro', 'Nudo', 'Prisma', 'Icosaedro', 'Dodecaedro', 'Tubo', 'Cúpula', 'Plano']],
   ['Construcción', ['Cubo físico', 'Pelota', 'Plataforma', 'Muro', 'Escalera', 'Torre de cajas', 'Habitación', 'Plataforma flotante', 'Plataforma móvil']],
   ['Efectos', ['Luz puntual', 'Fuego', 'Fuente de partículas', 'Rótulo', 'Emisor de sonido', 'Generador de bolas']],

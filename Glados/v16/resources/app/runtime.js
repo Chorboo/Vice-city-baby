@@ -571,11 +571,13 @@ export async function crearMotor(contenedor) {
       o.malla.position.set(o.x, o.y, o.z); o.malla.scale.set(o.ancho, o.alto, o.fondo);
     }
   }
-  // Jugador, cámara y suelo existen siempre como objetos de la escena
+  const controladorJugador = 'scripts/controlador-jugador.js';
+  const codigoControladorJugador = `// Controlador estándar del personaje.\n// Este script se ejecuta solo para el objeto Jugador.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`;
+
+  // Añade la plantilla jugable solo cuando se solicita explícitamente.
   function asegurarBase(conSuelo = true) {
     const g = ajustes.graficos;
-    const controladorJugador = 'scripts/controlador-jugador.js';
-    archivos[controladorJugador] ??= `// Controlador estándar del personaje.\n// Este script se ejecuta solo para el objeto Jugador.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`;
+    archivos[controladorJugador] ??= codigoControladorJugador;
     for (const [tipo, nombre] of [['jugador', 'Jugador'], ['camara', 'Cámara']])
       if (!objetos.some(o => o.tipo === tipo)) crear({ tipo, nombre, solido: false });
     const jugador = objetos.find(o => o.tipo === 'jugador');
@@ -593,6 +595,11 @@ export async function crearMotor(contenedor) {
     const { id: _i, malla: _m, huella: _h, origen: _o, base: _b, rotVista: _r, ...limpio } = props;
     const o = { ...porDefecto(), nombre: 'Objeto ' + (id + 1), ...copiar(limpio), id };
     o.uid ||= nuevoUid();
+    if (o.tipo === 'jugador') {
+      archivos[controladorJugador] ??= codigoControladorJugador;
+      o.scripts ??= [];
+      if (!o.scripts.includes(controladorJugador)) o.scripts.unshift(controladorJugador);
+    }
     o.malla = new THREE.Mesh((formas[o.forma] ?? formas.caja)(), new THREE.MeshPhysicalMaterial());
     o.malla.userData.objeto = o;
     escena.add(o.malla);
@@ -926,7 +933,9 @@ export async function crearMotor(contenedor) {
     for (const k of ['mundo', 'vista', 'reflejos', 'raytracing', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion', 'rendimiento', 'interfaz', 'jugabilidad']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
-    asegurarBase((d.version ?? 1) < 2);
+    // Los proyectos nuevos pueden estar completamente vacíos. Solo se
+    // reconstruye la plantilla automática de versiones antiguas.
+    if ((d.version ?? 1) < 2) asegurarBase(true);
     aplicarAjustes();
   }
 
