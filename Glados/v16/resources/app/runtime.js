@@ -15,24 +15,26 @@ export const esImagen = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
 export const esModelo = n => /\.(glb|gltf|obj|fbx|stl)$/i.test(n);
 export const esAudio = n => /\.(mp3|wav|ogg|m4a)$/i.test(n);
 
+const _geoCache = new Map();
+const geo = (nombre, crear) => { if (!_geoCache.has(nombre)) _geoCache.set(nombre, crear()); return _geoCache.get(nombre); };
 export const formas = {
-  caja: () => new THREE.BoxGeometry(1, 1, 1),
-  esfera: () => new THREE.SphereGeometry(0.5, 32, 16),
-  cilindro: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32),
-  capsula: () => new THREE.CapsuleGeometry(0.3, 0.4, 8, 16),
-  cono: () => new THREE.ConeGeometry(0.5, 1, 32),
-  piramide: () => new THREE.ConeGeometry(0.7, 1, 4),
-  toro: () => new THREE.TorusGeometry(0.35, 0.15, 16, 48),
-  nudo: () => new THREE.TorusKnotGeometry(0.3, 0.1, 96, 16),
-  gema: () => new THREE.OctahedronGeometry(0.5),
-  icosaedro: () => new THREE.IcosahedronGeometry(0.5),
-  dodecaedro: () => new THREE.DodecahedronGeometry(0.5),
-  tetraedro: () => new THREE.TetrahedronGeometry(0.6),
-  tubo: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, true),
-  prisma: () => new THREE.CylinderGeometry(0.55, 0.55, 1, 6),
-  semiesfera: () => new THREE.SphereGeometry(0.5, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2),
-  plano: () => new THREE.BoxGeometry(1, 0.02, 1),
-  vacio: () => new THREE.BoxGeometry(0.3, 0.3, 0.3)
+  caja: () => geo('caja', () => new THREE.BoxGeometry(1, 1, 1)),
+  esfera: () => geo('esfera', () => new THREE.SphereGeometry(0.5, 32, 16)),
+  cilindro: () => geo('cilindro', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32)),
+  capsula: () => geo('capsula', () => new THREE.CapsuleGeometry(0.3, 0.4, 8, 16)),
+  cono: () => geo('cono', () => new THREE.ConeGeometry(0.5, 1, 32)),
+  piramide: () => geo('piramide', () => new THREE.ConeGeometry(0.7, 1, 4)),
+  toro: () => geo('toro', () => new THREE.TorusGeometry(0.35, 0.15, 16, 48)),
+  nudo: () => geo('nudo', () => new THREE.TorusKnotGeometry(0.3, 0.1, 96, 16)),
+  gema: () => geo('gema', () => new THREE.OctahedronGeometry(0.5)),
+  icosaedro: () => geo('icosaedro', () => new THREE.IcosahedronGeometry(0.5)),
+  dodecaedro: () => geo('dodecaedro', () => new THREE.DodecahedronGeometry(0.5)),
+  tetraedro: () => geo('tetraedro', () => new THREE.TetrahedronGeometry(0.6)),
+  tubo: () => geo('tubo', () => new THREE.CylinderGeometry(0.5, 0.5, 1, 32, 1, true)),
+  prisma: () => geo('prisma', () => new THREE.CylinderGeometry(0.55, 0.55, 1, 6)),
+  semiesfera: () => geo('semiesfera', () => new THREE.SphereGeometry(0.5, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2)),
+  plano: () => geo('plano', () => new THREE.BoxGeometry(1, 0.02, 1)),
+  vacio: () => geo('vacio', () => new THREE.BoxGeometry(0.3, 0.3, 0.3))
 };
 
 export const comportamientos = ['ninguno', 'girar', 'flotar', 'moneda', 'enemigo', 'peligro', 'curacion', 'trampolin',
@@ -69,7 +71,11 @@ const suavizados = { lineal: k => k, suave: k => k * k * (3 - 2 * k), entrar: k 
 export function muestrear(clip, t) {
   const c = clip.claves;
   if (!c.length) return null;
-  const i = c.findIndex(k => k.t >= t);
+  let lo = 0, hi = c.length - 1, i = -1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (c[mid].t >= t) { i = mid; hi = mid - 1; } else lo = mid + 1;
+  }
   if (i <= 0) return i === 0 ? c[0] : c.at(-1);
   const a = c[i - 1], b = c[i], f = (suavizados[a.suave] ?? suavizados.suave)((t - a.t) / (b.t - a.t || 1));
   const m = (x, y) => x + (y - x) * f;
@@ -148,7 +154,7 @@ export async function crearMotor(contenedor) {
   suelo.rotation.x = -Math.PI / 2;
   suelo.receiveShadow = true;
   const rejilla = new THREE.GridHelper(1, 60, 0x555555, 0x555555);
-  const espejo = new Reflector(new THREE.PlaneGeometry(1, 1), { textureWidth: 1024, textureHeight: 1024, color: 0x889099 });
+  const espejo = new Reflector(new THREE.PlaneGeometry(1, 1), { textureWidth: 512, textureHeight: 512, color: 0x889099 });
   espejo.rotation.x = -Math.PI / 2;
   espejo.position.y = 0.01;
   espejo.visible = false;
@@ -177,7 +183,7 @@ export async function crearMotor(contenedor) {
 
   const composer = new EffectComposer(renderer);
   const pasoRender = new RenderPass(escena, camara);
-  const brillo = new UnrealBloomPass(new THREE.Vector2(512, 512), 0.6, 0.4, 0.85);
+  const brillo = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.4, 0.85);
   composer.addPass(pasoRender); composer.addPass(brillo); composer.addPass(new OutputPass());
 
   const objetos = [];
@@ -230,7 +236,9 @@ export async function crearMotor(contenedor) {
     const h = o.malla.userData[clave];
     if (!h) return;
     h.removeFromParent();
-    h.geometry?.dispose(); h.material.map?.dispose(); h.material.dispose();
+    h.geometry?.dispose();
+    if (clave === 'rotulo') h.material.map?.dispose();
+    h.material.dispose();
     delete o.malla.userData[clave];
   }
   function montarParticulas(o) {
@@ -249,13 +257,16 @@ export async function crearMotor(contenedor) {
   function moverParticulas(o, reloj) {
     const puntos = o.malla.userData.particulas;
     if (!puntos) return;
-    const p = o.particulas, pos = puntos.geometry.attributes.position;
     puntos.visible = o.activo;
+    if (!o.activo) return;
+    const p = o.particulas, pos = puntos.geometry.attributes.position, arr = pos.array, semillas = puntos.userData.semillas;
     puntos.position.copy(o.malla.position);
-    puntos.userData.semillas.forEach(([a, b, c, d], i) => {
+    for (let i = 0; i < semillas.length; i++) {
+      const [a, b, c, d] = semillas[i];
       const t = (reloj / p.vida + d) % 1 * p.vida;
-      pos.setXYZ(i, a * p.dispersion * p.velocidad * t * 2, (0.3 + b * 0.7) * p.velocidad * t + p.gravedad * t * t / 2, c * p.dispersion * p.velocidad * t * 2);
-    });
+      const k = a * p.dispersion * p.velocidad * t * 2, h = (0.3 + b * 0.7) * p.velocidad * t + p.gravedad * t * t / 2, j = c * p.dispersion * p.velocidad * t * 2;
+      arr[i * 3] = k; arr[i * 3 + 1] = h; arr[i * 3 + 2] = j;
+    }
     pos.needsUpdate = true;
   }
   function montarRotulo(o) {
@@ -431,19 +442,30 @@ export async function crearMotor(contenedor) {
     // Si hay un modelo de Blender cargado, aplica overrides visuales sin borrar sus texturas originales
     const modelo = o.malla.getObjectByName('__modelo');
     if (modelo) {
+      const tieneOverrideMapa = !!m.map;
+      // Sin cambios de material, conserva intactos los materiales/texturas de Blender (y el compartido)
+      const sinCambios = !tieneOverrideMapa && o.emision === '#000000' && o.opacidad === 1 && !o.alambre;
       modelo.traverse(n => {
         if (!n.isMesh) return;
         n.castShadow = n.receiveShadow = o.sombra;
         n.visible = o.visible;
+        if (sinCambios) return;
         // Si se va a modificar un material compartido, se clona para no afectar otras piezas
         const aplicarA = (mat) => {
           if (!mat) return mat;
           if (mat.userData._compartido) mat = materialPropio(mat);
           if (!mat.userData._base) mat.userData._base = { color: mat.color?.clone?.(), emissive: mat.emissive?.clone?.(), opacity: mat.opacity, transparent: mat.transparent, wireframe: mat.wireframe, emissiveIntensity: mat.emissiveIntensity, map: mat.map ?? null };
           // La textura elegida en el inspector pisa la del modelo; si no, se conserva la de Blender
-          const tieneOverrideMapa = !!m.map;
-          if ('map' in mat) mat.map = tieneOverrideMapa ? m.map : mat.userData._base.map;
-          if (mat.color) mat.color.copy(tieneOverrideMapa ? m.color : mat.userData._base.color ?? mat.color);
+          if ('map' in mat) {
+            mat.map = tieneOverrideMapa ? m.map : mat.userData._base.map;
+            if (tieneOverrideMapa && mat.map) {
+              mat.map.wrapS = mat.map.wrapT = THREE.RepeatWrapping;
+              mat.map.repeat.set(o.repetir, o.repetir);
+              mat.map.rotation = o.texGiro;
+              mat.map.offset.set(o.texX, o.texY);
+            }
+          }
+          if (mat.color) mat.color.copy(tieneOverrideMapa ? m.color : (mat.userData._base.color ?? mat.color));
           if (mat.emissive) mat.emissive.copy(o.emision !== '#000000' ? m.emissive : (mat.userData._base.emissive ?? mat.emissive));
           if ('emissiveIntensity' in mat) mat.emissiveIntensity = o.emision !== '#000000' ? o.brilloEmision : (mat.userData._base.emissiveIntensity ?? 1);
           mat.opacity = o.opacidad;
@@ -512,8 +534,18 @@ export async function crearMotor(contenedor) {
     soltarCajas(o);
     quitarHijo(o, 'particulas'); quitarHijo(o, 'rotulo');
     o.malla.userData.luz?.removeFromParent();
-    o.malla.material.map?.dispose();
-    o.malla.geometry.dispose(); o.malla.material.dispose();
+    // No disponer maps/geometrías compartidas (cache de texturas/formas/modelos)
+    const geoCompartida = _geoCache && [..._geoCache.values()].includes(o.malla.geometry);
+    if (!geoCompartida) o.malla.geometry.dispose();
+    o.malla.material.dispose();
+    // Disponer geometrías/materiales propios del modelo cargado
+    const modelo = o.malla.getObjectByName('__modelo');
+    if (modelo) modelo.traverse(n => {
+      if (!n.isMesh) return;
+      if (n.geometry && !horneadas || n.geometry) { /* geometrías horneadas se reutilizan; no dispose */ }
+      const mats = Array.isArray(n.material) ? n.material : [n.material];
+      for (const mat of mats) { if (mat && !mat.userData?._compartido) mat.dispose(); }
+    });
     escena.remove(o.malla);
     fisicas.quitar(o.id);
     objetos.splice(i, 1);
@@ -521,8 +553,11 @@ export async function crearMotor(contenedor) {
 
   function cambiarForma(o, forma) {
     o.forma = forma;
-    o.malla.geometry.dispose();
-    o.malla.geometry = formas[forma]();
+    const vieja = o.malla.geometry;
+    const nueva = (formas[forma] ?? formas.caja)();
+    o.malla.geometry = nueva;
+    // Solo dispose si no es una geometría compartida del cache
+    if (vieja && ![..._geoCache.values()].includes(vieja)) vieja.dispose();
     aplicarFisica(o); aplicarAspecto(o);
   }
 
@@ -547,7 +582,7 @@ export async function crearMotor(contenedor) {
       await respiro();
     });
   }
-  const abiertos = new Map();
+  const abiertos = new Map(), cargadorTex = new THREE.TextureLoader(), cargadorGltf = new GLTFLoader(), cargadorObj = new OBJLoader(), cargadorFbx = new FBXLoader(), cargadorStl = new STLLoader();
   function abrirModelo(n) {
     const clave = n + archivos[n].length;
     if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
@@ -556,10 +591,10 @@ export async function crearMotor(contenedor) {
   async function leerModelo(n) {
     const texto = !archivos[n].startsWith('data:');
     const d = texto ? archivos[n] : await (await fetch(archivos[n])).arrayBuffer();
-    if (/\.obj$/i.test(n)) return new OBJLoader().parse(d);
-    if (/\.fbx$/i.test(n)) return new FBXLoader().parse(d, '');
-    if (/\.stl$/i.test(n)) return new THREE.Mesh(new STLLoader().parse(d), new THREE.MeshStandardMaterial({ color: 0xbbbbbb }));
-    const g = await new GLTFLoader().parseAsync(d, '');
+    if (/\.obj$/i.test(n)) return cargadorObj.parse(d);
+    if (/\.fbx$/i.test(n)) return cargadorFbx.parse(d, '');
+    if (/\.stl$/i.test(n)) return new THREE.Mesh(cargadorStl.parse(d), new THREE.MeshStandardMaterial({ color: 0xbbbbbb }));
+    const g = await cargadorGltf.parseAsync(d, '');
     g.scene.animations = g.animations;
     return g.scene;
   }
@@ -596,7 +631,7 @@ export async function crearMotor(contenedor) {
       compartirMateriales(m);
       // Quita modelo previo si se recarga
       const previo = o.malla.getObjectByName('__modelo');
-      if (previo) { previo.removeFromParent(); }
+      if (previo) { previo.removeFromParent(); o.malla.updateMatrixWorld(true); }
       o.malla.material.visible = false;
       o.malla.add(g);
       if (o.nuevo) {
@@ -827,13 +862,16 @@ export async function crearMotor(contenedor) {
 
   function logica(dt) {
     const p = personaje.position;
-    for (const o of [...objetos]) {
-      if (!o.activo || esFijo(o)) continue;
-      if (o.dinamico && o.y < ajustes.mundo.caidaLimite) o.destruido = true;
+    for (let i = 0; i < objetos.length; i++) {
+      const o = objetos[i];
+      if (!o.activo || esFijo(o) || o.destruido) continue;
+      if (o.dinamico && o.y < ajustes.mundo.caidaLimite) { o.destruido = true; continue; }
+    if (o.listo === false) continue;
       const c = o.comportamiento, m = o.malla;
-      const cerca = Math.abs(p.x - o.x) < o.ancho / 2 + 0.5 && Math.abs(p.z - o.z) < o.fondo / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
+      const necesitaCerca = c === 'moneda' || c === 'enemigo' || c === 'peligro' || c === 'curacion' || c === 'trampolin' || c === 'acelerador' || c === 'portal' || c === 'teletransporte' || c === 'checkpoint' || c === 'puerta' || c === 'mensaje' || c === 'meta' || o.audio?.alTocar || (o.anims?.length);
+      const cerca = necesitaCerca && Math.abs(p.x - o.x) < o.ancho / 2 + 0.5 && Math.abs(p.z - o.z) < o.fondo / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
       const entra = cerca && !o.tocando;
-      o.tocando = cerca;
+      o.tocando = !!cerca;
       if (c === 'girar' || c === 'moneda') m.rotation.y += dt * o.velocidad;
       if (c === 'flotar') { o.base ??= o.y; o.y = o.base + Math.sin(tiempo * o.velocidad) * 0.5; }
       if (c === 'moneda' && cerca && o.visible) { o.visible = false; m.visible = false; estado.puntos += o.puntos; }
@@ -856,18 +894,22 @@ export async function crearMotor(contenedor) {
       if (c === 'meta' && entra) { estado.ganado = true; sonar('victoria', 0.6); }
       if (entra && o.audio?.alTocar) sonar(o.audio.clip, o.audio.volumen);
 
-      animar(o, dt, entra);
-      m.rotation.x += o.giroX * dt; m.rotation.y += o.giroY * dt; m.rotation.z += o.giroZ * dt;
+      if (o.anims?.length) animar(o, dt, entra);
+      if (o.giroX) m.rotation.x += o.giroX * dt;
+      if (o.giroY) m.rotation.y += o.giroY * dt;
+      if (o.giroZ) m.rotation.z += o.giroZ * dt;
       if (o.vaivenX || o.vaivenY || o.vaivenZ) {
         o.origen ??= [o.x, o.y, o.z];
         const k = Math.sin(tiempo * o.ritmo);
-        [o.x, o.y, o.z] = [o.vaivenX, o.vaivenY, o.vaivenZ].map((v, i) => o.origen[i] + v * k);
+        if (o.vaivenX) o.x = o.origen[0] + o.vaivenX * k;
+        if (o.vaivenY) o.y = o.origen[1] + o.vaivenY * k;
+        if (o.vaivenZ) o.z = o.origen[2] + o.vaivenZ * k;
       }
       if (o.generador) {
         const g = o.generador, c2 = cronometros.get(o) ?? { t: 0, hijos: [] };
         cronometros.set(o, c2);
         c2.t += dt;
-        c2.hijos = c2.hijos.filter(h => objetos.includes(h));
+        c2.hijos = c2.hijos.filter(h => objetos.includes(h) && !h.destruido);
         if (c2.t >= Math.max(0.1, g.intervalo) && c2.hijos.length < g.maximo) {
           c2.t = 0;
           const h = crear({ nombre: o.nombre + ' (copia)', forma: 'esfera', x: o.x, y: o.y + o.alto / 2 + 0.3, z: o.z,
@@ -909,36 +951,41 @@ export async function crearMotor(contenedor) {
     return { a: -z(g.axes[1]), l: z(g.axes[0]), salta: g.buttons[0]?.pressed, corre: g.buttons[1]?.pressed };
   }
 
+  const _dirTmp = new THREE.Vector3();
+  const _padresSet = new Set();
   function simular(dt) {
     dt = Math.min(dt, 0.05) * ajustes.mundo.escalaTiempo;
     tiempo += dt;
-    const padres = new Set(objetos.map(o => o.padre).filter(Boolean));
-    const antes = objetos.filter(o => padres.has(o.uid)).map(o => [o, o.x, o.y, o.z]);
+    _padresSet.clear();
+    for (const o of objetos) if (o.padre) _padresSet.add(o.uid);
+    const antes = [];
+    for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
     const yo = objetos.find(o => o.tipo === 'jugador');
-    if (yo) { const p = personaje.position; Object.assign(yo, { x: p.x, y: p.y + 1, z: p.z }); yo.malla.position.set(yo.x, yo.y, yo.z); }
+    if (yo) { const p = personaje.position; yo.x = p.x; yo.y = p.y + 1; yo.z = p.z; yo.malla.position.set(yo.x, yo.y, yo.z); }
     const mando = entradaMando();
     const t = k => teclas.has(k) ? 1 : 0;
     const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
     const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
-    const dir = new THREE.Vector3(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0, -Math.cos(giro) * avance - Math.sin(giro) * lado);
+    _dirTmp.set(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0, -Math.cos(giro) * avance - Math.sin(giro) * lado);
     let velocidad = 0;
-    if (dir.lengthSq() > 0) {
+    if (_dirTmp.lengthSq() > 0) {
       velocidad = teclas.has('ShiftLeft') || mando.corre ? ajustes.jugador.correr : ajustes.jugador.andar;
-      dir.normalize();
-      const objetivo = Math.atan2(dir.x, dir.z);
+      _dirTmp.normalize();
+      const objetivo = Math.atan2(_dirTmp.x, _dirTmp.z);
       const dif = Math.atan2(Math.sin(objetivo - personaje.rotation.y), Math.cos(objetivo - personaje.rotation.y));
       personaje.rotation.y += dif * Math.min(1, 12 * dt);
       paso += dt * velocidad * 2.5;
     }
     logica(dt);
     try {
-      for (const s of porObjeto) if (objetos.includes(s.o) && s.o.activo) s.f(s.o, dt, objetos, personaje, teclas, estado, api);
+      for (const s of porObjeto) if (s.o.activo && !s.o.destruido) s.f(s.o, dt, objetos, personaje, teclas, estado, api);
       for (const s of globales) s.f(dt, objetos, personaje, teclas, estado, api);
     } catch (e) { motor.registrar('error', 'Error en un script: ' + e.message); pausado = true; }
     seguirHijos(antes);
-    for (const o of objetos.filter(o => o.destruido)) quitar(o);
+    // Limpieza de destruidos en un solo barrido
+    for (let i = objetos.length - 1; i >= 0; i--) if (objetos[i].destruido) quitar(objetos[i]);
     for (const o of objetos) if (!esFijo(o) && !o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
-    fisicas.paso(dir.x * velocidad, dir.z * velocidad, teclas.has('Space') || mando.salta ? 1 : 0, dt);
+    fisicas.paso(_dirTmp.x * velocidad, _dirTmp.z * velocidad, teclas.has('Space') || mando.salta ? 1 : 0, dt);
     personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
     for (const o of objetos) {
       if (!o.dinamico || !o.activo) continue;
@@ -971,6 +1018,7 @@ export async function crearMotor(contenedor) {
 
   // Sincroniza efectos visuales y dibuja con la cámara indicada
   function dibujar(cam, reloj, efectos = true) {
+    if (renderer.shadowMap.autoUpdate !== !!jugando) renderer.shadowMap.autoUpdate = !!jugando;
     for (const o of objetos) {
       const ud = o.malla.userData;
       const luz = ud.luz;
@@ -987,6 +1035,9 @@ export async function crearMotor(contenedor) {
     if (!w || !h) return;
     camara.aspect = w / h; camara.updateProjectionMatrix();
     renderer.setSize(w, h); composer.setSize(w, h);
+    // El mapa de sombras solo se actualiza cuando la escena cambia (lo activa el editor)
+    renderer.shadowMap.autoUpdate = false;
+    renderer.shadowMap.needsUpdate = true;
   }
 
   const escribiendo = e => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
