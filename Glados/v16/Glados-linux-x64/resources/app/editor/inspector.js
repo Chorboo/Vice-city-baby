@@ -231,12 +231,23 @@ export function montarInspector(ed) {
         s('Suelo', [num('graficos', 'Tamaño de rejilla', 'tamanoSuelo', 10, 400, 5), si('graficos', 'Rejilla', 'rejilla'), si('reflejos', 'Suelo espejo', 'espejo')], 'rejilla')],
       'Iluminación': () => [
         s('Sol y ambiente', [ran(null, 'Intensidad del sol', 'sol', 0, 6, 0.1), col('graficos', 'Color del sol', 'colorSol'), ran('graficos', 'Luz ambiente', 'ambiente', 0, 3, 0.1), ran('reflejos', 'Brillo del entorno', 'entorno', 0, 2),
-          si('vista', 'Sombras', 'sombras'), ran('graficos', 'Suavidad de sombras', 'sombraSuave', 0, 10, 0.5)], 'sol'),
-        s('Cielo', [col('vista', 'Color de fondo', 'fondo'), f('graficos', 'Imagen de cielo', 'lista', 'cieloImg', { opciones: imagenes }), ran('vista', 'Niebla', 'niebla', 0, 0.1, 0.002),
+          si('vista', 'Sombras', 'sombras'), ran('graficos', 'Suavidad de sombras', 'sombraSuave', 0, 10, 0.5),
+          f('graficos', 'Calidad de sombras', 'lista', 'sombraTam', { opciones: [512, 1024, 2048, 4096] }),
+          f('graficos', 'Tipo de sombra', 'lista', 'sombraTipo', { opciones: ['suave', 'pcf', 'dura'] })], 'sol'),
+        s('Cielo', [col('vista', 'Color de fondo', 'fondo'), f('graficos', 'Imagen de cielo', 'lista', 'cieloImg', { opciones: imagenes }),
+          si('graficos', 'Cielo procedural (atmosférico)', 'cieloProcedural'),
+          ran('graficos', 'Turbidez', 'turbidez', 0, 20, 0.1), ran('graficos', 'Rayleigh', 'rayleigh', 0, 4, 0.1), ran('graficos', 'Mie', 'mie', 0, 0.1, 0.001),
+          ran('vista', 'Niebla', 'niebla', 0, 0.1, 0.002), col('vista', 'Color de niebla', 'nieblaColor'),
+          si('vista', 'Niebla lineal', 'nieblaLineal'), num('vista', 'Niebla cerca', 'nieblaCerca', 0, 500, 1), num('vista', 'Niebla lejos', 'nieblaLejos', 1, 2000, 1),
           ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'escena')],
       'Gráficos': () => [
-        s('Imagen', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3), ran('vista', 'Resolución', 'resolucion', 0.5, 2, 0.25)], 'camara'),
-        s('Resplandor (bloom)', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz')]
+        s('Imagen', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3), ran('vista', 'Resolución', 'resolucion', 0.5, 2, 0.25),
+          f('graficos', 'Límite de píxeles (DPR)', 'lista', 'dprMax', { opciones: [1, 1.5, 2, 3] })], 'camara'),
+        s('Resplandor (bloom)', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz'),
+        s('Oclusión ambiental (SSAO)', [si('efectos', 'Activado', 'ssao'), ran('efectos', 'Radio', 'ssaoRadio', 0.5, 16, 0.5), ran('efectos', 'Intensidad', 'ssaoIntensidad', 0, 4, 0.1)], 'cubo'),
+        s('Profundidad de campo', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
+        s('Acabado', [si('efectos', 'Anti-aliasing (FXAA)', 'fxaa'), si('efectos', 'Viñeta', 'vineta'), ran('efectos', 'Oscuridad viñeta', 'vinetaOscuridad', 0, 2, 0.05), ran('efectos', 'Grano de película', 'grano', 0, 100, 1), ran('efectos', 'Aberración cromática', 'aberracion', 0, 100, 1),
+          ran('efectos', 'Brillo imagen', 'brilloImg', -0.5, 0.5, 0.01), ran('efectos', 'Contraste', 'contraste', 0.2, 2.5, 0.01), ran('efectos', 'Saturación', 'saturacion', 0, 2.5, 0.01)], 'material')]
     };
     return [el('div', { class: 'cabecera-objeto' }, el('strong', { style: 'grid-column:1/-1' }, 'Ajustes: ' + nombre)), ...paneles[nombre]()];
   }

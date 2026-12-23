@@ -99,7 +99,7 @@ export const ajustesPorDefecto = () => ({
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
     fxaa: true, vineta: true, vinetaOscuridad: 1.1, vinetaOffset: 0.1,
-    grano: 0, aberracion: 0 },
+    grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1 },
   jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
     camisa: '#3366dd', pantalon: '#222233', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true },
   graficos: { tono: 'ACES', colorSol: '#ffffff', ambiente: 0.5, suelo: '#3a6b45', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
@@ -213,8 +213,19 @@ export async function crearMotor(contenedor) {
     vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: 'uniform sampler2D tDiffuse; uniform float cantidad; uniform float tiempo; varying vec2 vUv; float rnd(vec2 co){ return fract(sin(dot(co.xy, vec2(12.9898,78.233))+tiempo)*43758.5453); } void main(){ vec4 c=texture2D(tDiffuse,vUv); float g=(rnd(vUv)-0.5)*cantidad; gl_FragColor=vec4(c.rgb+g, c.a); }'
   });
-  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
-  ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true;
+  const aberracionPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, cantidad: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: 'uniform sampler2D tDiffuse; uniform float cantidad; varying vec2 vUv; void main(){ vec2 d = (vUv - 0.5) * cantidad; gl_FragColor = vec4(texture2D(tDiffuse, vUv + d).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - d).b, 1.0); }'
+  });
+  const colorPass = new ShaderPass({
+    uniforms: { tDiffuse: { value: null }, brillo: { value: 0 }, contraste: { value: 1 }, saturacion: { value: 1 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
+    fragmentShader: `uniform sampler2D tDiffuse; uniform float brillo; uniform float contraste; uniform float saturacion; varying vec2 vUv;
+      void main(){ vec4 c = texture2D(tDiffuse, vUv); vec3 rgb = c.rgb + brillo; rgb = (rgb - 0.5) * contraste + 0.5; float l = dot(rgb, vec3(0.2126,0.7152,0.0722)); rgb = mix(vec3(l), rgb, saturacion); gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
+  });
+  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
+  ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false;
 
   const objetos = [];
   const ajustes = ajustesPorDefecto();
@@ -780,6 +791,9 @@ export async function crearMotor(contenedor) {
     fxaa.enabled = efectos.fxaa !== false;
     vineta.enabled = efectos.vineta !== false; vineta.uniforms.darkness.value = efectos.vinetaOscuridad ?? 1.1; vineta.uniforms.offset.value = efectos.vinetaOffset ?? 0.1;
     granoPass.enabled = !!efectos.grano; granoPass.uniforms.cantidad.value = Math.min(0.3, (efectos.grano ?? 0) / 100);
+    aberracionPass.enabled = !!efectos.aberracion; aberracionPass.uniforms.cantidad.value = Math.min(0.02, (efectos.aberracion ?? 0) / 5000);
+    colorPass.enabled = !!(efectos.brilloImg || efectos.contraste !== 1 || efectos.saturacion !== 1);
+    colorPass.uniforms.brillo.value = efectos.brilloImg ?? 0; colorPass.uniforms.contraste.value = efectos.contraste ?? 1; colorPass.uniforms.saturacion.value = efectos.saturacion ?? 1;
     camara.fov = ajustes.fov; camara.updateProjectionMatrix();
     personaje.scale.setScalar(jugador.escala);
     torso.material.color.set(jugador.camisa);
@@ -1103,7 +1117,7 @@ export async function crearMotor(contenedor) {
     }
     personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
     if (granoPass.enabled) granoPass.uniforms.tiempo.value = reloj;
-    const post = efectos && (ajustes.efectos.bloom || ajustes.efectos.ssao || ajustes.efectos.dof || ajustes.efectos.fxaa !== false || ajustes.efectos.vineta !== false || ajustes.efectos.grano);
+    const post = efectos && (ajustes.efectos.bloom || ajustes.efectos.ssao || ajustes.efectos.dof || ajustes.efectos.fxaa !== false || ajustes.efectos.vineta !== false || ajustes.efectos.grano || ajustes.efectos.aberracion || ajustes.efectos.brilloImg || (ajustes.efectos.contraste ?? 1) !== 1 || (ajustes.efectos.saturacion ?? 1) !== 1);
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam;
