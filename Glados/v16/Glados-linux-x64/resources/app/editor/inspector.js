@@ -1,5 +1,5 @@
 // Panel Inspector: propiedades del objeto, de varios objetos, de un archivo o de la escena.
-import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio, ajustesPorDefecto } from '../runtime.js';
+import { formas, comportamientos, texturas, componentesNuevos, porDefecto, tonos, esImagen, esModelo, esAudio, ajustesPorDefecto, perfilGrafico } from '../runtime.js';
 import { $, el, boton, menu, pedir, campo, vector, componente, dialogo, icono } from './ui.js';
 
 const capas = ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'];
@@ -305,8 +305,7 @@ export function montarInspector(ed) {
     };
     asegurar();
 
-    const abrirVentana = (titulo, construir) => {
-      const borrador = copiar(A);
+    const abrirVentana = (titulo, construir, borrador = copiar(A)) => {
       const defs = (typeof ajustesPorDefecto === 'function' ? ajustesPorDefecto() : copiar(A));
       for (const k of Object.keys(defs)) if (typeof defs[k] === 'object' && defs[k] && !Array.isArray(defs[k])) borrador[k] = { ...defs[k], ...(borrador[k]||{}) };
       window.__gladosBorrador = borrador;
@@ -317,6 +316,7 @@ export function montarInspector(ed) {
           else A[k] = borrador[k];
         }
         motor.aplicarAjustes?.();
+        ed.anotar(titulo);
         ed.escena3d?.marcar?.();
         ed.refrescar?.();
         ed.avisar?.(`Cambios aplicados: ${titulo}`);
@@ -327,7 +327,7 @@ export function montarInspector(ed) {
         (window.__resetKeys||[]).forEach(([sec,key]) => { if(sec && borrador[sec]) borrador[sec][key]=dfl?.[sec]?.[key]; else borrador[key]=dfl?.[key]; });
         d.close();
         delete window.__gladosBorrador;
-        abrirVentana(titulo, construir);
+        abrirVentana(titulo, construir, copiar(borrador));
         ed.avisar?.('Subconfiguración restablecida (borrador). Pulsa Aplicar cambios para confirmar.');
       };
       const bloques = construir(helpers(borrador));
@@ -339,7 +339,10 @@ export function montarInspector(ed) {
     const helpers = (B) => {
       const reg = (sec,key) => { window.__resetKeys = window.__resetKeys || []; if(!window.__resetKeys.some(x=>x[0]===sec&&x[1]===key)) window.__resetKeys.push([sec,key]); };
       const get = (sec,key) => sec ? B[sec][key] : B[key];
-      const set = (sec,key,val) => { if(sec) B[sec][key]=val; else B[key]=val; };
+      const set = (sec,key,val) => {
+        if (key === 'modoCalidad') perfilGrafico(B, val);
+        if(sec) B[sec][key]=val; else B[key]=val;
+      };
       const num = (sec, nombre, key, min, max, paso=0.1) => { reg(sec,key); return campo(nombre,'numero',()=>get(sec,key), v=>set(sec,key,v), ()=>{}, {min,max,paso}); };
       const ran = (sec, nombre, key, min, max, paso=0.01) => { reg(sec,key); return campo(nombre,'rango',()=>get(sec,key), v=>set(sec,key,v), ()=>{}, {min,max,paso}); };
       const si  = (sec, nombre, key) => { reg(sec,key); return campo(nombre,'booleano',()=>!!get(sec,key), v=>set(sec,key,!!v), ()=>{}); };
@@ -394,13 +397,13 @@ export function montarInspector(ed) {
         ])),
       ],
       'Mundo': () => [
-        tarjeta('Físicas globales', 'Gravedad, salto, pasos y viento.', 'cubo', () => abrirVentana('Mundo · Físicas', ({num,ran}) => [
+        tarjeta('Físicas globales', 'Gravedad, salto, pasos y viento.', 'cubo', () => abrirVentana('Mundo · Físicas', ({num,ran,lis,si}) => [
           grupo('Mundo', 'cubo', [num('mundo','Gravedad','gravedad',-80,0,0.5), num('mundo','Salto','salto',1,30,0.5), ran('mundo','Fricción aire','friccionAire',0,1,0.01), num('mundo','Escala de tiempo','escalaTiempo',0.05,3,0.05)]),
           grupo('Simulación', 'paso', [num('mundo','Pasos máximos','pasosMax',1,20,1), num('mundo','Subpasos','subPasos',1,8,1), num('mundo','Caída límite','caidaLimite',-500,0,1)]),
           grupo('Viento', 'escena', [num('mundo','Viento X','vientoX',-20,20,0.1), num('mundo','Viento Z','vientoZ',-20,20,0.1)]),
           grupo('Físicas avanzadas', 'cubo', [lis('mundo','Unidades','unidades',['metros','centímetros']), num('mundo','Velocidad máxima','velocidadMaxima',1,1000,1), si('mundo','Dormir cuerpos en reposo','dormirFisicas'), num('mundo','Distancia físicas','distanciaFisicas',25,2000,25)]),
         ])),
-        tarjeta('Entorno y suelo', 'Fondo, suelo y apariencia base.', 'escena', () => abrirVentana('Mundo · Entorno', ({num,col,si,lis}) => [
+        tarjeta('Entorno y suelo', 'Fondo, suelo y apariencia base.', 'escena', () => abrirVentana('Mundo · Entorno', ({num,col,si,lis,ran}) => [
           grupo('Fondo', 'escena', [col('vista','Color de fondo','fondo'), lis('graficos','Imagen de cielo','cieloImg',imagenes)]),
           grupo('Suelo', 'cubo', [col('graficos','Color suelo','suelo'), num('graficos','Tamaño suelo','tamanoSuelo',10,2000,10), lis('graficos','Imagen suelo','sueloImg',imagenes), si('graficos','Mostrar suelo','verSuelo'), si('graficos','Mostrar rejilla','rejilla'), col('graficos','Color rejilla','rejillaColor'), ran('graficos','Opacidad rejilla','rejillaOpacidad',0,1,0.01)]),
         ])),
@@ -412,7 +415,12 @@ export function montarInspector(ed) {
       ],
       'Iluminación': () => [
         tarjeta('Sol y sombras', 'Luz principal, color y calidad de sombras.', 'sol', () => abrirVentana('Iluminación · Sol y sombras', ({num,ran,col,lis,si}) => [
-          grupo('Sol', 'sol', [ran('vista','Intensidad sol','sol',0,10,0.05), col('graficos','Color sol','colorSol'), si('vista','Sombras','sombras'), lis('graficos','Tipo de sombra','sombraTipo',['suave','pcf','dura']), lis('graficos','Resolución sombra','sombraTam',[512,1024,2048,4096]), ran('graficos','Suavidad sombra','sombraSuave',0,8,0.1)]),
+          grupo('Sol', 'sol', [ran(null,'Intensidad sol','sol',0,10,0.05), col('graficos','Color sol','colorSol'), si('vista','Sombras','sombras'), lis('graficos','Tipo de sombra','sombraTipo',['suave','pcf','dura']), lis('graficos','Resolución sombra','sombraTam',[512,1024,2048,4096]), ran('graficos','Suavidad sombra','sombraSuave',0,8,0.1)]),
+          grupo('Precisión de sombras','sol',[
+            ran('graficos','Radio de cobertura','radioSombras',5,200,1),
+            ran('graficos','Sesgo de profundidad','sesgo',-0.005,0.005,0.00005),
+            ran('graficos','Sesgo normal','sesgoNormal',0,0.2,0.001)
+          ]),
           grupo('Ambiente', 'luz', [ran('graficos','Intensidad ambiente','ambiente',0,4,0.05), col('graficos','Color ambiente','colorAmbiente')]),
         ])),
         tarjeta('Reflejos y entorno (RT/SSR)', 'Reflejos tipo espejo y screen-space reflections.', 'camara', () => abrirVentana('Iluminación · Reflejos', ({si,ran}) => [
@@ -425,7 +433,7 @@ export function montarInspector(ed) {
             si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
             si('raytracing','Previsualizar RTX con SSR','previewSSR'),
             ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
-            el('div',{class:'aviso aviso-rt'},'RTX hardware se usará en el backend Vulkan nativo. El viewport del editor es WebGL y muestra una previsualización SSR automáticamente; así puedes trabajar sin una ventana externa.'),
+            el('div',{class:'aviso aviso-rt'},'El editor y el juego exportado usan WebGL. Activa la previsualización SSR para ver reflejos en pantalla. El resto de este perfil se guarda para el prototipo Vulkan.'),
           ]),
           grupo('Denoiser temporal', 'camara', [
             si('raytracing','Denoiser temporal','denoiser'), num('raytracing','Frames de historial','historial',1,32,1),
@@ -467,7 +475,7 @@ export function montarInspector(ed) {
       'Render': () => [
          tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran,lis}) => [
           grupo('Bloom', 'luz', [
-            si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01),
+            si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,1.25,0.01), ran('graficos','Umbral','umbral',1,5,0.01), ran('graficos','Radio','radio',0,1,0.01),
             boton('Corregir sobreexposición', () => {
               const b = window.__gladosBorrador; if (!b) return;
               b.vista.exposicion = 0.8; b.graficos.umbral = 1.2; b.graficos.ambiente = 0.35;
@@ -527,7 +535,7 @@ export function montarInspector(ed) {
         ])),
       ],
       'Jugabilidad': () => [
-        tarjeta('Reglas de juego', 'Dificultad, HUD y flujo.', 'jugar', () => abrirVentana('Jugabilidad', ({lis,num,si}) => [
+        tarjeta('Reglas de juego', 'Dificultad, HUD y flujo.', 'jugar', () => abrirVentana('Jugabilidad', ({lis,num,si,ran}) => [
           grupo('Reglas', 'jugar', [lis('jugabilidad','Dificultad','dificultad',['Fácil','Normal','Difícil','Experto']), num('jugabilidad','Vidas','vidas',1,99,1), si('jugabilidad','Reintentos','reintentos'), num('jugabilidad','Tiempo límite (0=sin)','tiempoLimite',0,36000,10)]),
           grupo('HUD / sesión', 'escena', [si('jugabilidad','Mostrar HUD','mostrarHud'), si('jugabilidad','Mostrar puntero','mostrarPuntero'), si('jugabilidad','Autoguardado','autoguardado')]),
           grupo('Experiencia', 'jugar', [si('jugabilidad','Checkpoints','checkpoints'), si('jugabilidad','Guardado manual','guardadoManual'), si('jugabilidad','Daño por caída','danoCaida'), ran('jugabilidad','Multiplicador de daño','multiplicadorDano',0,5,0.05), si('jugabilidad','Cámara suave','camaraSuave'), si('jugabilidad','Vibración mando','vibracion')]),
@@ -599,5 +607,9 @@ export function montarInspector(ed) {
     }
   }
 
-  return { pintar, sincronizar, menuComponentes };
+  function abrir(nombre, indice = 0) {
+    if (motor.jugando) return ed.avisar('Pulsa Esc para configurar la partida.');
+    ajuste(nombre).filter(n => n.classList.contains('tarjeta-ajuste'))[indice]?.querySelector('button').click();
+  }
+  return { pintar, sincronizar, menuComponentes, abrir };
 }

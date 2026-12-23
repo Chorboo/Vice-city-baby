@@ -1,5 +1,5 @@
 // Editor: estado, selección, historial, menús, barra de herramientas y disco.
-import { crearMotor, textoHud, porDefecto, esImagen, esModelo, esAudio } from '../runtime.js';
+import { crearMotor, textoHud, porDefecto, esImagen, esModelo, esAudio, interfazJuego } from '../runtime.js';
 import { $, el, boton, icono, menu, menuBajo, cerrarMenu, dialogo, pedir, confirmar, paleta } from './ui.js';
 import { plantillas, categorias } from './plantillas.js';
 import { montarJerarquia } from './jerarquia.js';
@@ -207,7 +207,7 @@ ed.jugar = () => {
   ed.verCentro('juego');
   ed.refrescar();
   pintarHerramientas();
-  ed.avisar('Jugando. Esc para parar');
+  ed.avisar('Jugando · Esc: ajustes · Ctrl+P: volver al editor');
 };
 ed.parar = () => {
   if (!motor.jugando) return;
@@ -251,8 +251,8 @@ function pintarHerramientas() {
     boton('Importar Blender', ed.importarBlender),
     boton('Proyectos', ed.pantallaProyectos),
     boton('Guardar', ed.guardarAhora, { titulo: 'Ctrl+S' }),
-    boton('Rendimiento', () => ed.verAjuste('Rendimiento'), { titulo: 'FPS, memoria y mapas grandes' }),
-    boton('RTX', () => ed.verAjuste('Iluminación'), { titulo: 'Ray tracing, SSR y denoiser' }),
+    boton('Rendimiento', () => ed.inspector.abrir('Rendimiento'), { titulo: 'FPS, memoria y mapas grandes' }),
+    boton('Gráficos', () => ed.inspector.abrir('Gráficos'), { titulo: 'Calidad de imagen y resolución' }),
     boton('Buscar (Ctrl+K)', abrirPaleta),
     boton('Capas', e => menuBajo(e.target.closest('button'), ['Default', 'Entorno', 'Jugabilidad', 'Luces', 'Efectos'].map(c =>
       [(ed.capasOcultas.has(c) ? '[  ] ' : '[x] ') + c, () => { ed.capasOcultas.has(c) ? ed.capasOcultas.delete(c) : ed.capasOcultas.add(c); }]))),
@@ -440,7 +440,7 @@ ed.captura = () => ed.descargar('captura.png', motor.renderer.domElement.toDataU
 ed.nuevaEscena = async () => {
   if (!await confirmar('Se quitarán todos los objetos de la escena actual.')) return;
   ed.parar();
-  motor.cargar({ objetos: [] });
+  motor.cargar({ version: 3, objetos: [] });
   ed.sel = []; ed.refrescar(); ed.anotar('Nueva escena');
 };
 
@@ -516,8 +516,8 @@ const menus = {
      { titulo:'Temas', items:[['Tema Cobre (claro)', () => ed.tema('claro')], ['Tema Violeta Noir (oscuro)', () => ed.tema('oscuro')]] },
   ]),
   'Render RTX': () => abrirVentanaMenu('Render RTX y calidad', [
-    { titulo:'Ray tracing', items:[['Ray tracing hardware y denoiser', () => ed.verAjuste('Iluminación')], ['Reflejos SSR', () => ed.verAjuste('Iluminación')], ['Sombras y TLAS', () => ed.verAjuste('Render')]] },
-    { titulo:'Calidad', items:[['Texturas y mipmaps', () => ed.verAjuste('Gráficos')], ['Presets de calidad', () => ed.verAjuste('Gráficos')], ['Rendimiento y VRAM', () => ed.verAjuste('Rendimiento')]] },
+    { titulo:'Iluminación', items:[['Sol y sombras', () => ed.inspector.abrir('Iluminación')], ['Reflejos SSR', () => ed.inspector.abrir('Iluminación',1)], ['Vulkan RT · experimental', () => ed.inspector.abrir('Iluminación',2)]] },
+    { titulo:'Calidad', items:[['Postprocesado', () => ed.inspector.abrir('Render')], ['Color y estilo', () => ed.inspector.abrir('Render',1)], ['Perfiles de calidad', () => ed.inspector.abrir('Gráficos',1)], ['FPS y rendimiento', () => ed.inspector.abrir('Rendimiento')]] },
   ]),
   Ayuda: () => abrirVentanaMenu('Ayuda', [
     { titulo:'Guías', items:[['Atajos de teclado', atajos], ['Guía de scripts', guiaScripts]] },
@@ -541,7 +541,7 @@ function atajos() {
   dialogo('Atajos de teclado', tabla([['Q W E R', 'Mano, mover, rotar, escalar'], ['Botón derecho + WASD', 'Volar por la escena'], ['Rueda', 'Acercar o alejar'],
     ['F', 'Encuadrar selección'], ['F2', 'Renombrar'], ['Z / X', 'Centro o pivote / global o local'], ['Ctrl+clic', 'Selección múltiple'],
     ['Ctrl+P', 'Jugar o parar'], ['Ctrl+K', 'Buscar acciones y objetos'], ['Jugando: WASD, Espacio, Mayús', 'Moverse, saltar, correr'],
-    ['Jugando: Q / G / E', 'Disparar / empujar / usar'], ['Jugando: Esc', 'Parar']]));
+    ['Jugando: Q / G / E', 'Disparar / empujar / usar'], ['Jugando: Esc', 'Pausa y ajustes'], ['Ctrl+P', 'Jugar / parar']]));
 }
 function guiaScripts() {
   dialogo('Guía de scripts', tabla([['Variables', 'objeto, dt, objetos, personaje, teclas, estado, api'], ['api.registrar(texto)', 'Escribe en la consola'],
@@ -559,7 +559,7 @@ function abrirPaleta() {
 
 // ---------- Teclado ----------
 addEventListener('keydown', e => {
-  if (e.code === 'Escape') { cerrarMenu(); if (motor.jugando) ed.parar(); return; }
+  if (e.code === 'Escape') { cerrarMenu(); return; }
   if (document.querySelector('dialog[open]')) return;
   const ctrl = e.ctrlKey || e.metaKey;
   if (ctrl && e.code === 'KeyS') { e.preventDefault(); e.shiftKey ? ed.guardarComo() : ed.guardarAhora(); return; }
@@ -591,6 +591,8 @@ ed.animador = montarAnimator(ed);
 pintarHerramientas();
 ed.verCentro('escena');
 motor.alEstado = e => { $('hud').textContent = textoHud(e); };
+interfazJuego(motor, ed.parar);
+motor.alPausar = pintarHerramientas;
 motor.alCarga = (n, total) => n < total ? progreso('Cargando modelos', n / total) : finProgreso();
 motor.alModelo = o => { ed.escena3d.redibujar(true); if (ed.sel.includes(o)) ed.refrescar(); };
 

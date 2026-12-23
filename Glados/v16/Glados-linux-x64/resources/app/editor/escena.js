@@ -1,5 +1,6 @@
 // Vista de escena: cámara libre, gizmos, contornos, modos de dibujo y bucle principal.
 import * as THREE from 'three';
+import { crearReloj } from '../runtime.js';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { TransformControls } from 'three/addons/controls/TransformControls.js';
 import { $, el, boton, icono, menu, menuBajo } from './ui.js';
@@ -372,7 +373,7 @@ export function montarEscena(ed) {
 
   // ----- Dibujo bajo demanda -----
   // Solo se redibuja cuando algo cambia; las sombras, solo cuando cambia la escena
-  let pendientes = 0, ultimoDibujo = 0, acumFps = 0;
+  let pendientes = 0, ultimoDibujo = 0;
   function redibujar(sombras = false) {
     pendientes = 2;
     ayudaClave = '';
@@ -399,39 +400,36 @@ export function montarEscena(ed) {
 
   // ----- Bucle principal -----
   const tiempos = [];
-  let antes = performance.now(), ultimoPanel = 0, ultimoAdaptativo = 0;
+  let ultimoPanel = 0, anterior, modo;
+  const medir = crearReloj();
   function cuadro(ahora) {
-    let dt = Math.min(0.1, (ahora - antes) / 1000);
-    antes = ahora;
-    const cfg = motor.ajustes?.rendimiento || {};
-    if (motor.jugando && cfg.limitarFps) {
-      const paso = 1 / Math.max(10, Math.min(240, +cfg.fpsObjetivo || 60));
-      acumFps += dt;
-      if (acumFps < paso) return;
-      // Un único paso fijo por ciclo evita que un pico de carga ejecute
-      // docenas de simulaciones y mantiene estable el coste en mapas grandes.
-      acumFps = Math.min(acumFps - paso, paso * 2);
-      dt = paso;
-    } else {
-      acumFps = 0;
+    const cfg = motor.ajustes.rendimiento;
+    const nuevo = `${motor.jugando}:${motor.pausado}:${ed.vistaCentro}`;
+    if (modo !== nuevo) {
+      anterior = undefined; tiempos.length = 0; modo = nuevo;
+      medir(ahora, cfg, true);
     }
-    tiempos.push(dt * 1000);
-    if (tiempos.length > 200) tiempos.shift();
-    if (motor.jugando && !motor.pausado) motor.simular(dt);
+    const dt = medir(ahora, cfg, cfg.pausaSegundoPlano && document.hidden);
+    if (dt === null) return;
+    motor.avanzarTiempo(dt);
     const juego = ed.vistaCentro === 'juego';
-    $('hud').hidden = !motor.jugando || !juego;
+    $('hud').hidden = !motor.jugando || !juego || !motor.ajustes.jugabilidad.mostrarHud;
     $('ejes').style.display = juego ? 'none' : '';
     $('proyeccion').hidden = juego;
     if (ed.vistaCentro !== 'codigo' && tocaDibujar(ahora)) {
+      if (anterior !== undefined) tiempos.push(ahora - anterior);
+      anterior = ahora;
+      if (tiempos.length > 200) tiempos.shift();
       const reloj = motor.jugando ? motor.tiempo : ahora / 1000;
       if (juego) {
+        motor.actualizarAviso?.();
         const verRejilla = motor.rejilla.visible;
         motor.rejilla.visible = false;
         motor.camaraDeJuego();
         motor.dibujar(motor.camara, reloj);
         motor.rejilla.visible = verRejilla;
       } else {
-        volar(dt);
+        volar(Math.min(dt, 0.1));
         actualizarAyudas();
         dibujarEscena(reloj);
         pintarEjes();
@@ -440,27 +438,18 @@ export function montarEscena(ed) {
     if (ahora - ultimoPanel > 250) { ultimoPanel = ahora; rendimiento(ahora); }
   }
   function rendimiento(ahora = performance.now()) {
-    const media = tiempos.slice(-30).reduce((a, b) => a + b, 0) / Math.min(30, tiempos.length);
+    if (!tiempos.length) return;
+    const ventana = tiempos.slice(-60);
+    const media = ventana.reduce((a, b) => a + b, 0) / ventana.length;
+    const p95 = ventana.sort((a,b) => a-b)[Math.ceil(ventana.length * 0.95)-1];
     const i = renderer.info;
-    const cfg = motor.ajustes?.rendimiento || {};
-    if (cfg.calidadAdaptativa && tiempos.length >= 10 && ahora - ultimoAdaptativo > 500) {
-      ultimoAdaptativo = ahora;
-      const fps = 1000 / Math.max(1, media), minimo = +(cfg.fpsMinimo ?? 30);
-      const actual = +(motor.ajustes.vista.resolucion ?? 1);
-      const siguiente = fps < minimo ? Math.max(+(cfg.resolucionMinima ?? 0.6), actual - 0.05)
-        : fps > minimo + 10 ? Math.min(1, actual + 0.05) : actual;
-      if (Math.abs(siguiente - actual) >= 0.049) {
-        motor.ajustes.vista.resolucion = +siguiente.toFixed(2);
-        motor.aplicarAjustes();
-      }
-    }
     const mostrar = op.stats || !!motor.ajustes.depuracion?.mostrarFps;
     const escala = Number(motor.ajustes?.mundo?.escalaTiempo ?? 1);
     const texto = `FPS          ${Math.round(1000 / media)}\nFotograma    ${media.toFixed(1)} ms\nTiempo juego ${escala.toFixed(2)}x\nObjetos      ${motor.objetos.length}\nTriángulos   ${i.render.triangles}\nLlamadas     ${i.render.calls}\nGeometrías   ${i.memory.geometries}\nTexturas     ${i.memory.textures}`;
     $('estadisticas').hidden = !mostrar;
     if (mostrar) $('estadisticas').textContent = texto;
     if ($('rendimiento').hidden) return;
-    $('datos-rendimiento').textContent = texto;
+    $('datos-rendimiento').textContent = `${texto}\nP95          ${p95.toFixed(1)} ms\nResolución   ${lienzo.width} × ${lienzo.height}\nFuera de rango ${motor.descartados}`;
     const c = $('grafica'), x = c.getContext('2d');
     c.width = c.clientWidth; c.height = c.clientHeight;
     x.strokeStyle = '#555';

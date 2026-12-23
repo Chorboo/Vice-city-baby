@@ -1,0 +1,78 @@
+<!doctype html>
+<meta charset="utf-8">
+<base href="../Glados-linux-x64/resources/app/">
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script src="wasm.js"></script>
+<div id="vista"></div><div id="inspector"></div><div id="t-inspector"></div><pre id="resultado">Pendiente</pre>
+<script type="module">
+import { crearMotor, crearReloj, interfazJuego, perfilGrafico } from './runtime.js';
+import { montarInspector } from './editor/inspector.js';
+const salida = document.querySelector('#resultado');
+const comprobar = (ok, mensaje) => { if (!ok) throw Error(mensaje); };
+const errores = [];
+window.onerror = msg => errores.push(msg);
+try {
+  const m = await crearMotor(document.querySelector('#vista'));
+  m.registrar = (tipo, msg) => { if (tipo === 'error') errores.push(msg); };
+  m.redimensionar(320,180);
+  m.cargar({version:3, objetos:[]});
+  comprobar(!m.objetos.length, 'Escena vacía');
+  const ed = { motor:m, sel:[], anotar(){}, avisar(){} };
+  const inspector = montarInspector(ed);
+  let total = 0;
+  for (const nombre of ['Jugador','Cámara','Entrada','Mundo','Físicas','Iluminación','Cielo','Niebla','Gráficos','Render','Audio','Rendimiento','Jugabilidad','Interfaz','Depuración']) {
+    ed.ajuste = nombre;
+    inspector.pintar();
+    const botones = document.querySelectorAll('#inspector .tarjeta-ajuste button');
+    comprobar(botones.length, nombre);
+    for (const b of botones) {
+      b.click();
+      const d = document.querySelector('dialog[open]');
+      comprobar(d, nombre + errores.join());
+      d.close(); total++;
+    }
+  }
+  inspector.abrir('Rendimiento');
+  const boton = texto => [...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === texto).click();
+  window.__gladosBorrador.rendimiento.fpsObjetivo = 45;
+  boton('Aplicar cambios');
+  comprobar(m.ajustes.rendimiento.fpsObjetivo === 45,'Aplicar');
+  inspector.abrir('Rendimiento');
+  boton('Restablecer');
+  boton('Aplicar cambios');
+  comprobar(m.ajustes.rendimiento.fpsObjetivo === 60,'Restablecer');
+  m.asegurarBase();
+  const objeto = m.crear({x:1,interaccion:{mensaje:'Nota'}});
+  const lejos = m.crear({x:900});
+  interfazJuego(m,m.parar);
+  comprobar(m.jugar(),'Jugar');
+  for (const hz of [15,30,60,144]) {
+    const reloj = crearReloj(), inicio = m.tiempo;
+    let frames = 0;
+    for (let i=0;i<=hz;i++) {
+      const dt = reloj(i*1000/hz,{limitarFps:true,fpsObjetivo:60});
+      if (dt !== null) { frames++; m.avanzarTiempo(dt); }
+    }
+    comprobar(frames === Math.min(60,hz)+1 && Math.abs(m.tiempo-inicio-1)<0.001, 'Tiempo a '+hz);
+  }
+  for (const nivel of ['Bajo','Medio','Alto','Ultra']) {
+    perfilGrafico(m.ajustes,nivel);
+    m.ajustes.graficos.cieloProcedural = nivel === 'Alto';
+    m.aplicarAjustes(); m.camaraDeJuego(); m.dibujar(m.camara,m.tiempo);
+    comprobar(m.renderer.info.render.triangles>1 && m.descartados && lejos.malla.visible, nivel);
+    comprobar(m.renderer.getContext().getError() === 0, 'WebGL '+nivel);
+  }
+  const tecla = code => document.body.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true,cancelable:true}));
+  tecla('Escape');
+  comprobar(m.pausado,'Pausa');
+  tecla('Escape');
+  comprobar(!m.pausado && m.objetoCercano()===objeto,'Reanudar');
+  tecla('KeyE'); tecla('Enter');
+  comprobar(document.querySelector('#glados-dialogo .texto').textContent==='Nota','Texto');
+  tecla('KeyE');
+  comprobar(!m.pausado,'Cerrar lectura');
+  m.parar();
+  comprobar(!errores.length,errores.join());
+  salida.textContent = `OK: ${total} paneles, 4 perfiles, reloj, pausa y lectura`;
+} catch (e) { salida.textContent = 'ERROR: '+e.stack; }
+</script>

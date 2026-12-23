@@ -186,6 +186,7 @@ export function perfilGrafico(a, nivel) {
   a.rendimiento.modoCalidad = nivel;
   a.vista.resolucion = [0.7,0.85,1,1][i];
   a.vista.sombras = i > 0;
+  Object.assign(a.graficos, { anisotropia: [1,4,8,16][i], filtroTextura: i ? 'anisotropico' : 'bilinear', mipmaps: true });
   Object.assign(a.graficos, { sombraTam: [512,1024,2048,4096][i], dprMax: [1,1,1.5,2][i], sombraTipo: i < 2 ? 'pcf' : 'suave' });
   Object.assign(a.efectos, { bloom: i >= 2, fuerza: 0.25, ssao: i === 3, dof: false, fxaa: true });
   Object.assign(a.reflejos, { espejo: false, ssr: i === 3 });
@@ -232,7 +233,9 @@ export async function crearMotor(contenedor) {
   espejo.rotation.x = -Math.PI / 2;
   espejo.position.y = 0.01;
   espejo.visible = false;
-  escena.add(sol, ambiente, suelo, rejilla, espejo);
+  const focoSolar = new THREE.Group();
+  focoSolar.add(sol, sol.target);
+  escena.add(focoSolar, ambiente, suelo, rejilla, espejo);
 
   // Personaje
   const caja = (w, h, d, color) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), new THREE.MeshStandardMaterial({ color }));
@@ -285,7 +288,7 @@ export async function crearMotor(contenedor) {
       if (posterizar > 1.0) { float p = floor(posterizar); rgb = floor(rgb * p) / p; }
       rgb = mix(rgb, rgb * tinte, clamp(tinteFuerza,0.0,1.0));
       if (scanlines > 0.0) { float s = sin((vUv.y + tiempo*0.02) * 800.0) * 0.5 + 0.5; rgb *= 1.0 - s * scanlines * 0.25; }
-      gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
+      gl_FragColor = vec4(max(rgb,vec3(0.0)), c.a); }`
   });
   const ssr = new SSRPass({ renderer, scene: escena, camera: camara, width: innerWidth || 1, height: innerHeight || 1, groundReflector: null, selects: null });
   ssr.opacity = 0.35; ssr.maxDistance = 20; ssr.thickness = 0.1; ssr.infiniteThick = false; ssr.bouncing = false; ssr.blur = true;
@@ -516,11 +519,38 @@ export async function crearMotor(contenedor) {
     // Al jugar solo se pisa el giro si cambia el dato, para respetar lo que hagan los scripts
     const giroDato = o.rot.join();
     if (!jugando || o.rotVista !== giroDato) { o.malla.rotation.set(...o.rot); o.rotVista = giroDato; }
-    o.huella = huella(o);
+    // Comparar valores directamente evita crear cadenas por objeto y paso de física.
+    const h = o.huella = {};
+    for (const k of camposFisica) h[k] = o[k];
+    h.rot = o.rot.slice();
     cajasMapa(o);
   }
   const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot, o.colision, o.mapa].join();
+  const camposFisica = ['x','y','z','ancho','alto','fondo','activo','solido','dinamico','colision','mapa','gravedad','rebote','friccion','masa'];
+  function cambioFisico(o) {
+    const h = o.huella;
+    if (!h?.rot) return true;
+    for (const k of camposFisica) if (o[k] !== h[k]) return true;
+    return h.rot[0] !== o.rot[0] || h.rot[1] !== o.rot[1] || h.rot[2] !== o.rot[2];
+  }
 
+  const maxAniso = Math.max(1, renderer.capabilities.getMaxAnisotropy());
+  function filtrar(t) {
+    if (!t || t.isCompressedTexture || t.isVideoTexture || t.mipmaps?.length) return;
+    const { filtroTextura: filtro, mipmaps, anisotropia } = ajustes.graficos;
+    const mag = filtro === 'nearest' ? THREE.NearestFilter : THREE.LinearFilter;
+    const min = !mipmaps ? mag : filtro === 'nearest' ? THREE.NearestMipmapNearestFilter
+      : filtro === 'bilinear' ? THREE.LinearMipmapNearestFilter : THREE.LinearMipmapLinearFilter;
+    const aniso = filtro === 'anisotropico' && mipmaps ? Math.min(maxAniso, +anisotropia || 1) : 1;
+    if (t.magFilter === mag && t.minFilter === min && t.anisotropy === aniso && t.generateMipmaps === mipmaps) return;
+    Object.assign(t, { magFilter: mag, minFilter: min, anisotropy: aniso, generateMipmaps: mipmaps });
+    t.needsUpdate = true;
+  }
+  function filtrarMaterial(mat) {
+    if (Array.isArray(mat)) return mat.forEach(filtrarMaterial);
+    if (!mat) return;
+    for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','alphaMap']) filtrar(mat[k]);
+  }
   const _texImagen = new Map();
   function texturaImagen(src, clave = src) {
     if (_texImagen.has(clave)) return _texImagen.get(clave);
@@ -544,19 +574,21 @@ export async function crearMotor(contenedor) {
     m.side = ['tubo', 'semiesfera'].includes(o.forma) ? THREE.DoubleSide : THREE.FrontSide;
     m.clearcoat = o.barniz; m.transmission = o.transmision; m.ior = o.ior; m.thickness = o.transmision;
     m.iridescence = o.iridiscencia; m.sheen = o.terciopelo; m.emissiveIntensity = o.brilloEmision;
-    const clave = [o.textura, o.textura === 'imagen' ? o.imagenData?.length : ''].join();
+    const clave = o.textura === 'imagen' ? o.imagenData : o.textura;
     if (o.malla.userData.claveTextura !== clave) {
       o.malla.userData.claveTextura = clave;
+      m.map?.dispose();
       m.map = null;
       if (o.textura === 'imagen' && o.imagenData) {
-        m.map = texturaImagen(o.imagenData);
-      } else if (o.textura !== 'ninguna' && o.textura !== 'imagen') m.map = dibujarTextura(o.textura);
+        m.map = texturaImagen(o.imagenData).clone();
+      } else if (o.textura !== 'ninguna' && o.textura !== 'imagen') m.map = dibujarTextura(o.textura).clone();
     }
     if (m.map) {
       m.map.wrapS = m.map.wrapT = THREE.RepeatWrapping;
       m.map.repeat.set(o.repetir, o.repetir);
       m.map.rotation = o.texGiro;
       m.map.offset.set(o.texX, o.texY);
+      filtrar(m.map);
     }
     m.bumpMap = m.map; m.bumpScale = o.relieve;
     m.needsUpdate = true;
@@ -571,7 +603,14 @@ export async function crearMotor(contenedor) {
         if (!n.isMesh) return;
         n.castShadow = n.receiveShadow = o.sombra;
         n.visible = o.visible;
+        filtrarMaterial(n.material);
+        if (sinCambios && n.userData.materialOriginal) {
+          for (const mat of [].concat(n.material)) if (!mat.userData._compartido) mat.dispose();
+          n.material = n.userData.materialOriginal;
+          delete n.userData.materialOriginal;
+        }
         if (sinCambios) return;
+        n.userData.materialOriginal ??= n.material;
         // Si se va a modificar un material compartido, se clona para no afectar otras piezas
         const aplicarA = (mat) => {
           if (!mat) return mat;
@@ -601,6 +640,7 @@ export async function crearMotor(contenedor) {
       });
     }
 
+    delete o.malla.userData._sombraActiva;
     o.malla.castShadow = o.malla.receiveShadow = o.sombra;
     o.malla.visible = o.activo && !o.oculto && (o.forma === 'vacio' ? false : o.visible);
     let luz = o.malla.userData.luz;
@@ -669,6 +709,7 @@ export async function crearMotor(contenedor) {
     o.malla.userData.luz?.removeFromParent();
     // No disponer geometrías ni texturas compartidas (cache de formas/texturas/modelos)
     if (![..._geoCache.values()].includes(o.malla.geometry)) o.malla.geometry.dispose();
+    o.malla.material.map?.dispose();
     o.malla.material.dispose();
     // Solo disponer materiales propios (clonados para aplicar overrides); las geometrías se reutilizan
     const modelo = o.malla.getObjectByName('__modelo');
@@ -737,10 +778,16 @@ export async function crearMotor(contenedor) {
   const abiertos = new Map(), cargadorTex = new THREE.TextureLoader(gestorModelos), cargadorGltf = new GLTFLoader(gestorModelos),
     cargadorObj = new OBJLoader(gestorModelos), cargadorFbx = new FBXLoader(gestorModelos), cargadorStl = new STLLoader(gestorModelos);
   function abrirModelo(n) {
+    const datos = archivos[n];
+    const anterior = abiertos.get(n);
+    if (anterior?.datos === datos) return anterior.modelo;
     actualizarMapaTexturas();
-    const clave = n + archivos[n].length;
-    if (!abiertos.has(clave)) abiertos.set(clave, leerModelo(n));
-    return abiertos.get(clave);
+    const modelo = leerModelo(n).catch(error => {
+      if (abiertos.get(n)?.modelo === modelo) abiertos.delete(n);
+      throw error;
+    });
+    abiertos.set(n, { datos, modelo });
+    return modelo;
   }
   async function leerModelo(n) {
     const texto = !archivos[n].startsWith('data:');
@@ -854,9 +901,14 @@ export async function crearMotor(contenedor) {
   }
 
   // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
-  let claveAssets = '';
+  let claveAssets = '', filtroAnterior;
   function aplicarAjustes() {
     const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos, audio } = ajustes;
+    const filtro = [graficos.filtroTextura, graficos.mipmaps, graficos.anisotropia].join();
+    if (filtro !== filtroAnterior) {
+      for (const o of objetos) o.malla.traverse(n => filtrarMaterial(n.material));
+      filtroAnterior = filtro;
+    }
     for (const a of sonando) {
       a.muted = motor.silencio || audio.silencio;
       a.volume = Math.min(1, a.volumenBase * audio.maestro * (a.loop ? audio.musica : audio.efectos));
@@ -874,7 +926,7 @@ export async function crearMotor(contenedor) {
     sol.shadow.normalBias = graficos.sesgoNormal ?? 0.025;
     sol.shadow.bias = graficos.sesgo ?? -0.00015;
     const radio = graficos.radioSombras ?? 40;
-    Object.assign(sol.shadow.camera, { left: -radio, right: radio, top: radio, bottom: -radio });
+    Object.assign(sol.shadow.camera, { left: -radio, right: radio, top: radio, bottom: -radio, far: 4 * radio + 80 });
     sol.shadow.camera.updateProjectionMatrix();
     sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
     sol.shadow.radius = graficos.sombraSuave;
@@ -946,7 +998,7 @@ export async function crearMotor(contenedor) {
     if (clave !== claveAssets) {
       claveAssets = clave;
       const tSuelo = archivos[graficos.sueloImg] ? texturaImagen(archivos[graficos.sueloImg], 'suelo:' + graficos.sueloImg) : null;
-      if (tSuelo) { tSuelo.wrapS = tSuelo.wrapT = THREE.RepeatWrapping; tSuelo.repeat.set(20, 20); tSuelo.anisotropy = graficos.anisotropia ?? 8; }
+      if (tSuelo) { tSuelo.wrapS = tSuelo.wrapT = THREE.RepeatWrapping; tSuelo.repeat.set(20, 20); filtrar(tSuelo); }
       suelo.material.map = tSuelo; suelo.material.needsUpdate = true; color();
       const tCielo = archivos[graficos.cieloImg] ? texturaImagen(archivos[graficos.cieloImg], 'cielo:' + graficos.cieloImg) : null;
       if (tCielo) tCielo.mapping = THREE.EquirectangularReflectionMapping;
@@ -955,15 +1007,13 @@ export async function crearMotor(contenedor) {
     if (graficos.cieloProcedural) {
       cielo.visible = true;
       const u = cielo.material.uniforms;
-      u.turbidez.value = graficos.turbidez ?? 8;
+      u.turbidity.value = graficos.turbidez ?? 8;
       u.rayleigh.value = graficos.rayleigh ?? 2;
       u.mieCoefficient.value = graficos.mie ?? 0.005;
       u.mieDirectionalG.value = graficos.mieDir ?? 0.8;
       // Posición del sol en el cielo
-      const h = (ajustes.efectos?.hora ?? 14);
-      const phi = THREE.MathUtils.degToRad(90 - ((h - 6) / 12) * 90);
-      const theta = THREE.MathUtils.degToRad(180);
-      u.sunPosition.value.setFromSphericalCoords(1, Math.max(0.01, phi), theta);
+      const angulo = ((ajustes.efectos.hora ?? 14) - 6) * Math.PI / 12;
+      u.sunPosition.value.set(Math.cos(angulo), Math.sin(angulo), 0.4).normalize().multiplyScalar(450000);
       escena.background = null;
     } else {
       cielo.visible = false;
@@ -1212,7 +1262,7 @@ export async function crearMotor(contenedor) {
     seguirHijos(antes);
     // Limpieza de destruidos en un solo barrido
     for (let i = objetos.length - 1; i >= 0; i--) if (objetos[i].destruido) quitar(objetos[i]);
-    for (const o of objetos) if (!esFijo(o) && !o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
+    for (const o of objetos) if (!esFijo(o) && !o.dinamico && cambioFisico(o)) aplicarFisica(o);
     _dirTmp.set(_moveIntent.x, 0, _moveIntent.z);
     fisicas.paso(_dirTmp.x * _moveIntent.velocidad, _dirTmp.z * _moveIntent.velocidad,
       teclas.has('Space') || navigator.getGamepads?.()[0]?.buttons?.[0]?.pressed ? 1 : 0, dt);
@@ -1289,6 +1339,19 @@ export async function crearMotor(contenedor) {
     }
   }
   function renderizar(cam, reloj, efectos) {
+    // Mantener la cobertura de sombras cerca del jugador incluso lejos del origen.
+    if (sol.castShadow) {
+      const radio = sol.shadow.camera.right;
+      const centro = jugando && cam === camara ? personaje.position : cam.position;
+      const paso = Math.max(1, radio / 4);
+      const x = Math.round(centro.x / paso) * paso, z = Math.round(centro.z / paso) * paso;
+      const y = Math.round(centro.y / paso) * paso;
+      if (focoSolar.position.x !== x || focoSolar.position.y !== y || focoSolar.position.z !== z) {
+        focoSolar.position.set(x, y, z);
+        renderer.shadowMap.needsUpdate = true;
+      }
+      sol.position.setLength(2 * radio + 40);
+    }
     const sombrasDinamicas = (ajustes.rendimiento?.sombrasDinamicas ?? true);
     const autoSombras = !!jugando && sombrasDinamicas;
     if (renderer.shadowMap.autoUpdate !== autoSombras) renderer.shadowMap.autoUpdate = autoSombras;
@@ -1336,6 +1399,14 @@ export async function crearMotor(contenedor) {
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam; ssr.camera = cam;
+    for (const pass of [ssr, ssao]) {
+      if (!pass.enabled) continue;
+      const u = (pass === ssr ? ssr.ssrMaterial : ssao.ssaoMaterial).uniforms;
+      u.cameraNear.value = cam.near;
+      u.cameraFar.value = cam.far;
+      u.cameraProjectionMatrix.value.copy(cam.projectionMatrix);
+      u.cameraInverseProjectionMatrix.value.copy(cam.projectionMatrixInverse);
+    }
     composer.render();
   }
   function redimensionar(w, h) {

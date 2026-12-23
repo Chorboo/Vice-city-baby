@@ -112,6 +112,7 @@ export const ajustesPorDefecto = () => ({
   graficos: { tono: 'ACES', colorSol: '#ffdca8', ambiente: 0.55, colorAmbiente: '#9ea7ff', suelo: '#4d6a58', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
     umbral: 0.85, radio: 0.4, sueloImg: '', cieloImg: '', verSuelo: true,
     sombraTam: 2048, sombraTipo: 'suave', anisotropia: 8, dprMax: 2,
+    sesgoNormal: 0.025, sesgo: -0.00015, radioSombras: 40,
     cieloProcedural: false, turbidez: 8, rayleigh: 2, mie: 0.005, mieDir: 0.8,
     rejillaColor: '#7d7396', rejillaOpacidad: 0.45, filtroTextura: 'anisotropico', mipmaps: true,
     compresionTexturas: false, resolucionTextura: 2048, reflectionProbes: true, probeResolucion: 256,
@@ -160,6 +161,37 @@ function dibujarTextura(tipo) {
   return t;
 }
 
+// El límite regula la entrega de imágenes; la simulación usa tiempo transcurrido.
+export function crearReloj() {
+  let anterior, proximo, limite;
+  return (ahora, cfg, suspendido = false) => {
+    const fps = cfg.limitarFps ? Math.max(15, Math.min(240, +cfg.fpsObjetivo || 60)) : 0;
+    if (suspendido) { anterior = undefined; return null; }
+    if (anterior === undefined || limite !== fps) {
+      anterior = proximo = ahora;
+      limite = fps;
+    }
+    if (ahora + 0.1 < proximo) return null;
+    const dt = Math.max(0, ahora - anterior) / 1000;
+    anterior = ahora;
+    const periodo = 1000 / fps;
+    proximo = fps ? (ahora - proximo >= periodo ? ahora : proximo) + periodo : ahora;
+    return dt;
+  };
+}
+
+export function perfilGrafico(a, nivel) {
+  const i = ['Bajo','Medio','Alto','Ultra'].indexOf(nivel);
+  if (i < 0) return;
+  a.rendimiento.modoCalidad = nivel;
+  a.vista.resolucion = [0.7,0.85,1,1][i];
+  a.vista.sombras = i > 0;
+  Object.assign(a.graficos, { sombraTam: [512,1024,2048,4096][i], dprMax: [1,1,1.5,2][i], sombraTipo: i < 2 ? 'pcf' : 'suave' });
+  Object.assign(a.efectos, { bloom: i >= 2, fuerza: 0.25, ssao: i === 3, dof: false, fxaa: true });
+  Object.assign(a.reflejos, { espejo: false, ssr: i === 3 });
+  a.raytracing.previewSSR = false;
+}
+
 export async function crearMotor(contenedor) {
   const bytes = Uint8Array.from(atob(window.FISICAS_WASM), c => c.charCodeAt(0));
   const fisicas = (await WebAssembly.instantiate(bytes)).instance.exports;
@@ -170,15 +202,19 @@ export async function crearMotor(contenedor) {
   escena.fog = new THREE.FogExp2(0x202030, 0);
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
+  renderer.info.autoReset = false;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   contenedor.appendChild(renderer.domElement);
   const camara = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
   camara.position.set(0, 4, 8);
-  escena.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment()).texture;
+  const generador = new THREE.PMREMGenerator(renderer), sala = new RoomEnvironment();
+  escena.environment = generador.fromScene(sala).texture;
+  sala.dispose(); generador.dispose();
 
   const cielo = new Sky();
-  cielo.scale.setScalar(450000);
+  cielo.scale.setScalar(100);
+  cielo.frustumCulled = false;
   cielo.visible = false;
   escena.add(cielo);
 
@@ -249,11 +285,12 @@ export async function crearMotor(contenedor) {
       if (posterizar > 1.0) { float p = floor(posterizar); rgb = floor(rgb * p) / p; }
       rgb = mix(rgb, rgb * tinte, clamp(tinteFuerza,0.0,1.0));
       if (scanlines > 0.0) { float s = sin((vUv.y + tiempo*0.02) * 800.0) * 0.5 + 0.5; rgb *= 1.0 - s * scanlines * 0.25; }
-      gl_FragColor = vec4(clamp(rgb,0.0,1.0), c.a); }`
+      gl_FragColor = vec4(max(rgb,vec3(0.0)), c.a); }`
   });
   const ssr = new SSRPass({ renderer, scene: escena, camera: camara, width: innerWidth || 1, height: innerHeight || 1, groundReflector: null, selects: null });
   ssr.opacity = 0.35; ssr.maxDistance = 20; ssr.thickness = 0.1; ssr.infiniteThick = false; ssr.bouncing = false; ssr.blur = true;
-  composer.addPass(pasoRender); composer.addPass(ssao); composer.addPass(dof); composer.addPass(brillo); composer.addPass(aberracionPass); composer.addPass(ssr); composer.addPass(colorPass); composer.addPass(fxaa); composer.addPass(vineta); composer.addPass(granoPass); composer.addPass(new OutputPass());
+  // SSRPass genera su propio pase de color. Evitar dibujar la escena dos veces.
+  for (const pass of [pasoRender, ssr, ssao, dof, brillo, aberracionPass, colorPass, fxaa, vineta, granoPass, new OutputPass()]) composer.addPass(pass);
   ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false; ssr.enabled = false;
 
   const objetos = [];
@@ -270,7 +307,16 @@ export async function crearMotor(contenedor) {
     alEstado: () => {}, alCrearse: () => {}, alModelo: () => {}, alCarga: () => {}, alInteraccion: () => {},
     listo: () => cadena, get cargando() { return pendientes > 0; },
     get archivos() { return archivos; }, set archivos(a) { archivos = a; },
-    get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) { pausado = v; if (v) pararSonidos(); },
+    get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) {
+      if (pausado === v) return;
+      pausado = v; teclas.clear();
+      for (const a of sonando) {
+        if (v) { a.reanudar = !a.paused; a.pause(); }
+        else if (a.reanudar) a.play().catch(() => {});
+      }
+      if (audioCtx) (v ? audioCtx.suspend() : audioCtx.resume()).catch(() => {});
+      motor.alPausar?.(v);
+    },
     get estado() { return estado; }, get tiempo() { return tiempo; }
   };
 
@@ -284,7 +330,9 @@ export async function crearMotor(contenedor) {
     const vol = Math.min(1, volumen * (cfg.maestro ?? 1) * (cfg.efectos ?? 1));
     if (archivos[clip]) {
       const a = new Audio(archivos[clip]);
-      a.volume = vol; a.loop = bucle; a.muted = silencio;
+      a.volumenBase = volumen;
+      a.volume = Math.min(1, volumen * cfg.maestro * (bucle ? cfg.musica : cfg.efectos)); a.loop = bucle; a.muted = silencio;
+      a.onended = () => { const i = sonando.indexOf(a); if (i >= 0) sonando.splice(i, 1); };
       a.play().catch(() => {});
       sonando.push(a);
       return;
@@ -606,7 +654,7 @@ export async function crearMotor(contenedor) {
     escena.add(o.malla);
     objetos.push(o);
     delete o.listo;
-    colocarMarcadores();
+    if (esFijo(o)) colocarMarcadores();
     aplicarFisica(o); o.listo = true; aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
     if (o.modelo) encolar(o);
     motor.alCrearse(o);
@@ -808,7 +856,11 @@ export async function crearMotor(contenedor) {
   // Ajustes globales: mundo, cielo, cámara, gráficos y jugador
   let claveAssets = '';
   function aplicarAjustes() {
-    const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos } = ajustes;
+    const { mundo, vista, reflejos, raytracing, efectos, jugador, graficos, audio } = ajustes;
+    for (const a of sonando) {
+      a.muted = motor.silencio || audio.silencio;
+      a.volume = Math.min(1, a.volumenBase * audio.maestro * (a.loop ? audio.musica : audio.efectos));
+    }
     fisicas.mundo(mundo.gravedad, mundo.salto);
     fisicas.capsula(mundo.radio, mundo.altoCuerpo, mundo.escalon);
     fondo.set(vista.fondo); escena.fog.color.set(vista.nieblaColor ?? vista.fondo);
@@ -816,7 +868,14 @@ export async function crearMotor(contenedor) {
     else { escena.fog = new THREE.FogExp2(vista.nieblaColor ?? vista.fondo, vista.niebla); }
     renderer.toneMapping = tonos[graficos.tono] ?? THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = THREE.MathUtils.clamp(Number(vista.exposicion) || 1, 0.1, 1.5);
-    renderer.setPixelRatio(Math.min(graficos.dprMax ?? 2, (vista.resolucion ?? 1) * (window.devicePixelRatio || 1)));
+    ajustarResolucion(1);
+    renderer.shadowMap.enabled = !!vista.sombras;
+    renderer.shadowMap.needsUpdate = true;
+    sol.shadow.normalBias = graficos.sesgoNormal ?? 0.025;
+    sol.shadow.bias = graficos.sesgo ?? -0.00015;
+    const radio = graficos.radioSombras ?? 40;
+    Object.assign(sol.shadow.camera, { left: -radio, right: radio, top: radio, bottom: -radio });
+    sol.shadow.camera.updateProjectionMatrix();
     sol.castShadow = vista.sombras; sol.intensity = ajustes.sol; sol.color.set(graficos.colorSol);
     sol.shadow.radius = graficos.sombraSuave;
     const mapa = Math.max(256, Math.min(4096, Number(graficos.sombraTam) || 2048));
@@ -844,7 +903,8 @@ export async function crearMotor(contenedor) {
     // Vulkan no esté integrada en Electron, RT hardware se previsualiza con
     // SSR para que el ajuste no parezca roto ni deje la escena sin reflejos.
     const previewSSR = !!raytracing?.previewSSR && !!raytracing?.habilitado && raytracing?.backend !== 'Raster fallback';
-    ssr.enabled = !!reflejos.ssr || previewSSR;
+    ssr.enabled = !!reflejos.ssr || (previewSSR && raytracing.reflejos);
+    pasoRender.enabled = !ssr.enabled;
     ssr.opacity = reflejos.ssrFuerza ?? 0.45;
     ssr.maxDistance = reflejos.ssrMaxDist ?? 30;
     ssr.thickness = reflejos.ssrGrosor ?? 0.1;
@@ -895,15 +955,13 @@ export async function crearMotor(contenedor) {
     if (graficos.cieloProcedural) {
       cielo.visible = true;
       const u = cielo.material.uniforms;
-      u.turbidez.value = graficos.turbidez ?? 8;
+      u.turbidity.value = graficos.turbidez ?? 8;
       u.rayleigh.value = graficos.rayleigh ?? 2;
       u.mieCoefficient.value = graficos.mie ?? 0.005;
       u.mieDirectionalG.value = graficos.mieDir ?? 0.8;
       // Posición del sol en el cielo
-      const h = (ajustes.efectos?.hora ?? 14);
-      const phi = THREE.MathUtils.degToRad(90 - ((h - 6) / 12) * 90);
-      const theta = THREE.MathUtils.degToRad(180);
-      u.sunPosition.value.setFromSphericalCoords(1, Math.max(0.01, phi), theta);
+      const angulo = ((ajustes.efectos.hora ?? 14) - 6) * Math.PI / 12;
+      u.sunPosition.value.set(Math.cos(angulo), Math.sin(angulo), 0.4).normalize().multiplyScalar(450000);
       escena.background = null;
     } else {
       cielo.visible = false;
@@ -985,7 +1043,7 @@ export async function crearMotor(contenedor) {
     if (jugando) return true;
     if (pendientes) { motor.registrar('aviso', 'Espera a que terminen de cargar los modelos'); return false; }
     const escalaTiempo = Number(ajustes.mundo?.escalaTiempo);
-    if (!Number.isFinite(escalaTiempo) || escalaTiempo < 0.25) {
+    if (!Number.isFinite(escalaTiempo) || escalaTiempo <= 0) {
       ajustes.mundo.escalaTiempo = 1;
       motor.registrar('aviso', 'La escala de tiempo era demasiado baja; se restableció a 1x.');
     }
@@ -994,7 +1052,7 @@ export async function crearMotor(contenedor) {
       const usados = new Set(objetos.flatMap(o => o.scripts));
       porObjeto = objetos.flatMap(o => o.scripts.filter(n => n in archivos)
         .map(n => ({ o, ...compilar(n, ['objeto', 'dt', 'objetos', 'personaje', 'teclas', 'estado']) })));
-      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && !usados.has(n))
+      globales = Object.keys(archivos).filter(n => n.endsWith('.js') && n !== controladorJugador && !usados.has(n))
         .map(n => compilar(n, ['dt', 'objetos', 'personaje', 'teclas', 'estado']));
     } catch (e) { motor.registrar('error', 'Error de sintaxis en ' + e.message); return false; }
     tiempo = 0; cronometros = new Map();
@@ -1008,7 +1066,7 @@ export async function crearMotor(contenedor) {
   }
   function parar() {
     if (!jugando) return;
-    jugando = false; pausado = false; teclas.clear(); pararSonidos();
+    jugando = false; pararSonidos(); motor.pausado = false; teclas.clear(); motor.alParar?.();
     if (document.pointerLockElement) document.exitPointerLock();
     cargar(copia);
   }
@@ -1138,7 +1196,7 @@ export async function crearMotor(contenedor) {
     dt = Math.min(dt, 0.05) * (Number.isFinite(escala) && escala > 0 ? escala : 1);
     tiempo += dt;
     _padresSet.clear();
-    for (const o of objetos) if (o.padre) _padresSet.add(o.uid);
+    for (const o of objetos) if (o.padre) _padresSet.add(o.padre);
     const antes = [];
     for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
     const yo = objetos.find(o => o.tipo === 'jugador');
@@ -1189,27 +1247,70 @@ export async function crearMotor(contenedor) {
     } else if (camara.fov !== ajustes.fov) { camara.fov = ajustes.fov; camara.updateProjectionMatrix(); }
   }
 
-  // Sincroniza efectos visuales y dibuja con la cámara indicada
+  let escalaActual = 1, acumulado = 0, muestras = 0;
+  function ajustarResolucion(escala) {
+    escalaActual = escala;
+    acumulado = muestras = 0;
+    const ratio = Math.min(+ajustes.graficos.dprMax || 2, (+ajustes.vista.resolucion || 1) * (window.devicePixelRatio || 1)) * escala;
+    if (renderer.getPixelRatio() === ratio) return;
+    const tam = renderer.getSize(new THREE.Vector2());
+    renderer.setPixelRatio(ratio);
+    composer.setPixelRatio(ratio);
+    redimensionar(tam.x, tam.y);
+  }
+  motor.avanzarTiempo = dt => {
+    if (pausado || !jugando || dt <= 0) return;
+    const cfg = ajustes.rendimiento;
+    const duracion = Math.min(dt, 0.2);
+    const pasos = Math.ceil(duracion * Math.min(3, Math.max(1, +ajustes.mundo.escalaTiempo || 1)) / 0.05);
+    for (let i = 0; i < pasos && !pausado; i++) simular(duracion / pasos);
+    if (!cfg.calidadAdaptativa) return;
+    acumulado += dt; muestras++;
+    if (acumulado < 1) return;
+    const fps = muestras / acumulado;
+    acumulado = muestras = 0;
+    const meta = Math.min(cfg.fpsMinimo, cfg.limitarFps ? cfg.fpsObjetivo : 240);
+    const nueva = fps < meta * 0.93 ? Math.max(cfg.resolucionMinima, escalaActual - 0.1)
+      : fps > meta * 1.15 ? Math.min(1, escalaActual + 0.05) : escalaActual;
+    if (nueva !== escalaActual) ajustarResolucion(nueva);
+  };
+
+  const ocultados = [];
   function dibujar(cam, reloj, efectos = true) {
+    renderer.info.reset();
+    if (cielo.visible) cielo.position.copy(cam.position);
+    try { renderizar(cam, reloj, efectos); }
+    finally {
+      motor.descartados = ocultados.length;
+      for (const m of ocultados) m.visible = true;
+      ocultados.length = 0;
+    }
+  }
+  function renderizar(cam, reloj, efectos) {
     const sombrasDinamicas = (ajustes.rendimiento?.sombrasDinamicas ?? true);
     const autoSombras = !!jugando && sombrasDinamicas;
     if (renderer.shadowMap.autoUpdate !== autoSombras) renderer.shadowMap.autoUpdate = autoSombras;
     const perf = ajustes.rendimiento || {};
-    if (perf.cullingDistancia !== false && cam?.position) {
-      const limite = Math.max(10, +(perf.distanciaDibujado ?? 500));
-      const limite2 = limite * limite;
+    if (cam?.position) {
+      const limite = perf.cullingDistancia ? Math.max(10, +perf.distanciaDibujado || 500) : Infinity;
+      const sombraLimite = perf.cullingDistancia ? Math.max(10, +perf.sombrasDistancia || 150) : Infinity;
       for (const o of objetos) {
-        if (!o.malla || o.forma === 'vacio' || o.oculto || !o.activo) continue;
+        if (!o.malla.visible || esFijo(o) || o.forma === 'vacio') continue;
         // Three.js mantiene el frustum culling; este segundo límite evita que
         // mapas enormes acumulen miles de objetos lejanos en el pase.
         const dx = o.x - cam.position.x, dy = o.y - cam.position.y, dz = o.z - cam.position.z;
-        const dentro = dx * dx + dy * dy + dz * dz <= limite2;
-        o.malla.visible = !!o.visible && dentro;
+        const distancia2 = dx * dx + dy * dy + dz * dz;
+        const radio = Math.sqrt(o.ancho ** 2 + o.alto ** 2 + o.fondo ** 2) / 2;
+        if (distancia2 > (limite + radio) ** 2) {
+          ocultados.push(o.malla);
+          o.malla.visible = false;
+          continue;
+        }
         if (o.malla.userData.objeto) {
-          const sombraLimite = Math.max(10, +(perf.sombrasDistancia ?? 150));
-          const enRangoSombra = dx * dx + dy * dy + dz * dz <= sombraLimite * sombraLimite;
+          const enRangoSombra = distancia2 <= (sombraLimite + radio) ** 2;
           const sombraActiva = !!o.sombra && enRangoSombra;
           if (o.malla.userData._sombraActiva !== sombraActiva) {
+            renderer.shadowMap.needsUpdate = true;
             o.malla.userData._sombraActiva = sombraActiva;
             o.malla.traverse(n => {
               if (n.isMesh) { n.castShadow = sombraActiva; n.receiveShadow = sombraActiva; }
@@ -1225,15 +1326,22 @@ export async function crearMotor(contenedor) {
       if (ud.particulas) moverParticulas(o, reloj);
       if (ud.rotulo) moverRotulo(o);
     }
-    personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
+    personaje.visible = ajustes.jugador.visible && objetos.some(o => o.tipo === 'jugador' && o.activo && !o.oculto) && !(cam === camara && ajustes.jugador.primera);
     if (granoPass.enabled) granoPass.uniforms.tiempo.value = reloj;
     if (colorPass.enabled) colorPass.uniforms.tiempo.value = reloj;
     const e = ajustes.efectos;
-    const r = ajustes.reflejos;
-    const post = efectos && (e.bloom || e.ssao || e.dof || r.ssr || e.fxaa !== false || e.vineta !== false || e.grano || e.aberracion || e.brilloImg || (e.contraste ?? 1) !== 1 || (e.saturacion ?? 1) !== 1 || (e.posterizar ?? 0) > 1 || (e.scanlines ?? 0) > 0 || (e.tinteFuerza ?? 0) > 0 || (e.nitidez ?? 0) > 0);
+    const post = efectos && (e.bloom || e.ssao || e.dof || ssr.enabled || fxaa.enabled || vineta.enabled || granoPass.enabled || aberracionPass.enabled || colorPass.enabled);
     if (!post) return renderer.render(escena, cam);
     pasoRender.camera = cam;
     ssao.camera = cam; dof.camera = cam; ssr.camera = cam;
+    for (const pass of [ssr, ssao]) {
+      if (!pass.enabled) continue;
+      const u = (pass === ssr ? ssr.ssrMaterial : ssao.ssaoMaterial).uniforms;
+      u.cameraNear.value = cam.near;
+      u.cameraFar.value = cam.far;
+      u.cameraProjectionMatrix.value.copy(cam.projectionMatrix);
+      u.cameraInverseProjectionMatrix.value.copy(cam.projectionMatrixInverse);
+    }
     composer.render();
   }
   function redimensionar(w, h) {
@@ -1243,15 +1351,25 @@ export async function crearMotor(contenedor) {
     const pr = renderer.getPixelRatio();
     fxaa.material.uniforms['resolution'].value.set(1 / (w * pr), 1 / (h * pr));
     colorPass.uniforms.texel.value.set(1 / (w * pr), 1 / (h * pr));
-    ssao.setSize(w, h); dof.setSize(w, h); ssr.setSize(w, h);
     // El mapa de sombras solo se actualiza cuando la escena cambia (lo activa el editor)
     renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
   }
 
+  motor.objetoCercano = () => {
+    const p = personaje.position;
+    let cercano = null, mejor = Infinity;
+    for (const o of objetos) {
+      if (!o.interaccion || !o.activo || o.oculto || !o.visible || o.destruido) continue;
+      const d = Math.hypot(Math.max(0, Math.abs(o.x-p.x)-o.ancho/2),
+        Math.max(0, Math.abs(o.y-p.y-1)-o.alto/2), Math.max(0, Math.abs(o.z-p.z)-o.fondo/2));
+      if (d <= (+o.interaccion.distancia || 2.5) && d < mejor) { mejor = d; cercano = o; }
+    }
+    return cercano;
+  };
   const escribiendo = e => ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName);
   addEventListener('keydown', e => {
-    if (!jugando || escribiendo(e) || e.ctrlKey || e.metaKey) return;
+    if (!jugando || pausado || escribiendo(e) || e.ctrlKey || e.metaKey) return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     teclas.add(e.code);
     if (e.repeat || pausado) return;
@@ -1263,12 +1381,7 @@ export async function crearMotor(contenedor) {
       if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
     }
     if (e.code === 'KeyE') {
-      let cercano = null, mejor = Infinity;
-      for (const o of objetos) if (o.interaccion && o.visible !== false && !o.destruido) {
-        const distancia = Math.hypot(o.x - p.x, o.z - p.z);
-        const limite = Number(o.interaccion.distancia) || 2.5;
-        if (distancia <= limite && distancia < mejor) { cercano = o; mejor = distancia; }
-      }
+      const cercano = motor.objetoCercano();
       if (cercano) motor.alInteraccion(cercano.interaccion, cercano);
     }
     if (e.code === 'KeyE') for (const o of objetos) {
@@ -1281,7 +1394,7 @@ export async function crearMotor(contenedor) {
   addEventListener('keyup', e => teclas.delete(e.code));
   addEventListener('blur', () => teclas.clear());
   addEventListener('mousemove', e => {
-    if (!jugando || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
+    if (!jugando || pausado || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
     if (!document.pointerLockElement && e.buttons !== 1) return;
     const sens = ajustes.jugador.sensibilidad ?? 0.005;
     const inv = ajustes.jugador.invertirY ? -1 : 1;
@@ -1289,7 +1402,7 @@ export async function crearMotor(contenedor) {
     inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * sens * inv, 0.05, 1.2);
   });
   renderer.domElement.addEventListener('wheel', e => {
-    if (jugando) {
+    if (jugando && !pausado) {
       const min = ajustes.jugador.zoomMin ?? 2, max = ajustes.jugador.zoomMax ?? 30;
       ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, min, max);
     }
@@ -1303,17 +1416,16 @@ export async function crearMotor(contenedor) {
 
 export const textoHud = e => `Vida ${Math.ceil(e.vida)}   Puntos ${e.puntos}${e.ganado ? '   Nivel completado' : ''}${e.mensaje ? '\n' + e.mensaje : ''}`;
 
-// Arranque de un juego exportado (sin editor)
-export async function arrancarJugador() {
-  const motor = await crearMotor(document.body);
-  const hud = document.createElement('pre');
-  hud.style.cssText = 'position:fixed;left:12px;top:8px;margin:0;color:#fff;font:600 16px sans-serif;text-shadow:0 1px 3px #000';
-  document.body.append(hud);
+export function interfazJuego(motor, salir) {
   const estilo = document.createElement('style');
   estilo.textContent = `
     #glados-pausa,#glados-dialogo{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;background:rgba(5,8,15,.78);font:16px system-ui;color:#fff}
     #glados-pausa[hidden],#glados-dialogo[hidden]{display:none}
-    #glados-pausa .panel{width:min(560px,90vw);max-height:80vh;overflow:auto;background:#18202b;border:1px solid #53677e;border-radius:12px;padding:22px;box-shadow:0 20px 70px #000b}
+    #glados-pausa .panel{display:block;width:min(560px,90vw);max-height:80vh;overflow:auto;background:#18202b;border:1px solid #53677e;border-radius:12px;padding:22px;box-shadow:0 20px 70px #000b}
+    #glados-pausa button[aria-pressed=true],#pause-continuar{background:#345e86}
+    #glados-pausa input{accent-color:#7ed7ff;min-width:0}
+    #glados-dialogo .texto{white-space:pre-wrap;overflow:auto;max-height:40vh;overflow-wrap:anywhere}
+    #glados-leer{position:absolute;bottom:12%;left:50%;transform:translateX(-50%);background:#101622eb;color:white;padding:9px 16px;border-radius:6px;pointer-events:none;font:15px system-ui}
     #glados-pausa h1{margin:0 0 16px;font-size:26px} #glados-pausa nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
     #glados-pausa button,#glados-pausa select,#glados-pausa input{font:inherit;padding:8px;border-radius:5px;border:1px solid #5b6d80;background:#253244;color:#fff}
     #glados-pausa button{cursor:pointer} #glados-pausa button:hover{background:#36516c}
@@ -1330,7 +1442,7 @@ export async function arrancarJugador() {
   pausa.innerHTML = `<div class="panel"><h1>Juego pausado</h1><nav>
     <button data-tab="graficos">Gráficos</button><button data-tab="audio">Audio</button><button data-tab="controles">Controles</button>
   </nav><section data-panel="graficos"><div class="fila"><label>Calidad</label><select id="pause-calidad"><option>Bajo</option><option>Medio</option><option>Alto</option><option>Ultra</option></select></div>
-    <div class="fila"><label>Resolución interna</label><input id="pause-resolucion" type="range" min=".5" max="1" step=".05"></div>
+    <div class="fila"><label>Resolución interna</label><input id="pause-resolucion" type="range" min=".5" max="2" step=".05"></div>
     <div class="fila"><label>Bloom</label><input id="pause-bloom" type="checkbox"></div>
     <div class="fila"><label>SSR</label><input id="pause-ssr" type="checkbox"></div></section>
   <section data-panel="audio" hidden><div class="fila"><label>Volumen general</label><input id="pause-maestro" type="range" min="0" max="1" step=".01"></div>
@@ -1342,82 +1454,160 @@ export async function arrancarJugador() {
   const dialogo = document.createElement('div');
   dialogo.id = 'glados-dialogo'; dialogo.hidden = true;
   dialogo.innerHTML = '<div class="caja"><div class="nombre"></div><div class="texto"></div><div class="continuar">E / Enter para continuar</div></div>';
+  const aviso = document.createElement('div');
+  aviso.id = 'glados-leer'; aviso.hidden = true;
+  motor.renderer.domElement.parentElement.append(aviso);
   document.body.append(dialogo);
-  const pausarMenu = visible => { pausa.hidden = !visible; motor.pausado = visible; if (visible) document.exitPointerLock?.(); };
+  const actualizarAviso = () => {
+    const o = motor.jugando && !motor.pausado && motor.objetoCercano();
+    aviso.hidden = !o;
+    if (o) {
+      const texto = `E · Leer ${o.interaccion.nombre || o.nombre}`;
+      if (aviso.textContent !== texto) aviso.textContent = texto;
+    }
+  };
+  motor.actualizarAviso = actualizarAviso;
+  const pausarMenu = visible => {
+    pausa.hidden = !visible; motor.pausado = visible;
+    if (visible) { document.exitPointerLock?.(); pausa.querySelector('#pause-continuar').focus(); }
+    actualizarAviso();
+  };
+  const opciones = [];
+  function opcion(tab, etiqueta, seccion, clave, min, max, step) {
+    const fila = document.createElement('label'), control = document.createElement('input');
+    fila.className = 'fila';
+    const flag = min === undefined;
+    if (flag) control.type = 'checkbox';
+    else Object.assign(control, { type: 'range', min, max, step });
+    const texto = document.createElement('span');
+    const actualizar = () => {
+      const v = motor.ajustes[seccion][clave];
+      control[flag ? 'checked' : 'value'] = v;
+      texto.textContent = etiqueta + (flag ? '' : ` · ${v}`);
+    };
+    control.oninput = () => {
+      motor.ajustes[seccion][clave] = flag ? control.checked : +control.value;
+      actualizar();
+      motor.aplicarAjustes();
+    };
+    opciones.push(actualizar);
+    fila.append(texto, control);
+    pausa.querySelector(`[data-panel="${tab}"]`).append(fila);
+  }
+  opcion('graficos','Sombras','vista','sombras');
+  opcion('graficos','Oclusión ambiental','efectos','ssao');
+  opcion('graficos','Antialiasing FXAA','efectos','fxaa');
+  opcion('graficos','Exposición','vista','exposicion',0.1,1.5,0.05);
+  opcion('graficos','Limitar FPS','rendimiento','limitarFps');
+  opcion('graficos','FPS objetivo','rendimiento','fpsObjetivo',15,240,1);
+  opcion('graficos','Resolución adaptativa','rendimiento','calidadAdaptativa');
+  opcion('graficos','Mostrar FPS','depuracion','mostrarFps');
+  opcion('audio','Silencio','audio','silencio');
+  opcion('controles','Sensibilidad','jugador','sensibilidad',0.001,0.02,0.001);
+  opcion('controles','Invertir eje Y','jugador','invertirY');
+  opcion('controles','Primera persona','jugador','primera');
+  opcion('controles','FOV primera persona','jugador','fovPrimera',40,120,1);
+  opcion('controles','Mostrar HUD','jugabilidad','mostrarHud');
   const actualizarMenu = () => {
     const a = motor.ajustes;
+    opciones.forEach(f => f());
     pausa.querySelector('#pause-calidad').value = a.rendimiento.modoCalidad;
     pausa.querySelector('#pause-resolucion').value = a.vista.resolucion;
     pausa.querySelector('#pause-bloom').checked = !!a.efectos.bloom;
-    pausa.querySelector('#pause-ssr').checked = !!a.reflejos.ssr;
+    pausa.querySelector('#pause-ssr').checked = !!a.reflejos.ssr || (a.raytracing.previewSSR && a.raytracing.habilitado && a.raytracing.reflejos && a.raytracing.backend !== 'Raster fallback');
     pausa.querySelector('#pause-maestro').value = a.audio.maestro;
     pausa.querySelector('#pause-musica').value = a.audio.musica;
     pausa.querySelector('#pause-efectos').value = a.audio.efectos;
   };
   const enlazar = (sel, aplicar) => pausa.querySelector(sel).addEventListener('input', e => { aplicar(e.target); motor.aplicarAjustes(); });
-  enlazar('#pause-calidad', e => motor.ajustes.rendimiento.modoCalidad = e.value);
+  enlazar('#pause-calidad', e => { perfilGrafico(motor.ajustes, e.value); actualizarMenu(); });
   enlazar('#pause-resolucion', e => motor.ajustes.vista.resolucion = +e.value);
   enlazar('#pause-bloom', e => motor.ajustes.efectos.bloom = e.checked);
-  enlazar('#pause-ssr', e => motor.ajustes.reflejos.ssr = e.checked);
+  enlazar('#pause-ssr', e => { motor.ajustes.raytracing.previewSSR = false; motor.ajustes.reflejos.ssr = e.checked; });
   enlazar('#pause-maestro', e => motor.ajustes.audio.maestro = +e.value);
   enlazar('#pause-musica', e => motor.ajustes.audio.musica = +e.value);
   enlazar('#pause-efectos', e => motor.ajustes.audio.efectos = +e.value);
   pausa.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    pausa.querySelectorAll('[data-tab]').forEach(t => t.setAttribute('aria-pressed', t === b));
     pausa.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== b.dataset.tab);
   });
   pausa.querySelector('#pause-continuar').onclick = () => pausarMenu(false);
-  pausa.querySelector('#pause-salir').onclick = () => location.reload();
+  pausa.querySelector('[data-tab]').click();
+  if (salir) pausa.querySelector('#pause-salir').textContent = 'Volver al editor';
+  pausa.querySelector('#pause-salir').onclick = salir || (() => location.reload());
   const alternarPausa = () => { actualizarMenu(); pausarMenu(pausa.hidden); };
   addEventListener('keydown', e => {
-    if (e.code === 'Escape' && motor.jugando) { e.preventDefault(); alternarPausa(); }
-  });
+    if (e.code !== 'Escape' || !motor.jugando) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (e.repeat) return;
+    if (dialogoActivo) { dialogoPos = dialogoTexto.length; cerrarDialogo(); }
+    else alternarPausa();
+  }, true);
   let dialogoActivo = false, dialogoTexto = '', dialogoPos = 0, dialogoTimer = 0;
   motor.alInteraccion = (cfg, objeto) => {
     if (dialogoActivo) { dialogoPos = dialogoTexto.length; return; }
+    motor.pausado = true; aviso.hidden = true;
     dialogoActivo = true; dialogoTexto = String(cfg.mensaje ?? cfg.texto ?? objeto.nombre);
     dialogoPos = 0; dialogo.querySelector('.nombre').textContent = cfg.nombre ?? objeto.nombre;
     dialogo.hidden = false;
     const escribir = () => {
       dialogo.querySelector('.texto').textContent = dialogoTexto.slice(0, dialogoPos);
-      if (dialogoPos < dialogoTexto.length) { dialogoPos++; dialogoTimer = setTimeout(escribir, 24); }
+      if (dialogoPos < dialogoTexto.length) dialogoTimer = setTimeout(() => { dialogoPos++; escribir(); }, 24);
     };
     clearTimeout(dialogoTimer); escribir();
   };
-  const cerrarDialogo = () => { if (!dialogoActivo) return false; if (dialogoPos < dialogoTexto.length) { dialogoPos = dialogoTexto.length; dialogo.querySelector('.texto').textContent = dialogoTexto; return true; } dialogoActivo = false; dialogo.hidden = true; return true; };
-  addEventListener('keydown', e => { if ((e.code === 'KeyE' || e.code === 'Enter') && cerrarDialogo()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
-  let textoEstado = '';
-  motor.alEstado = e => { textoEstado = textoHud(e); hud.textContent = textoEstado; };
+  const cerrarDialogo = () => {
+    clearTimeout(dialogoTimer);
+    if (dialogoPos < dialogoTexto.length) {
+      dialogoPos = dialogoTexto.length;
+      dialogo.querySelector('.texto').textContent = dialogoTexto;
+      return;
+    }
+    dialogoActivo = false; dialogo.hidden = true; motor.pausado = false;
+  };
+  addEventListener('keydown', e => {
+    if (!dialogoActivo || !['KeyE','Enter'].includes(e.code)) return;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (!e.repeat) cerrarDialogo();
+  }, true);
+  motor.alParar = () => {
+    clearTimeout(dialogoTimer);
+    dialogoActivo = false;
+    aviso.hidden = dialogo.hidden = pausa.hidden = true;
+  };
+}
+
+export async function arrancarJugador() {
+  const motor = await crearMotor(document.body);
+  interfazJuego(motor);
+  const hud = document.createElement('pre');
+  hud.style.cssText = 'position:fixed;left:12px;top:8px;margin:0;color:#fff;font:600 16px sans-serif;text-shadow:0 1px 3px #000;pointer-events:none';
+  document.body.append(hud);
   addEventListener('resize', () => motor.redimensionar(innerWidth, innerHeight));
   motor.cargar(document.getElementById('datos').textContent);
   motor.redimensionar(innerWidth, innerHeight);
   motor.rejilla.visible = false;
   await motor.listo();
-  motor.jugar();
-  let antes = performance.now();
-  let acum = 0;
+  if (!motor.jugar()) { hud.textContent = 'No se pudo iniciar el juego. Revisa los scripts.'; return; }
+  const medir = crearReloj();
   let fpsReal = 0, fpsMarca = performance.now(), fpsFrames = 0;
   motor.renderer.setAnimationLoop(ahora => {
-    const dt = Math.min(0.05, (ahora - antes) / 1000);
-    antes = ahora;
     const cfg = motor.ajustes?.rendimiento || {};
     const dep = motor.ajustes?.depuracion || {};
-    if ((cfg.pausaSegundoPlano || dep.pausaAlPerderFoco) && document.hidden) return;
-    if (cfg.limitarFps) {
-      acum += dt; const paso = 1 / Math.max(10, +cfg.fpsObjetivo || 60);
-      if (acum < paso) return; acum = Math.min(acum - paso, paso*2);
-      if (!motor.pausado) motor.simular(paso);
-    } else {
-      if (!motor.pausado) motor.simular(dt);
-    }
+    const dt = medir(ahora, cfg, (cfg.pausaSegundoPlano || dep.pausaAlPerderFoco) && document.hidden);
+    if (dt === null) return;
+    motor.avanzarTiempo(dt);
+    motor.actualizarAviso();
+    motor.rejilla.visible = false;
     motor.camaraDeJuego();
     motor.dibujar(motor.camara, motor.tiempo);
     fpsFrames++;
     if (ahora - fpsMarca >= 500) {
       fpsReal = fpsFrames * 1000 / (ahora - fpsMarca);
       fpsFrames = 0; fpsMarca = ahora;
-      if (motor.ajustes?.depuracion?.mostrarFps) {
-        hud.textContent = `${textoEstado}\nFPS ${fpsReal.toFixed(0)}${cfg.limitarFps ? ` / objetivo ${cfg.fpsObjetivo}` : ''}`;
-      }
     }
+    const texto = (motor.ajustes.jugabilidad.mostrarHud ? textoHud(motor.estado) : '') +
+      (dep.mostrarFps ? `\nFPS ${fpsReal.toFixed(0)}` : '');
+    if (hud.textContent !== texto) hud.textContent = texto;
   });
 }
