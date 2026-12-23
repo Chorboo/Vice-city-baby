@@ -472,6 +472,16 @@ ed.exportarAnimaciones = () => {
   ed.descargar('animaciones.json', JSON.stringify({ version:1, animaciones: datos }, null, 2), 'application/json');
   ed.avisar(`Animaciones exportadas (${datos.length} objeto(s)).`);
 };
+ed.importarClips = o => elegirFichero('.glb,.gltf,.fbx,.bvh', true, async archivos => {
+  for (const f of archivos) {
+    try {
+      if (!o || motor.jugando || !motor.objetos.includes(o)) throw Error('Selecciona un modelo completo fuera de la partida.');
+      const nombres = await motor.importarClips(o,f.name,await f.arrayBuffer());
+      ed.anotar('Importar animaciones'); ed.refrescar();
+      ed.avisar('Clips añadidos: '+nombres.join(', '));
+    } catch (e) { ed.avisar(e.message); motor.registrar('error',f.name+': '+e.message); }
+  }
+});
 ed.importarAnimaciones = () => elegirFichero('.json', false, async ([f]) => {
   try {
     const datos = JSON.parse(await leerArchivo(f, true));
@@ -492,7 +502,7 @@ const menus = {
     { titulo:'Proyecto', items:[['Nuevo proyecto...', ed.nuevoProyecto], ['Abrir proyecto...', ed.abrirProyecto], ['Pantalla de proyectos', ed.pantallaProyectos], ['Abrir carpeta del proyecto', () => window.disco?.ver()]] },
     { titulo:'Guardar', items:[['Guardar', ed.guardarAhora, 'Ctrl+S'], ['Guardar como...', ed.guardarComo], ['Guardar escena como...', () => ed.proyecto.guardarEscena()]] },
     { titulo:'Importar / Exportar', items:[['Importar archivos...', ed.importarArchivos], ['Importar modelo de Blender...', ed.importarBlender], ['Importar juego...', ed.importarJuego], ['Exportar juego (HTML)', ed.exportar], ['Exportar build para Steam (Linux)', ed.exportarSteam], ['Captura de pantalla', ed.captura], ['Exportar animaciones (.json)', ed.exportarAnimaciones], ['Importar animaciones (.json)', ed.importarAnimaciones]] },
-    { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena]] },
+    { titulo:'Escena', items:[['Nueva escena', ed.nuevaEscena],['Importar clips al modelo seleccionado (FBX, GLB, glTF, BVH)',()=>ed.importarClips(ed.activo)]] },
   ]),
   Editar: () => abrirVentanaMenu('Editar', [
     { titulo:'Historial', items:[['Deshacer', () => ed.deshacer(-1), 'Ctrl+Z'], ['Rehacer', () => ed.deshacer(1), 'Ctrl+Y'], ['Historial...', ed.verHistorial]] },

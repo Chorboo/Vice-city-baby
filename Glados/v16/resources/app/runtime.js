@@ -1,5 +1,7 @@
 // Motor de juego de Glados. Lo usan el editor y los juegos exportados.
 import * as THREE from 'three';
+import { clone as clonarEsqueleto } from 'three/addons/utils/SkeletonUtils.js';
+import { BVHLoader } from 'three/addons/loaders/BVHLoader.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
@@ -92,7 +94,12 @@ export function muestrear(clip, t) {
   return v;
 }
 
+export const accionesBase = () => ({
+  avanzar:['KeyW',12], retroceder:['KeyS',13], izquierda:['KeyA',14], derecha:['KeyD',15],
+  saltar:['Space',0], correr:['ShiftLeft',1], usar:['KeyE',2], disparar:['KeyQ',7], empujar:['KeyG',3]
+});
 export const ajustesPorDefecto = () => ({
+  entrada: { acciones: accionesBase(), zona: 0.18, indice: -1, flechas: true },
   mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1,
     unidades: 'metros', velocidadMaxima: 100, dormirFisicas: true, distanciaFisicas: 250 },
   vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
@@ -299,6 +306,38 @@ export async function crearMotor(contenedor) {
   const objetos = [];
   const ajustes = ajustesPorDefecto();
   const teclas = new Set();
+  const pulsadas = new Set(), soltadas = new Set(), botones = new Set();
+  const dispositivo = () => {
+    const pads = navigator.getGamepads?.() ?? [];
+    const i = ajustes.entrada.indice;
+    return i < 0 ? Array.from(pads).find(Boolean) : pads[i];
+  };
+  function eje(i) {
+    const v = dispositivo()?.axes[i] || 0, zona = ajustes.entrada.zona;
+    return Math.sign(v) * Math.max(0, Math.abs(v)-zona) / (1-zona);
+  }
+  const vinculo = (nombre,o) => o?.acciones?.[nombre] ?? ajustes.entrada.acciones[nombre] ?? [];
+  function activa(nombre,o) {
+    const [k,b] = vinculo(nombre,o);
+    return teclas.has(k) || botones.has(b);
+  }
+  function evento(lista,nombre,o) {
+    const [k,b] = vinculo(nombre,o);
+    return lista.has(k) || lista.has(b);
+  }
+  function limpiarEntrada() { teclas.clear(); pulsadas.clear(); soltadas.clear(); }
+  function leerMando() {
+    const pad = dispositivo();
+    for (let i=0; i<32; i++) {
+      const actual = !!pad?.buttons[i]?.pressed;
+      if (botones.has(i) === actual) continue;
+      if (actual) botones.add(i); else botones.delete(i);
+      if (actual && motor.alBoton?.(i)) continue;
+      if (pausado) continue;
+      (actual ? pulsadas : soltadas).add(i);
+      if (actual) ejecutarEntrada(i);
+    }
+  }
   let archivos = {};
   let jugando = false, pausado = false, copia = null, estado = {}, tiempo = 0, paso = 0;
   let porObjeto = [], globales = [], cronometros = new Map();
@@ -312,7 +351,7 @@ export async function crearMotor(contenedor) {
     get archivos() { return archivos; }, set archivos(a) { archivos = a; },
     get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) {
       if (pausado === v) return;
-      pausado = v; teclas.clear();
+      pausado = v; limpiarEntrada();
       for (const a of sonando) {
         if (v) { a.reanudar = !a.paused; a.pause(); }
         else if (a.reanudar) a.play().catch(() => {});
@@ -807,7 +846,7 @@ export async function crearMotor(contenedor) {
       if (!objetos.includes(o)) return;
       const h = o.pieza >= 0 ? (entero.userData.mallas ??= mallasDe(entero))[o.pieza] : null;
       if (o.pieza >= 0 && !h) return motor.registrar('aviso', 'El modelo ya no tiene la pieza de ' + o.nombre);
-      const m = h ? suelta(h) : entero.clone(true);   // la geometría horneada se reutiliza
+      const m = h ? suelta(h) : clonarEsqueleto(entero);
       if (!objetos.includes(o)) return;
       const limites = new THREE.Box3().setFromObject(m), t = limites.getSize(new THREE.Vector3()), c = limites.getCenter(new THREE.Vector3());
       const g = new THREE.Group();
@@ -838,10 +877,59 @@ export async function crearMotor(contenedor) {
       }
       aplicarFisica(o);
       aplicarAspecto(o);
+      if (!h) {
+        const clips = new Map((entero.animations ?? []).map((clip,i)=>[clip.name || `Clip ${i+1}`,clip]));
+        animadores.set(o,{raiz:m,clips,mezcla:new THREE.AnimationMixer(m)});
+        for (const clip of o.clipsExternos ?? []) clips.set(clip.name,THREE.AnimationClip.parse(clip));
+      }
       motor.alModelo(o);
     } catch (e) { motor.registrar('error', 'No se pudo cargar ' + o.modelo + ': ' + e.message); }
   }
 
+  const animadores = new WeakMap();
+  motor.clips = o => Array.from(animadores.get(o)?.clips.keys() ?? []);
+  motor.importarClips = async (o, nombre, datos) => {
+    const a = animadores.get(o);
+    if (!a) throw Error('Selecciona un modelo completo ya cargado.');
+    const ext = nombre.split('.').pop().toLowerCase();
+    let clips;
+    if (ext === 'bvh') clips = [new BVHLoader().parse(new TextDecoder().decode(datos)).clip];
+    else if (ext === 'fbx') clips = cargadorFbx.parse(datos,'').animations;
+    else clips = (await cargadorGltf.parseAsync(datos,'')).animations;
+    const nuevos = [];
+    for (const clip of clips) {
+      const pistas = clip.tracks.filter(t=>{
+        const {nodeName,propertyName} = THREE.PropertyBinding.parseTrackName(t.name);
+        const nodo = nodeName && THREE.PropertyBinding.findNode(a.raiz,nodeName);
+        return nodo && propertyName in nodo;
+      });
+      if (!pistas.length) continue;
+      const base = !clip.name || clip.name==='animation' ? nombre.replace(/\.\w+$/,'') : clip.name;
+      let n=base, i=2;
+      while (a.clips.has(n)) n=`${base} (${i++})`;
+      const compatible = new THREE.AnimationClip(n,clip.duration,pistas);
+      a.clips.set(n,compatible);
+      (o.clipsExternos ??= []).push(THREE.AnimationClip.toJSON(compatible));
+      nuevos.push(n);
+      if (pistas.length!==clip.tracks.length) motor.registrar('aviso',`${n}: ${pistas.length}/${clip.tracks.length} pistas compatibles`);
+    }
+    if (!nuevos.length) throw Error('No hay pistas compatibles. Comprueba los nombres de huesos y nodos.');
+    o.clipInicial = nuevos[0];
+    return nuevos;
+  };
+  function reproducir(o,nombre,bucle=true,velocidad=1,transicion=0.15) {
+    const a=animadores.get(o), clip=a?.clips.get(nombre);
+    if (!clip) return false;
+    const accion=a.mezcla.clipAction(clip);
+    if (a.actual===accion && accion.isRunning()) return true;
+    if (a.actual && a.actual!==accion) a.actual.fadeOut(transicion);
+    accion.reset().setEffectiveTimeScale(velocidad).setEffectiveWeight(1);
+    accion.setLoop(bucle?THREE.LoopRepeat:THREE.LoopOnce,bucle?Infinity:1);
+    accion.clampWhenFinished=!bucle;
+    accion.fadeIn(transicion).play();
+    a.actual=accion;
+    return true;
+  }
   // Las animaciones de Blender se muestrean y pasan al Animator de cada pieza
   function animacionesDe(modelo, malla, o) {
     const base = malla.matrixWorld.clone(), inversa = base.clone().invert(), salida = [];
@@ -1041,6 +1129,7 @@ export async function crearMotor(contenedor) {
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
     const base = ajustesPorDefecto();
+    ajustes.entrada = {...base.entrada,...d.entrada,acciones:{...base.entrada.acciones,...d.entrada?.acciones}};
     for (const k of ['mundo', 'vista', 'reflejos', 'raytracing', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion', 'rendimiento', 'interfaz', 'jugabilidad']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
@@ -1056,6 +1145,16 @@ export async function crearMotor(contenedor) {
     catch (e) { throw new Error(nombre + ': ' + e.message); }
   }
   const api = {
+    reproducir, clips: motor.clips,
+    detenerClip: o => animadores.get(o)?.mezcla.stopAllAction(),
+    accion: activa, pulsada: (n,o) => evento(pulsadas,n,o), soltada: (n,o) => evento(soltadas,n,o),
+    eje, boton: i => dispositivo()?.buttons[i]?.value ?? 0,
+    asignar: (o,n,k,b=-1) => { (o.acciones ??= {})[n] = [k,b]; },
+    vibrar: (ms=150,fuerza=0.5) => {
+      if (!ajustes.jugabilidad.vibracion) return;
+      const v = THREE.MathUtils.clamp(fuerza,0,1);
+      dispositivo()?.vibrationActuator?.playEffect?.('dual-rumble',{duration:THREE.MathUtils.clamp(ms,0,5000),strongMagnitude:v,weakMagnitude:v})?.catch(()=>{});
+    },
     registrar: (...a) => motor.registrar('info', a.join(' ')),
     aviso: (...a) => motor.registrar('aviso', a.join(' ')),
     buscar: nombre => objetos.find(o => o.nombre === nombre),
@@ -1072,15 +1171,15 @@ export async function crearMotor(contenedor) {
     controlarJugador: (o, dt) => {
       if (!o || o.tipo !== 'jugador') return;
       const mando = entradaMando(dt);
-      const t = k => teclas.has(k) ? 1 : 0;
-      const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
-      const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
+      const t = (n,k) => Number(activa(n,o) || (ajustes.entrada.flechas && teclas.has(k)));
+      const avance = t('avanzar','ArrowUp') - t('retroceder','ArrowDown') + mando.a;
+      const lado = t('derecha','ArrowRight') - t('izquierda','ArrowLeft') + mando.l;
       _dirTmp.set(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0,
         -Math.cos(giro) * avance - Math.sin(giro) * lado);
       if (_dirTmp.lengthSq() > 0) {
-        _dirTmp.normalize();
+        _dirTmp.clampLength(0,1);
         _moveIntent.x = _dirTmp.x; _moveIntent.z = _dirTmp.z;
-        _moveIntent.velocidad = teclas.has('ShiftLeft') || mando.corre
+        _moveIntent.velocidad = activa('correr',o)
           ? ajustes.jugador.correr : ajustes.jugador.andar;
         const objetivo = Math.atan2(_dirTmp.x, _dirTmp.z);
         const dif = Math.atan2(Math.sin(objetivo - personaje.rotation.y), Math.cos(objetivo - personaje.rotation.y));
@@ -1156,8 +1255,10 @@ export async function crearMotor(contenedor) {
     estado = { vida: ajustes.jugador.vida, puntos: 0, mensaje: '', ganado: false, inicio: null };
     giro = 0; inclinacion = 0.35;
     jugando = true; pausado = false;
+    limpiarEntrada(); botones.clear();
     if (ajustes.rendimiento.instancing && ajustes.rendimiento.agruparGeometria) prepararLotes();
     colocarEnInicio();
+    for (const o of objetos) if (o.clipInicial) reproducir(o,o.clipInicial,o.clipBucle!==false,o.clipVelocidad??1);
     for (const o of objetos) if (o.activo && o.audio?.alIniciar) sonar(o.audio.clip, o.audio.volumen, o.audio.bucle);
     motor.alEstado(estado);
     return true;
@@ -1280,12 +1381,9 @@ export async function crearMotor(contenedor) {
   }
 
   function entradaMando(dt) {
-    const g = navigator.getGamepads?.()[0];
-    if (!g) return { a: 0, l: 0, salta: false, corre: false };
-    const z = v => Math.abs(v) > 0.2 ? v : 0;
-    giro -= z(g.axes[2] ?? 0) * 2.4 * dt;
-    inclinacion = THREE.MathUtils.clamp(inclinacion + z(g.axes[3] ?? 0) * 1.8 * dt, 0.05, 1.2);
-    return { a: -z(g.axes[1]), l: z(g.axes[0]), salta: g.buttons[0]?.pressed, corre: g.buttons[1]?.pressed };
+    giro -= eje(2) * 2.4 * dt;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + eje(3) * 1.8 * dt * (ajustes.jugador.invertirY?-1:1), 0.05, 1.2);
+    return { a: -eje(1), l: eje(0) };
   }
 
   const _dirTmp = new THREE.Vector3();
@@ -1313,9 +1411,11 @@ export async function crearMotor(contenedor) {
     for (const o of objetos) if (!esFijo(o) && !o.dinamico && cambioFisico(o)) aplicarFisica(o);
     _dirTmp.set(_moveIntent.x, 0, _moveIntent.z);
     fisicas.paso(_dirTmp.x * _moveIntent.velocidad, _dirTmp.z * _moveIntent.velocidad,
-      teclas.has('Space') || navigator.getGamepads?.()[0]?.buttons?.[0]?.pressed ? 1 : 0, dt);
+      activa('saltar',yo) || api.pulsada('saltar',yo) ? 1 : 0, dt);
+    pulsadas.clear(); soltadas.clear();
     personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
     for (const o of objetos) {
+      if (o.activo && o.modelo) animadores.get(o)?.mezcla.update(dt);
       if (!o.dinamico || !o.activo) continue;
       o.x = fisicas.cx(o.id); o.y = fisicas.cy(o.id); o.z = fisicas.cz(o.id);
       o.malla.position.set(o.x, o.y, o.z);
@@ -1359,6 +1459,7 @@ export async function crearMotor(contenedor) {
     redimensionar(tam.x, tam.y);
   }
   motor.avanzarTiempo = dt => {
+    if (jugando) leerMando();
     if (pausado || !jugando || dt <= 0) return;
     const cfg = ajustes.rendimiento;
     const duracion = Math.min(dt, 0.2);
@@ -1491,26 +1592,33 @@ export async function crearMotor(contenedor) {
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
     teclas.add(e.code);
     if (e.repeat || pausado) return;
-    if (e.code === 'Space') sonar('salto', 0.2);
+    pulsadas.add(e.code);
+    ejecutarEntrada(e.code);
+  });
+  function ejecutarEntrada(codigo) {
+    const yo = objetos.find(o=>o.tipo==='jugador');
+    const es = n => vinculo(n,yo).includes(codigo);
+    if (es('saltar')) sonar('salto', 0.2);
     const p = personaje.position, x = Math.sin(personaje.rotation.y), z = Math.cos(personaje.rotation.y);
-    if (e.code === 'KeyQ' && ajustes.jugador.disparo) {
+    if (es('disparar') && ajustes.jugador.disparo) {
       const b = crear({ nombre: 'Bala', forma: 'esfera', x: p.x + x, y: p.y + 1.3, z: p.z + z, ancho: 0.4, alto: 0.4, fondo: 0.4,
         dinamico: true, color: '#ffcc33', masa: 0.5, vidaUtil: 6 });
       if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
     }
-    if (e.code === 'KeyE') {
+    if (es('usar')) {
       const cercano = motor.objetoCercano();
       if (cercano) motor.alInteraccion(cercano.interaccion, cercano);
     }
-    if (e.code === 'KeyE') for (const o of objetos) {
+    if (es('usar')) for (const o of objetos) {
       if (Math.hypot(Math.max(0, Math.abs(o.x - p.x) - o.ancho / 2), Math.max(0, Math.abs(o.z - p.z) - o.fondo / 2)) > 1.5) continue;
       for (const clip of o.anims ?? []) if (clip.inicio === 'usar') (o.relojes ??= {})[clip.nombre] = 0;
     }
-    if (e.code === 'KeyG' && ajustes.jugador.empuje) for (const o of objetos)
+    if (es('empujar') && ajustes.jugador.empuje) for (const o of objetos)
       if (o.dinamico && Math.hypot(o.x - p.x, o.z - p.z) < 5) fisicas.lanzar(o.id, x * 12, 8, z * 12);
-  });
-  addEventListener('keyup', e => teclas.delete(e.code));
-  addEventListener('blur', () => teclas.clear());
+  }
+  motor.uso = () => vinculo('usar',objetos.find(o=>o.tipo==='jugador'));
+  addEventListener('keyup', e => { if (teclas.delete(e.code)) soltadas.add(e.code); });
+  addEventListener('blur', limpiarEntrada);
   addEventListener('mousemove', e => {
     if (!jugando || pausado || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
     if (!document.pointerLockElement && e.buttons !== 1) return;
@@ -1566,7 +1674,7 @@ export function interfazJuego(motor, salir) {
   <section data-panel="audio" hidden><div class="fila"><label>Volumen general</label><input id="pause-maestro" type="range" min="0" max="1" step=".01"></div>
     <div class="fila"><label>Música</label><input id="pause-musica" type="range" min="0" max="1" step=".01"></div>
     <div class="fila"><label>Efectos</label><input id="pause-efectos" type="range" min="0" max="1" step=".01"></div></section>
-  <section data-panel="controles" hidden><p><b>WASD / flechas</b> mover · <b>Shift</b> correr · <b>Espacio</b> saltar · <b>E</b> interactuar · <b>Esc</b> pausar</p></section>
+  <section data-panel="controles" hidden><p id="asignaciones"></p></section>
   <div class="acciones"><button id="pause-salir">Reiniciar juego</button><button id="pause-continuar">Continuar</button></div></div>`;
   document.body.append(pausa);
   const dialogo = document.createElement('div');
@@ -1580,7 +1688,7 @@ export function interfazJuego(motor, salir) {
     const o = motor.jugando && !motor.pausado && motor.objetoCercano();
     aviso.hidden = !o;
     if (o) {
-      const texto = `E · Leer ${o.interaccion.nombre || o.nombre}`;
+      const texto = `${etiquetaUso()} · Leer ${o.interaccion.nombre || o.nombre}`;
       if (aviso.textContent !== texto) aviso.textContent = texto;
     }
   };
@@ -1626,7 +1734,10 @@ export function interfazJuego(motor, salir) {
   opcion('controles','Primera persona','jugador','primera');
   opcion('controles','FOV primera persona','jugador','fovPrimera',40,120,1);
   opcion('controles','Mostrar HUD','jugabilidad','mostrarHud');
+  const etiquetaUso = () => motor.uso().map((v,i)=>i ? (v>=0?'B'+v:'') : v.replace(/^Key/,'')).filter(Boolean).join(' / ');
   const actualizarMenu = () => {
+    pausa.querySelector('#asignaciones').textContent = Object.entries(motor.ajustes.entrada.acciones)
+      .map(([n,[k,b]])=>`${n}: ${k || '—'}${b>=0?' / B'+b:''}`).join(' · ');
     const a = motor.ajustes;
     opciones.forEach(f => f());
     pausa.querySelector('#pause-calidad').value = a.rendimiento.modoCalidad;
@@ -1665,6 +1776,7 @@ export function interfazJuego(motor, salir) {
   motor.alInteraccion = (cfg, objeto) => {
     if (dialogoActivo) { dialogoPos = dialogoTexto.length; return; }
     motor.pausado = true; aviso.hidden = true;
+    dialogo.querySelector('.continuar').textContent = etiquetaUso() + ' / Enter para continuar';
     dialogoActivo = true; dialogoTexto = String(cfg.mensaje ?? cfg.texto ?? objeto.nombre);
     dialogoPos = 0; dialogo.querySelector('.nombre').textContent = cfg.nombre ?? objeto.nombre;
     dialogo.hidden = false;
@@ -1684,10 +1796,15 @@ export function interfazJuego(motor, salir) {
     dialogoActivo = false; dialogo.hidden = true; motor.pausado = false;
   };
   addEventListener('keydown', e => {
-    if (!dialogoActivo || !['KeyE','Enter'].includes(e.code)) return;
+    if (!dialogoActivo || ![motor.uso()[0],'Enter'].includes(e.code)) return;
     e.preventDefault(); e.stopImmediatePropagation();
     if (!e.repeat) cerrarDialogo();
   }, true);
+  motor.alBoton = i => {
+    if (dialogoActivo && (i === motor.uso()[1] || i === 0)) { cerrarDialogo(); return true; }
+    if (!dialogoActivo && i === 9) { alternarPausa(); return true; }
+    return false;
+  };
   motor.alParar = () => {
     clearTimeout(dialogoTimer);
     dialogoActivo = false;
