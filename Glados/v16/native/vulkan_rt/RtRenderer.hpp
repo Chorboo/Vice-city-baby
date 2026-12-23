@@ -48,6 +48,8 @@ struct RendererConfig {
   float focal = 1.7f;
   bool shadows = true;
   float bounces = 0, distance = 80;
+  int dlss = 0;
+  float renderScale = 1;
 };
 
 class RtRenderer {
@@ -143,6 +145,19 @@ private:
   VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
   VkFormat swapchainFormat_ = VK_FORMAT_B8G8R8A8_UNORM;
   VkExtent2D extent_{};
+  VkExtent2D internal_{};
+  struct Target {
+    VkImage image{};
+    VkDeviceMemory memory{};
+    VkImageView view{};
+  };
+  Target depth_, motion_, resolved_;
+  struct Upscaler;
+  Upscaler* upscaler_ = nullptr;
+  unsigned sampleIndex_ = 0;
+  void updateImages();
+  void initUpscaler();
+  void evaluateUpscaler(VkCommandBuffer command, float x, float y);
   std::vector<VkImage> swapchainImages_;
   std::vector<VkImageView> swapchainViews_;
   std::vector<bool> swapchainInitialized_;

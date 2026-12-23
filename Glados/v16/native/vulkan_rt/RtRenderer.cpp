@@ -13,8 +13,89 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#ifdef GLADOS_DLSS
+#include <nvsdk_ngx_vk.h>
+#include <nvsdk_ngx_helpers_vk.h>
+#include <filesystem>
+#endif
 
 namespace glados::vkrt {
+struct RtRenderer::Upscaler {
+#ifdef GLADOS_DLSS
+  NVSDK_NGX_Parameter* params{};
+  NVSDK_NGX_Handle* feature{};
+  NVSDK_NGX_PerfQuality_Value quality{};
+  static void check(NVSDK_NGX_Result r,const char* stage) {
+    if (NVSDK_NGX_FAILED(r)) throw std::runtime_error(std::string("DLSS ")+stage+": "+std::to_string(unsigned(r)));
+  }
+#endif
+};
+
+void RtRenderer::initUpscaler() {
+  internal_={std::max(1u,unsigned(extent_.width*config_.renderScale)),std::max(1u,unsigned(extent_.height*config_.renderScale))};
+  if (!config_.dlss) return;
+#ifdef GLADOS_DLSS
+  if (!upscaler_) {
+    upscaler_=new Upscaler{};
+    const auto root=std::filesystem::path(GLADOS_DLSS);
+    const auto dir=(root/"lib/Linux_x86_64/rel").wstring();
+    const wchar_t* path=dir.c_str();
+    NVSDK_NGX_FeatureCommonInfo info{};
+    info.PathListInfo={&path,1};
+    Upscaler::check(NVSDK_NGX_VULKAN_Init_with_ProjectID("a37fe305-9849-45f2-b2e1-498d5dd39784",
+      NVSDK_NGX_ENGINE_TYPE_CUSTOM,"16.0",root.wstring().c_str(),instance_,physicalDevice_,device_,
+      vkGetInstanceProcAddr,vkGetDeviceProcAddr,&info),"NGX init");
+    Upscaler::check(NVSDK_NGX_VULKAN_GetCapabilityParameters(&upscaler_->params),"capabilities");
+    int available=0;
+    upscaler_->params->Get(NVSDK_NGX_Parameter_SuperSampling_Available,&available);
+    if(!available) throw std::runtime_error("DLSS Super Resolution no disponible en NGX");
+  }
+  auto& u=*upscaler_;
+  u.quality=config_.dlss==1 ? NVSDK_NGX_PerfQuality_Value_MaxQuality :
+    config_.dlss==2 ? NVSDK_NGX_PerfQuality_Value_Balanced : NVSDK_NGX_PerfQuality_Value_MaxPerf;
+  unsigned maxW,maxH,minW,minH;
+  float sharp;
+  Upscaler::check(NGX_DLSS_GET_OPTIMAL_SETTINGS(u.params,extent_.width,extent_.height,u.quality,
+    &internal_.width,&internal_.height,&maxW,&maxH,&minW,&minH,&sharp),"settings");
+  if (!internal_.width || !internal_.height) throw std::runtime_error("Resolución DLSS no compatible");
+  NVSDK_NGX_DLSS_Create_Params params{};
+  params.Feature.InWidth=internal_.width; params.Feature.InHeight=internal_.height;
+  params.Feature.InTargetWidth=extent_.width; params.Feature.InTargetHeight=extent_.height;
+  params.Feature.InPerfQualityValue=u.quality;
+  params.InFeatureCreateFlags=NVSDK_NGX_DLSS_Feature_Flags_MVLowRes|NVSDK_NGX_DLSS_Feature_Flags_IsHDR|
+    NVSDK_NGX_DLSS_Feature_Flags_AutoExposure;
+  auto cmd=beginOneShot();
+  Upscaler::check(NGX_VULKAN_CREATE_DLSS_EXT1(device_,cmd,1,1,&u.feature,u.params,&params),"create");
+  endOneShot(cmd);
+#else
+  throw std::runtime_error("Este ejecutable no incluye DLSS");
+#endif
+}
+
+void RtRenderer::evaluateUpscaler(VkCommandBuffer cmd,float x,float y) {
+#ifdef GLADOS_DLSS
+  auto resource=[](VkImageView view,VkImage image,VkExtent2D size,VkFormat format,bool write=false){
+    return NVSDK_NGX_Create_ImageView_Resource_VK(view,image,{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1},
+      format,size.width,size.height,write);
+  };
+  auto color=resource(outputView_,outputImage_,internal_,VK_FORMAT_R16G16B16A16_SFLOAT);
+  auto depth=resource(depth_.view,depth_.image,internal_,VK_FORMAT_R32_SFLOAT);
+  auto mv=resource(motion_.view,motion_.image,internal_,VK_FORMAT_R16G16_SFLOAT);
+  auto target=resource(resolved_.view,resolved_.image,extent_,VK_FORMAT_R16G16B16A16_SFLOAT,true);
+  NVSDK_NGX_VK_DLSS_Eval_Params params{};
+  params.Feature.pInColor=&color;
+  params.Feature.pInOutput=&target;
+  params.pInDepth=&depth;
+  params.pInMotionVectors=&mv;
+  params.InJitterOffsetX=x; params.InJitterOffsetY=y;
+  params.InReset=sampleIndex_==0;
+  params.InMVScaleX=params.InMVScaleY=1.f;
+  params.InPreExposure=params.InExposureScale=1.f;
+  params.InRenderSubrectDimensions={internal_.width,internal_.height};
+  Upscaler::check(NGX_VULKAN_EVALUATE_DLSS_EXT(cmd,upscaler_->feature,upscaler_->params,&params),"evaluate");
+  if (!sampleIndex_) std::cerr<<"DLSS SR: "<<internal_.width<<"x"<<internal_.height<<" -> "<<extent_.width<<"x"<<extent_.height<<'\n';
+#endif
+}
 namespace {
 
 PFN_vkGetBufferDeviceAddressKHR pfnGetBufferDeviceAddress = nullptr;
@@ -109,6 +190,13 @@ RtRenderer::~RtRenderer() {
   if (device_ != VK_NULL_HANDLE) vkDeviceWaitIdle(device_);
   destroySceneResources();
   destroySwapchainResources();
+#ifdef GLADOS_DLSS
+  if(upscaler_) {
+    NVSDK_NGX_VULKAN_DestroyParameters(upscaler_->params);
+    NVSDK_NGX_VULKAN_Shutdown1(device_);
+    delete upscaler_;
+  }
+#endif
   for (auto& frame : frames_) {
     vkDestroyFence(device_, frame.fence, nullptr);
     vkDestroySemaphore(device_, frame.imageAvailable, nullptr);
@@ -478,12 +566,15 @@ void RtRenderer::createCommandResources() {
 }
 
 void RtRenderer::createOutputImages() {
+  initUpscaler();
+  sampleIndex_=0;
   if (linearSampler_) vkDestroySampler(device_, linearSampler_, nullptr);
-  auto createImage = [&](VkImage& image, VkDeviceMemory& memory, VkImageView& view) {
+  auto createImage = [&](VkImage& image, VkDeviceMemory& memory, VkImageView& view, VkExtent2D size,
+                         VkFormat format=VK_FORMAT_R16G16B16A16_SFLOAT) {
     VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
     info.imageType = VK_IMAGE_TYPE_2D;
-    info.format = VK_FORMAT_R16G16B16A16_SFLOAT;
-    info.extent = {extent_.width, extent_.height, 1};
+    info.format = format;
+    info.extent = {size.width, size.height, 1};
     info.mipLevels = 1; info.arrayLayers = 1;
     info.samples = VK_SAMPLE_COUNT_1_BIT;
     info.tiling = VK_IMAGE_TILING_OPTIMAL;
@@ -497,10 +588,14 @@ void RtRenderer::createOutputImages() {
     allocation.memoryTypeIndex = findMemoryType(req.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
     check(vkAllocateMemory(device_, &allocation, nullptr, &memory), "vkAllocateMemory");
     check(vkBindImageMemory(device_, image, memory, 0), "vkBindImageMemory");
-    view = makeImageView(device_, image, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_ASPECT_COLOR_BIT);
+    view = makeImageView(device_, image, format, VK_IMAGE_ASPECT_COLOR_BIT);
   };
-  createImage(outputImage_, outputMemory_, outputView_);
-  createImage(historyImage_, historyMemory_, historyView_);
+  createImage(outputImage_, outputMemory_, outputView_,internal_);
+  const VkExtent2D single{1,1};
+  createImage(historyImage_, historyMemory_, historyView_,upscaler_?single:internal_);
+  createImage(depth_.image,depth_.memory,depth_.view,upscaler_?internal_:single,VK_FORMAT_R32_SFLOAT);
+  createImage(motion_.image,motion_.memory,motion_.view,upscaler_?internal_:single,VK_FORMAT_R16G16_SFLOAT);
+  if(upscaler_) createImage(resolved_.image,resolved_.memory,resolved_.view,extent_);
   outputInitialized_ = false;
   historyInitialized_ = false;
   VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -508,20 +603,12 @@ void RtRenderer::createOutputImages() {
   sampler.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
   sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
   check(vkCreateSampler(device_, &sampler, nullptr, &linearSampler_), "vkCreateSampler");
-  if (rtSet_) {
-    VkDescriptorImageInfo output{VK_NULL_HANDLE, outputView_, VK_IMAGE_LAYOUT_GENERAL};
-    VkDescriptorImageInfo history{linearSampler_, historyView_, VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet writes[2]{};
-    writes[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, rtSet_, 1, 0, 1,
-                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &output, nullptr, nullptr};
-    writes[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, rtSet_, 2, 0, 1,
-                 VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &history, nullptr, nullptr};
-    vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
-  }
+  if (rtSet_) updateImages();
 }
 
 void RtRenderer::createDescriptors() {
-  std::array<VkDescriptorSetLayoutBinding, 4> bindings{};
+  std::array<VkDescriptorSetLayoutBinding, 6> bindings{};
+  for (unsigned i:{4u,5u}) bindings[i]={i,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,1,VK_SHADER_STAGE_RAYGEN_BIT_KHR};
   bindings[0] = {0, VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1,
                  VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_CLOSEST_HIT_BIT_KHR};
   bindings[1] = {1, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR | VK_SHADER_STAGE_COMPUTE_BIT};
@@ -536,7 +623,7 @@ void RtRenderer::createDescriptors() {
   std::array<VkDescriptorPoolSize, 3> sizes = {
     VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1},
     VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 1},
-    VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 2}
+    VkDescriptorPoolSize{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}
   };
   VkDescriptorPoolCreateInfo pool{VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO};
   pool.maxSets = 1; pool.poolSizeCount = static_cast<std::uint32_t>(sizes.size());
@@ -547,14 +634,21 @@ void RtRenderer::createDescriptors() {
   allocation.descriptorSetCount = 1;
   allocation.pSetLayouts = &rtSetLayout_;
   check(vkAllocateDescriptorSets(device_, &allocation, &rtSet_), "vkAllocateDescriptorSets");
+  updateImages();
+}
+void RtRenderer::updateImages() {
   VkDescriptorImageInfo output{VK_NULL_HANDLE, outputView_, VK_IMAGE_LAYOUT_GENERAL};
   VkDescriptorImageInfo history{linearSampler_, historyView_, VK_IMAGE_LAYOUT_GENERAL};
-  VkWriteDescriptorSet writes[2]{};
+  VkDescriptorImageInfo depth{VK_NULL_HANDLE,depth_.view,VK_IMAGE_LAYOUT_GENERAL};
+  VkDescriptorImageInfo motion{VK_NULL_HANDLE,motion_.view,VK_IMAGE_LAYOUT_GENERAL};
+  VkWriteDescriptorSet writes[4]{};
+  writes[2]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,rtSet_,4,0,1,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,&depth,nullptr,nullptr};
+  writes[3]={VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,nullptr,rtSet_,5,0,1,VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,&motion,nullptr,nullptr};
   writes[0] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, rtSet_, 1, 0, 1,
               VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &output, nullptr, nullptr};
   writes[1] = {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, nullptr, rtSet_, 2, 0, 1,
               VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, &history, nullptr, nullptr};
-  vkUpdateDescriptorSets(device_, 2, writes, 0, nullptr);
+  vkUpdateDescriptorSets(device_, 4, writes, 0, nullptr);
 }
 
 VkShaderModule RtRenderer::loadShader(const char* file) const {
@@ -595,7 +689,7 @@ void RtRenderer::createRayTracingPipeline() {
   groups[2] = {VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR, nullptr,
                VK_RAY_TRACING_SHADER_GROUP_TYPE_TRIANGLES_HIT_GROUP_KHR, VK_SHADER_UNUSED_KHR,
                2, 3, VK_SHADER_UNUSED_KHR};
-  VkPushConstantRange push{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(float) * 6};
+  VkPushConstantRange push{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(float) * 9};
   VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layout.setLayoutCount = 1; layout.pSetLayouts = &rtSetLayout_;
   layout.pushConstantRangeCount = 1; layout.pPushConstantRanges = &push;

@@ -173,6 +173,14 @@ int main(int argc, char** argv) {
     config.width = 1280;
     config.height = 720;
     config.raysPerPixel = 1; // RTX 2060 target: add temporal accumulation before raising this.
+    for (int i=2;i<argc;++i) {
+      const std::string arg=argv[i];
+      if (arg=="--dlss-quality") config.dlss=1;
+      if (arg=="--dlss-balanced") config.dlss=2;
+      if (arg=="--dlss-performance") config.dlss=3;
+      if (arg=="--scale-75") config.renderScale=.75f;
+      if (arg=="--scale-50") config.renderScale=.5f;
+    }
     glados::vkrt::Scene preview;
     if(snapshot) {
       // Float32: caras, muestras, temporal, focal, sombras, rebotes, distancia; XYZ × 3, RGB24 y reflectividad.

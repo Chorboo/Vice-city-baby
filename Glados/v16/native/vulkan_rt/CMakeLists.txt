@@ -44,6 +44,12 @@ add_executable(glados_vkrt
 )
 add_dependencies(glados_vkrt glados_shaders)
 target_link_libraries(glados_vkrt PRIVATE Vulkan::Vulkan glfw)
+set(GLADOS_DLSS_SDK "" CACHE PATH "Local NVIDIA DLSS SDK root (Linux x86_64)")
+if(GLADOS_DLSS_SDK)
+  target_include_directories(glados_vkrt SYSTEM PRIVATE "${GLADOS_DLSS_SDK}/include")
+  target_link_libraries(glados_vkrt PRIVATE "${GLADOS_DLSS_SDK}/lib/Linux_x86_64/libnvsdk_ngx.a" ${CMAKE_DL_LIBS})
+  target_compile_definitions(glados_vkrt PRIVATE GLADOS_DLSS="${GLADOS_DLSS_SDK}")
+endif()
 target_compile_definitions(glados_vkrt PRIVATE
   GLADOS_SHADER_DIR="${CMAKE_CURRENT_BINARY_DIR}/shaders"
 )

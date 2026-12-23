@@ -1,5 +1,5 @@
 // Físicas: cuerpos AABB con gravedad, rebote, fricción y empuje
-#define EXPORTAR __attribute__((used, visibility("default"))) extern "C"
+#define EXPORTAR extern "C" __attribute__((used, visibility("default")))
 
 struct Cuerpo {
     float x, y, z, w, h, d;              // centro y tamaño
@@ -16,6 +16,37 @@ static float B[MAXT / 64 + 1][6];       // caja de cada bloque
 static int usados = 0;
 static float R = 0.35f, ALTO = 2.0f, ESCALON = 0.45f;
 static Cuerpo c[MAXC];
+// Bloques conservadores: conservamos el orden de resolución de las colisiones.
+// Los bloques con cuerpos móviles se comprueban siempre.
+struct Sector {
+    float x0,y0,z0,x1,y1,z1;
+    bool sucio, movil, mallas, cajas;
+};
+static constexpr int L = 32;
+static Sector sectores[MAXC/L];
+static int libre = 0;
+static void actualizar(int inicio) {
+    Sector& s=sectores[inicio/L];
+    s={1e30f,1e30f,1e30f,-1e30f,-1e30f,-1e30f,false,false,false,false};
+    for (int j=inicio;j<inicio+L && j<tope;++j) {
+        const auto& o=c[j];
+        if (!o.activo) continue;
+        s.movil |= o.dinamico;
+        if (!o.solido) continue;
+        s.mallas |= o.n!=0; s.cajas |= o.n==0;
+        if (o.x-o.w/2<s.x0) s.x0=o.x-o.w/2;
+        if (o.y-o.h/2<s.y0) s.y0=o.y-o.h/2;
+        if (o.z-o.d/2<s.z0) s.z0=o.z-o.d/2;
+        if (o.x+o.w/2>s.x1) s.x1=o.x+o.w/2;
+        if (o.y+o.h/2>s.y1) s.y1=o.y+o.h/2;
+        if (o.z+o.d/2>s.z1) s.z1=o.z+o.d/2;
+    }
+}
+static bool descartar(int j,float x,float y,float z,float w,float h,float d) {
+    const auto& s=sectores[j/L];
+    return !s.cajas || (!s.movil && (x+w/2<s.x0 || x-w/2>s.x1 || z+d/2<s.z0 ||
+        z-d/2>s.z1 || y+h/2<s.y0 || y-h/2>s.y1));
+}
 static float px, py, pz, pvy;            // personaje (pies)
 static bool suelo = true;
 static float G = -20, SALTO = 7;
@@ -33,8 +64,13 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
 }
 
 EXPORTAR int crear() {
-    for (int i = 0; i < MAXC; i++) if (!c[i].activo) { c[i].activo = true; if (i >= tope) tope = i + 1; return i; }
-    return -1;
+    while (libre<MAXC && c[libre].activo) ++libre;
+    if (libre==MAXC) return -1;
+    const int i=libre++;
+    c[i].activo=true;
+    sectores[i/L].sucio=true;
+    if (i>=tope) tope=i+1;
+    return i;
 }
 static void soltar(int i) {
     int ini = c[i].ini, n = c[i].n;
@@ -42,17 +78,24 @@ static void soltar(int i) {
     for (int t = ini; t + n < usados; t++) for (int k = 0; k < 9; k++) T[t][k] = T[t + n][k];
     for (int b = ini / 64; b + n / 64 < usados / 64; b++) for (int k = 0; k < 6; k++) B[b][k] = B[b + n / 64][k];
     usados -= n; c[i].n = 0;
-    for (int j = 0; j < tope; j++) if (c[j].n && c[j].ini > ini) c[j].ini -= n;
+    if (ini<usados) for (int j = 0; j < tope; j++) if (c[j].n && c[j].ini > ini) c[j].ini -= n;
 }
-EXPORTAR void quitar(int i) { soltar(i); c[i].activo = false; }
+EXPORTAR void quitar(int i) {
+    soltar(i); c[i].activo = false;
+    if (i<libre) libre=i;
+    sectores[i/L].sucio=true;
+    while (tope && !c[tope-1].activo) --tope;
+}
 // Reserva n triángulos; JavaScript escribe los vértices y llama a mallaFin
 EXPORTAR float* mallaIni(int i, int n) {
+    sectores[i/L].sucio=true;
     soltar(i);
     if (usados + n > MAXT) return 0;
     c[i].ini = usados; c[i].n = n; usados += n;
     return T[c[i].ini];
 }
 EXPORTAR void mallaFin(int i) {
+    sectores[i/L].sucio=true;
     Cuerpo& o = c[i];
     float mi[3] = { 1e9f, 1e9f, 1e9f }, ma[3] = { -1e9f, -1e9f, -1e9f };
     for (int t = o.ini; t < o.ini + o.n; t++) for (int k = 0; k < 9; k++) {
@@ -101,6 +144,11 @@ static V cercano(V p, V a, V b, V c3) {
 // Recorre los triángulos sólidos de las mallas que tocan la caja dada
 template <class F> static void cadaTri(V mi, V ma, F f) {
     for (int j = 0; j < tope; j++) {
+        if (!(j%L)) {
+            const auto& s=sectores[j/L];
+            if (!s.mallas || (!s.movil && (mi.x>s.x1 || ma.x<s.x0 || mi.z>s.z1 || ma.z<s.z0 ||
+                mi.y>s.y1 || ma.y<s.y0))) {j+=L-1;continue;}
+        }
         const Cuerpo& o = c[j];
         if (!o.activo || !o.solido || !o.n) continue;
         if (mi.x > o.x + o.w/2 || ma.x < o.x - o.w/2 || mi.y > o.y + o.h/2 || ma.y < o.y - o.h/2 || mi.z > o.z + o.d/2 || ma.z < o.z - o.d/2) continue;
@@ -175,6 +223,7 @@ static void cajaContraMallas(Cuerpo& a, float dt) {
 EXPORTAR void config(int i, float x, float y, float z, float w, float h, float d,
                      int dinamico, int solido, float gravedad, float rebote,
                      float friccion, float masa) {
+    sectores[i/L].sucio=true;
     soltar(i);
     c[i] = { x, y, z, w, h, d, 0, 0, 0, gravedad, rebote, friccion, masa,
              true, dinamico != 0, solido != 0, 0, 0 };
@@ -191,6 +240,7 @@ static void mover(int i, int eje, float dt) {
     *pos[eje] += v * dt;
     bool choca = false;
     for (int j = 0; a.solido && j < tope; j++) {
+        if (!(j%L) && descartar(j,a.x,a.y,a.z,a.w,a.h,a.d)) { j+=L-1; continue; }
         if (j == i || !solapa(a.x, a.y, a.z, a.w, a.h, a.d, c[j])) continue;
         float opos[] = { c[j].x, c[j].y, c[j].z }, otam[] = { c[j].w, c[j].h, c[j].d };
         float mio[] = { a.w, a.h, a.d };
@@ -210,6 +260,7 @@ static void moverPersonaje(int eje, float v, float dt) {
     if (v == 0) return;
     p += v * dt;
     for (int j = 0; j < tope; j++) {
+        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
         Cuerpo& o = c[j];
         if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o)) continue;
         float cima = o.y + o.h/2;
@@ -222,7 +273,9 @@ static void moverPersonaje(int eje, float v, float dt) {
 
 EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     if (dt > 0.05f) dt = 0.05f;
+    for (int i=0;i<tope;i+=L) if (sectores[i/L].sucio) actualizar(i);
     for (int i = 0; i < tope; i++) {
+        if (!(i%L) && !sectores[i/L].movil) { i+=L-1; continue; }
         if (!c[i].activo || !c[i].dinamico) continue;
         c[i].vy += G * c[i].gravedad * dt;
         float v = __builtin_sqrtf(c[i].vx * c[i].vx + c[i].vy * c[i].vy + c[i].vz * c[i].vz);
@@ -241,6 +294,7 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     py += pvy * dt;
     suelo = false;
     for (int j = 0; j < tope; j++) {
+        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
         if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, c[j])) continue;
         if (pvy < 0) { py = c[j].y + c[j].h/2; suelo = true; }
         else py = c[j].y - c[j].h/2 - ALTO;
