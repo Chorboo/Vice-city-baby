@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <iostream>
@@ -64,6 +65,12 @@ std::vector<std::uint32_t> readSpirv(const char* path) {
   file.seekg(0);
   file.read(reinterpret_cast<char*>(code.data()), static_cast<std::streamsize>(size));
   return code;
+}
+
+std::string shaderPath(const char* name) {
+  const char* directory = std::getenv("GLADOS_SHADER_DIR");
+  std::string path = directory ? directory : GLADOS_SHADER_DIR;
+  return path + "/" + name;
 }
 
 VkImageView makeImageView(VkDevice device, VkImage image, VkFormat format,
@@ -550,10 +557,14 @@ VkShaderModule RtRenderer::loadShader(const char* file) const {
 }
 
 void RtRenderer::createRayTracingPipeline() {
-  const auto raygen = loadShader(GLADOS_SHADER_DIR "/raygen.rgen.spv");
-  const auto miss = loadShader(GLADOS_SHADER_DIR "/miss.rmiss.spv");
-  const auto chit = loadShader(GLADOS_SHADER_DIR "/closesthit.rchit.spv");
-  const auto anyhit = loadShader(GLADOS_SHADER_DIR "/anyhit.rahit.spv");
+  const auto raygenPath = shaderPath("raygen.rgen.spv");
+  const auto missPath = shaderPath("miss.rmiss.spv");
+  const auto chitPath = shaderPath("closesthit.rchit.spv");
+  const auto anyhitPath = shaderPath("anyhit.rahit.spv");
+  const auto raygen = loadShader(raygenPath.c_str());
+  const auto miss = loadShader(missPath.c_str());
+  const auto chit = loadShader(chitPath.c_str());
+  const auto anyhit = loadShader(anyhitPath.c_str());
   std::array<VkPipelineShaderStageCreateInfo, 4> stages{};
   stages[0] = {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, nullptr, 0,
                VK_SHADER_STAGE_RAYGEN_BIT_KHR, raygen, "main"};
@@ -626,7 +637,8 @@ void RtRenderer::createRayTracingPipeline() {
 }
 
 void RtRenderer::createTemporalDenoiser() {
-  const auto shader = loadShader(GLADOS_SHADER_DIR "/temporal.comp.spv");
+  const auto temporalPath = shaderPath("temporal.comp.spv");
+  const auto shader = loadShader(temporalPath.c_str());
   VkPipelineLayoutCreateInfo layout{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
   layout.setLayoutCount = 1; layout.pSetLayouts = &rtSetLayout_;
   check(vkCreatePipelineLayout(device_, &layout, nullptr, &denoisePipelineLayout_),

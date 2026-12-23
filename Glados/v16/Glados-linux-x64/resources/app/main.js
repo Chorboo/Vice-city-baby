@@ -1,8 +1,9 @@
 const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = require('electron');
-const fs = require('fs'), path = require('path');
+const fs = require('fs'), path = require('path'), net = require('net'), { spawn } = require('child_process');
 const esImagen = n => /\.(png|jpe?g|gif|webp|svg)$/i.test(n);
 const esTexto = n => /\.(js|txt|json|obj|gltf)$/i.test(n);
 let carpeta, cache = {};
+let vulkanProcess = null, vulkanSocket = null, vulkanSocketPath = '';
 
 function raiz() { return path.join(app.getPath('documents'), 'MiMotor'); }
 function usar(dir) {
@@ -93,6 +94,47 @@ ipcMain.handle('motor', () => ({
   wasm: fs.readFileSync(path.join(__dirname, 'wasm.js'), 'utf8')
 }));
 
+function localizarVulkan() {
+  const candidatos = [
+    process.env.GLADOS_VULKAN_BIN,
+    path.join(__dirname, 'native', 'glados_vkrt'),
+    path.join(process.cwd(), 'native', 'vulkan_rt', 'build', 'glados_vkrt')
+  ].filter(Boolean);
+  return candidatos.find(fs.existsSync) || null;
+}
+function iniciarVulkan() {
+  if (vulkanProcess && !vulkanProcess.killed) return true;
+  const binario = localizarVulkan();
+  if (!binario) return false;
+  vulkanSocketPath = path.join(app.getPath('userData'), 'glados-vulkan.sock');
+  try { fs.unlinkSync(vulkanSocketPath); } catch {}
+  const shaderDir = path.join(path.dirname(binario), 'shaders');
+  vulkanProcess = spawn(binario, [vulkanSocketPath], {
+    stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GLADOS_SHADER_DIR: shaderDir }
+  });
+  vulkanProcess.stdout.on('data', b => console.log('[Vulkan RT]', b.toString().trim()));
+  vulkanProcess.stderr.on('data', b => console.error('[Vulkan RT]', b.toString().trim()));
+  vulkanProcess.on('exit', () => { vulkanProcess = null; vulkanSocket = null; });
+  return true;
+}
+function enviarEscenaVulkan(escena) {
+  if (!iniciarVulkan()) return false;
+  const enviar = () => {
+    const socket = net.createConnection(vulkanSocketPath);
+    socket.on('error', () => {});
+    socket.end(typeof escena === 'string' ? escena : JSON.stringify(escena));
+  };
+  if (fs.existsSync(vulkanSocketPath)) enviar();
+  else setTimeout(enviar, 250);
+  return true;
+}
+ipcMain.handle('vulkan-iniciar', () => iniciarVulkan());
+ipcMain.handle('vulkan-escena', (e, escena) => enviarEscenaVulkan(escena));
+ipcMain.handle('vulkan-estado', () => ({
+  activo: !!(vulkanProcess && !vulkanProcess.killed), binario: localizarVulkan(), socket: vulkanSocketPath
+}));
+
 // La clave vive en la carpeta de usuario, nunca en el proyecto ni en el juego exportado
 const ficheroClave = () => path.join(app.getPath('userData'), 'clave-ia');
 ipcMain.handle('ia-clave', (e, k) => fs.writeFileSync(ficheroClave(),
@@ -118,3 +160,4 @@ app.whenReady().then(() => {
   v.loadFile('index.html');
 });
 app.on('window-all-closed', () => app.quit());
+app.on('will-quit', () => { if (vulkanProcess && !vulkanProcess.killed) vulkanProcess.kill(); });

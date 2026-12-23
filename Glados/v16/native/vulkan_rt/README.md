@@ -71,6 +71,21 @@ The temporal shader currently blends 1/16 of the current sample with history.
 Before shipping it, add motion-vector/depth rejection to avoid ghosting during
 camera and object movement.
 
+## Editor bridge
+
+The packaged Electron shell now starts `resources/app/native/glados_vkrt`
+automatically when the binary exists. The editor sends its serialized scene
+through a Unix socket in the Electron user-data directory. The native preview
+rebuilds simple box geometry for the received objects and renders it with the
+same BLAS/TLAS path.
+
+This is the first usable migration stage: the existing Electron panels remain
+available and the Vulkan preview is a native window. The final Wayland stage
+will replace the HTML viewport with a shared Vulkan surface; Wayland does not
+support the X11 child-window trick reliably, so it must be implemented as a
+proper compositor/IPC surface rather than pretending that a GLFW window is an
+HTML canvas.
+
 ## Integration assumptions to confirm
 
 1. **Platform/window:** this skeleton uses GLFW and Vulkan directly. For the

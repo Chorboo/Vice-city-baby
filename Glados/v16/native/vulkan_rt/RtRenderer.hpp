@@ -62,6 +62,7 @@ public:
   void drawFrame(float timeSeconds);
   void resize(std::uint32_t width, std::uint32_t height);
   bool supportsHardwareRayTracing() const { return rayTracingSupported_; }
+  void uploadEditorPreview(const Scene& scene) { uploadScene(scene); }
 
 private:
   struct Buffer {

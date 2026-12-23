@@ -16,6 +16,8 @@ try { Object.assign(prefs, JSON.parse(localStorage.getItem('glados') ?? '{}')); 
 const guardarPrefs = () => { try { localStorage.setItem('glados', JSON.stringify(prefs)); } catch {} };
 
 const motor = await crearMotor($('vista'));
+const enviarVulkan = () => window.disco?.vulkan?.escena?.(motor.serializar(false));
+window.disco?.vulkan?.iniciar?.();
 const ed = {
   progreso, finProgreso, motor, prefs, guardarPrefs,
   sel: [], herramienta: 'mover', pivote: 'centro', espacio: 'world', vistaCentro: 'escena', capasOcultas: new Set(),
@@ -51,6 +53,7 @@ ed.refrescar = () => {
   ed.escena3d.marcar();
   ed.animador?.pintar();
   ed.escena3d.redibujar(true);
+  enviarVulkan();
 };
 
 // ---------- Historial ----------

@@ -10,4 +10,9 @@ contextBridge.exposeInMainWorld('disco', {
   listar: () => ipc.invoke('listar'),
   usar: ruta => ipc.invoke('usar', ruta),
   motor: () => ipc.invoke('motor')
+  ,vulkan: {
+    iniciar: () => ipc.invoke('vulkan-iniciar'),
+    escena: escena => ipc.invoke('vulkan-escena', escena),
+    estado: () => ipc.invoke('vulkan-estado')
+  }
 });
