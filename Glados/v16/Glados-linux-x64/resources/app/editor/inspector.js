@@ -266,9 +266,23 @@ export function montarInspector(ed) {
         s('Tiempo y ciclo', [ran('efectos', 'Hora del día', 'hora', 0, 24, 0.25), si('efectos', 'Ciclo de día automático', 'cicloDia'), ran('efectos', 'Horas por segundo', 'velocidadDia', 0, 4, 0.1)], 'paso')],
 
       'Gráficos': () => [
+        s('Presets de calidad', [
+          boton('Bajo (rendimiento)', () => { Object.assign(A.vista,{resolucion:0.75,sombras:true}); Object.assign(A.graficos,{dprMax:1,sombraTam:1024,sombraTipo:'dura',anisotropia:2}); Object.assign(A.efectos,{bloom:false,ssao:false,dof:false,fxaa:false,vineta:false,grano:0,aberracion:0}); motor.aplicarAjustes(); redibujar('Preset gráfico')(); }),
+          boton('Medio', () => { Object.assign(A.vista,{resolucion:1,sombras:true}); Object.assign(A.graficos,{dprMax:1.5,sombraTam:2048,sombraTipo:'pcf',anisotropia:4}); Object.assign(A.efectos,{bloom:true,fuerza:0.4,ssao:false,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); motor.aplicarAjustes(); redibujar('Preset gráfico')(); }),
+          boton('Alto', () => { Object.assign(A.vista,{resolucion:1,sombras:true}); Object.assign(A.graficos,{dprMax:2,sombraTam:2048,sombraTipo:'suave',anisotropia:8}); Object.assign(A.efectos,{bloom:true,fuerza:0.6,ssao:true,dof:false,fxaa:true,vineta:true,grano:0,aberracion:0}); motor.aplicarAjustes(); redibujar('Preset gráfico')(); }),
+          boton('Ultra (cinemático)', () => { Object.assign(A.vista,{resolucion:1,sombras:true}); Object.assign(A.graficos,{dprMax:2,sombraTam:4096,sombraTipo:'suave',anisotropia:16}); Object.assign(A.efectos,{bloom:true,fuerza:0.7,ssao:true,dof:true,fxaa:true,vineta:true,grano:8,aberracion:2}); motor.aplicarAjustes(); redibujar('Preset gráfico')(); })
+        ], 'luz'),
         s('Imagen y tono', [f('graficos', 'Mapa de tonos', 'lista', 'tono', { opciones: Object.keys(tonos) }), ran('vista', 'Exposición', 'exposicion', 0.2, 3),
           ran('vista', 'Resolución interna', 'resolucion', 0.5, 2, 0.25), f('graficos', 'Límite de píxeles (DPR)', 'lista', 'dprMax', { opciones: [1, 1.5, 2, 3] })], 'camara'),
         s('Calidad de texturas', [f('graficos', 'Anisotropía', 'lista', 'anisotropia', { opciones: [1, 2, 4, 8, 16] })], 'material'),
+        s('Suelo / materiales de escena', [col('graficos', 'Color de suelo', 'suelo'), f('graficos', 'Imagen de suelo', 'lista', 'sueloImg', { opciones: imagenes }), si('graficos', 'Mostrar suelo base', 'verSuelo')], 'cubo')],
+
+      'Físicas': () => [
+        s('Mundo', [num('mundo', 'Gravedad', 'gravedad', -60, -1, 0.5), num('mundo', 'Salto', 'salto', 0, 40, 0.5), ran('mundo', 'Escala de tiempo', 'escalaTiempo', 0.1, 2, 0.05)], 'cubo'),
+        s('Jugador (colisión)', [num('mundo', 'Radio cápsula', 'radio', 0.1, 2, 0.05), num('mundo', 'Altura cápsula', 'altoCuerpo', 0.5, 5, 0.1), num('mundo', 'Escalón máximo', 'escalon', 0, 1.5, 0.05)], 'persona'),
+        s('Simulación', [num('mundo', 'Altura de caída (respawn)', 'caidaLimite', -1000, 0, 1), num('mundo', 'Pasos máx. por frame', 'pasosMax', 1, 20, 1)], 'paso')],
+
+      'Render': () => [
         s('Bloom / Resplandor', [si('efectos', 'Activado', 'bloom'), ran('efectos', 'Fuerza', 'fuerza', 0, 3), ran('graficos', 'Umbral', 'umbral', 0, 1), ran('graficos', 'Radio', 'radio', 0, 1)], 'luz'),
         s('Oclusión ambiental (SSAO)', [si('efectos', 'Activado', 'ssao'), ran('efectos', 'Radio', 'ssaoRadio', 0.5, 16, 0.5), ran('efectos', 'Intensidad', 'ssaoIntensidad', 0, 4, 0.1)], 'cubo'),
         s('Profundidad de campo (DOF)', [si('efectos', 'Activado', 'dof'), ran('efectos', 'Distancia de foco', 'dofFoco', 1, 200, 1), ran('efectos', 'Apertura', 'dofApertura', 0.00001, 0.001, 0.00001), ran('efectos', 'Desenfoque máx.', 'dofMax', 0, 0.05, 0.001)], 'camara'),
@@ -280,6 +294,10 @@ export function montarInspector(ed) {
         s('Volumen maestro', [ran('audio', 'Volumen general', 'maestro', 0, 1, 0.01), si('audio', 'Silenciar todo', 'silencio')], 'audio'),
         s('Canales', [ran('audio', 'Música', 'musica', 0, 1, 0.01), ran('audio', 'Efectos', 'efectos', 0, 1, 0.01)], 'audio'),
         s('Prueba rápida', [boton('Probar sonido moneda', () => motor.sonar('moneda', 0.6)), boton('Probar sonido salto', () => motor.sonar('salto', 0.6)), boton('Probar sonido portal', () => motor.sonar('portal', 0.6))], 'jugar')],
+
+      'Entrada': () => [
+        s('Ratón', [ran('jugador', 'Sensibilidad', 'sensibilidad', 0.001, 0.02, 0.001), si('jugador', 'Invertir eje Y', 'invertirY')], 'mover'),
+        s('Cámara / zoom', [num('jugador', 'Zoom mínimo', 'zoomMin', 1, 20, 0.5), num('jugador', 'Zoom máximo', 'zoomMax', 5, 80, 0.5), ran('jugador', 'FOV 1ª persona', 'fovPrimera', 50, 120, 1)], 'camara')],
 
       'Depuración': () => [
         s('Rendimiento', [si('depuracion', 'Mostrar estadísticas', 'mostrarFps')], 'paso'),

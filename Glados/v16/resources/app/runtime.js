@@ -253,21 +253,24 @@ export async function crearMotor(contenedor) {
     portal: [200, 900, 0.5], victoria: [523, 1046, 0.6], alarma: [700, 500, 0.4] };
   motor.sonidos = Object.keys(presets);
   function sonar(clip, volumen = 0.5, bucle = false) {
+    const cfg = ajustes.audio ?? { maestro: 1, efectos: 1, silencio: false };
+    const silencio = motor.silencio || !!cfg.silencio;
+    const vol = Math.min(1, volumen * (cfg.maestro ?? 1) * (cfg.efectos ?? 1));
     if (archivos[clip]) {
       const a = new Audio(archivos[clip]);
-      a.volume = Math.min(1, volumen); a.loop = bucle; a.muted = motor.silencio;
+      a.volume = vol; a.loop = bucle; a.muted = silencio;
       a.play().catch(() => {});
       sonando.push(a);
       return;
     }
     const p = presets[clip];
-    if (!p || motor.silencio) return;
+    if (!p || silencio || vol <= 0) return;
     audioCtx ??= new AudioContext();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = audioCtx.currentTime;
     o.type = 'square';
     o.frequency.setValueAtTime(p[0], t);
     o.frequency.exponentialRampToValueAtTime(p[1], t + p[2]);
-    g.gain.setValueAtTime(volumen * 0.2, t);
+    g.gain.setValueAtTime(vol * 0.2, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + p[2]);
     o.connect(g).connect(audioCtx.destination);
     o.start(t); o.stop(t + p[2]);
@@ -864,7 +867,7 @@ export async function crearMotor(contenedor) {
   // Serialización (compatible con proyecto.json)
   const datosEscena = () => {
     const { sol: s, fov, ...resto } = ajustes;
-    return { version: 2, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
+    return { version: 3, objetos: objetos.map(({ id, malla, huella, origen, base, nuevo, imagen, rotVista, relojes, listo, tocando, ...o }) => o), ...resto, sol: s, fov };
   };
   const serializar = (conArchivos = true) => JSON.stringify(conArchivos ? { ...datosEscena(), archivos } : datosEscena());
   function cargar(texto) {
@@ -873,7 +876,7 @@ export async function crearMotor(contenedor) {
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
     const base = ajustesPorDefecto();
-    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos']) Object.assign(ajustes[k], base[k], d[k]);
+    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
     asegurarBase((d.version ?? 1) < 2);
@@ -1106,9 +1109,10 @@ export async function crearMotor(contenedor) {
     camara.lookAt(p.x, p.y + j.altura, p.z);
     camara.translateX(j.hombro);
     if (j.primera) {
+      camara.fov = j.fovPrimera ?? ajustes.fov; camara.updateProjectionMatrix();
       camara.position.set(p.x, p.y + 1.75 * j.escala, p.z);
       camara.rotation.set(-inclinacion + 0.35, giro, 0, 'YXZ');
-    }
+    } else if (camara.fov !== ajustes.fov) { camara.fov = ajustes.fov; camara.updateProjectionMatrix(); }
   }
 
   // Sincroniza efectos visuales y dibuja con la cámara indicada
@@ -1165,11 +1169,16 @@ export async function crearMotor(contenedor) {
   addEventListener('mousemove', e => {
     if (!jugando || (e.target !== renderer.domElement && !document.pointerLockElement)) return;
     if (!document.pointerLockElement && e.buttons !== 1) return;
-    giro -= e.movementX * 0.005;
-    inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * 0.005, 0.05, 1.2);
+    const sens = ajustes.jugador.sensibilidad ?? 0.005;
+    const inv = ajustes.jugador.invertirY ? -1 : 1;
+    giro -= e.movementX * sens;
+    inclinacion = THREE.MathUtils.clamp(inclinacion + e.movementY * sens * inv, 0.05, 1.2);
   });
   renderer.domElement.addEventListener('wheel', e => {
-    if (jugando) ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, 2, 30);
+    if (jugando) {
+      const min = ajustes.jugador.zoomMin ?? 2, max = ajustes.jugador.zoomMax ?? 30;
+      ajustes.jugador.distancia = THREE.MathUtils.clamp(ajustes.jugador.distancia + Math.sign(e.deltaY) * 0.5, min, max);
+    }
   }, { passive: true });
 
   Object.assign(motor, { crear, quitar, cambiarForma, aplicarFisica, aplicarAspecto, aplicarAjustes, montarParticulas,
