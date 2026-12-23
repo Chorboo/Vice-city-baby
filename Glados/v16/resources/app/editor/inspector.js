@@ -350,6 +350,22 @@ export function montarInspector(ed) {
         tarjeta('Punto de inicio y apariencia', 'Spawn, colores y apariencia base.', 'escena', () => abrirVentana('Jugador · Inicio y apariencia', ({num,col,ran}) => [
           grupo('Punto de inicio', 'escena', [num('jugador','Inicio X','inicioX',-9999,9999,0.5), num('jugador','Inicio Y','inicioY',-9999,9999,0.5), num('jugador','Inicio Z','inicioZ',-9999,9999,0.5), boton('Usar posición de la vista', () => { const c = ed.escena3d.centro(); const b=window.__gladosBorrador; if(b){ b.jugador.inicioX=+c.x.toFixed(2); b.jugador.inicioZ=+c.z.toFixed(2); ed.avisar('Posición copiada al borrador.'); } })]),
           grupo('Apariencia', 'material', [col('jugador','Camisa','camisa'), col('jugador','Pantalón','pantalon'), col('jugador','Piel','piel'), ran('jugador','Inercia visual','inercia',0,1,0.01)]),
+         ])),
+        tarjeta('Ray tracing hardware y denoiser', 'Controles avanzados para Vulkan KHR / RTX. Los cambios se guardan en el borrador hasta Aplicar cambios.', 'luz', () => abrirVentana('Iluminación · Ray tracing RTX', ({si,ran,num,lis}) => [
+          grupo('Pipeline RTX', 'luz', [
+            si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
+            si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
+            ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
+          ]),
+          grupo('Denoiser temporal', 'camara', [
+            si('raytracing','Denoiser temporal','denoiser'), num('raytracing','Frames de historial','historial',1,32,1),
+            ran('raytracing','Influencia temporal','alphaTemporal',0.01,1,0.01), ran('raytracing','Clamping anti-fireflies','clamp',0.1,50,0.1),
+            el('div',{class:'aviso'},'Para una RTX 2060 se recomienda 1 muestra, 1 rebote y denoiser activado.'),
+          ]),
+          grupo('TLAS y memoria', 'cubo', [
+            lis('raytracing','Actualización de TLAS','actualizarTLAS',['estatica','dinamico','reconstruir']),
+            ran('raytracing','Escala resolución RT','escalaResolucion',0.25,1,0.05), num('raytracing','Presupuesto VRAM (MB)','presupuestoVRAM',1024,5800,128),
+          ]),
         ])),
       ],
       'Cámara': () => [

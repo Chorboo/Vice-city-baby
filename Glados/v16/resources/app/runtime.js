@@ -96,6 +96,9 @@ export const ajustesPorDefecto = () => ({
   mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1 },
   vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
   reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35, ssr: false, ssrFuerza: 0.45, ssrMaxDist: 30, ssrGrosor: 0.1, ssrDesenfoque: true },
+  raytracing: { habilitado: true, backend: 'Vulkan KHR', sombras: true, reflejos: true, iluminacionGlobal: false,
+    muestras: 1, rebotes: 1, distancia: 80, denoiser: true, historial: 16, alphaTemporal: 0.0625,
+    clamp: 10, escalaResolucion: 1, actualizarTLAS: 'dinamico', presupuestoVRAM: 4600 },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
     ssao: false, ssaoRadio: 4, ssaoIntensidad: 1.2,
     dof: false, dofFoco: 18, dofApertura: 0.00008, dofMax: 0.01,
@@ -897,7 +900,7 @@ export async function crearMotor(contenedor) {
     if (d.archivos) archivos = d.archivos;
     actualizarMapaTexturas();
     const base = ajustesPorDefecto();
-    for (const k of ['mundo', 'vista', 'reflejos', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion', 'rendimiento', 'interfaz', 'jugabilidad']) Object.assign(ajustes[k], base[k], d[k] ?? {});
+    for (const k of ['mundo', 'vista', 'reflejos', 'raytracing', 'efectos', 'jugador', 'graficos', 'audio', 'depuracion', 'rendimiento', 'interfaz', 'jugabilidad']) Object.assign(ajustes[k], base[k], d[k] ?? {});
     ajustes.sol = d.sol ?? base.sol; ajustes.fov = d.fov ?? base.fov;
     for (const p of d.objetos ?? []) crear(p);
     asegurarBase((d.version ?? 1) < 2);
