@@ -574,8 +574,12 @@ export async function crearMotor(contenedor) {
   // Jugador, cámara y suelo existen siempre como objetos de la escena
   function asegurarBase(conSuelo = true) {
     const g = ajustes.graficos;
+    const controladorJugador = 'scripts/controlador-jugador.js';
+    archivos[controladorJugador] ??= `// Controlador estándar del personaje.\n// Este script se ejecuta solo para el objeto Jugador.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`;
     for (const [tipo, nombre] of [['jugador', 'Jugador'], ['camara', 'Cámara']])
       if (!objetos.some(o => o.tipo === tipo)) crear({ tipo, nombre, solido: false });
+    const jugador = objetos.find(o => o.tipo === 'jugador');
+    if (jugador && !jugador.scripts.includes(controladorJugador)) jugador.scripts.unshift(controladorJugador);
     if (conSuelo && !objetos.some(o => o.etiqueta === 'plataforma'))
       crear({ tipo: 'suelo', nombre: 'Suelo', etiqueta: 'plataforma', capa: 'Entorno', estatico: true, y: -1, alto: 2,
         ancho: g.tamanoSuelo, fondo: g.tamanoSuelo, color: g.suelo, oculto: !g.verSuelo, solido: true,
@@ -939,6 +943,25 @@ export async function crearMotor(contenedor) {
     impulsar: (o, x, y, z) => fisicas.lanzar(o.id, x, y, z),
     distancia: (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z),
     animar: (o, nombre) => { if (o) (o.relojes ??= {})[nombre] = 0; },
+    controlarJugador: (o, dt) => {
+      if (!o || o.tipo !== 'jugador') return;
+      const mando = entradaMando();
+      const t = k => teclas.has(k) ? 1 : 0;
+      const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
+      const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
+      _dirTmp.set(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0,
+        -Math.cos(giro) * avance - Math.sin(giro) * lado);
+      if (_dirTmp.lengthSq() > 0) {
+        _dirTmp.normalize();
+        _moveIntent.x = _dirTmp.x; _moveIntent.z = _dirTmp.z;
+        _moveIntent.velocidad = teclas.has('ShiftLeft') || mando.corre
+          ? ajustes.jugador.correr : ajustes.jugador.andar;
+        const objetivo = Math.atan2(_dirTmp.x, _dirTmp.z);
+        const dif = Math.atan2(Math.sin(objetivo - personaje.rotation.y), Math.cos(objetivo - personaje.rotation.y));
+        personaje.rotation.y += dif * Math.min(1, 12 * dt);
+        paso += dt * _moveIntent.velocidad * 2.5;
+      }
+    },
     get tiempo() { return tiempo; }
   };
 
@@ -1088,6 +1111,7 @@ export async function crearMotor(contenedor) {
 
   const _dirTmp = new THREE.Vector3();
   const _padresSet = new Set();
+  const _moveIntent = { x: 0, z: 0, velocidad: 0 };
   function simular(dt) {
     dt = Math.min(dt, 0.05) * ajustes.mundo.escalaTiempo;
     tiempo += dt;
@@ -1097,20 +1121,7 @@ export async function crearMotor(contenedor) {
     for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
     const yo = objetos.find(o => o.tipo === 'jugador');
     if (yo) { const p = personaje.position; yo.x = p.x; yo.y = p.y + 1; yo.z = p.z; yo.malla.position.set(yo.x, yo.y, yo.z); }
-    const mando = entradaMando();
-    const t = k => teclas.has(k) ? 1 : 0;
-    const avance = t('KeyW') + t('ArrowUp') - t('KeyS') - t('ArrowDown') + mando.a;
-    const lado = t('KeyD') + t('ArrowRight') - t('KeyA') - t('ArrowLeft') + mando.l;
-    _dirTmp.set(-Math.sin(giro) * avance + Math.cos(giro) * lado, 0, -Math.cos(giro) * avance - Math.sin(giro) * lado);
-    let velocidad = 0;
-    if (_dirTmp.lengthSq() > 0) {
-      velocidad = teclas.has('ShiftLeft') || mando.corre ? ajustes.jugador.correr : ajustes.jugador.andar;
-      _dirTmp.normalize();
-      const objetivo = Math.atan2(_dirTmp.x, _dirTmp.z);
-      const dif = Math.atan2(Math.sin(objetivo - personaje.rotation.y), Math.cos(objetivo - personaje.rotation.y));
-      personaje.rotation.y += dif * Math.min(1, 12 * dt);
-      paso += dt * velocidad * 2.5;
-    }
+    _moveIntent.x = 0; _moveIntent.z = 0; _moveIntent.velocidad = 0;
     logica(dt);
     try {
       for (const s of porObjeto) if (s.o.activo && !s.o.destruido) s.f(s.o, dt, objetos, personaje, teclas, estado, api);
@@ -1120,14 +1131,16 @@ export async function crearMotor(contenedor) {
     // Limpieza de destruidos en un solo barrido
     for (let i = objetos.length - 1; i >= 0; i--) if (objetos[i].destruido) quitar(objetos[i]);
     for (const o of objetos) if (!esFijo(o) && !o.dinamico && o.huella !== huella(o)) aplicarFisica(o);
-    fisicas.paso(_dirTmp.x * velocidad, _dirTmp.z * velocidad, teclas.has('Space') || mando.salta ? 1 : 0, dt);
+    _dirTmp.set(_moveIntent.x, 0, _moveIntent.z);
+    fisicas.paso(_dirTmp.x * _moveIntent.velocidad, _dirTmp.z * _moveIntent.velocidad,
+      teclas.has('Space') || navigator.getGamepads?.()[0]?.buttons?.[0]?.pressed ? 1 : 0, dt);
     personaje.position.set(fisicas.posX(), fisicas.posY(), fisicas.posZ());
     for (const o of objetos) {
       if (!o.dinamico || !o.activo) continue;
       o.x = fisicas.cx(o.id); o.y = fisicas.cy(o.id); o.z = fisicas.cz(o.id);
       o.malla.position.set(o.x, o.y, o.z);
     }
-    const balanceo = velocidad ? Math.sin(paso) * 0.7 : 0;
+    const balanceo = _moveIntent.velocidad ? Math.sin(paso) * 0.7 : 0;
     piernaI.rotation.x = brazoD.rotation.x = balanceo;
     piernaD.rotation.x = brazoI.rotation.x = -balanceo;
     if (ajustes.efectos.cicloDia) {

@@ -52,6 +52,16 @@ export function montarInspector(ed) {
     return lista;
   }
 
+  const adjuntarPlantilla = async (o, nombre, codigo) => {
+    const base = (o.nombre || 'objeto').replace(/[^\p{L}\p{N}]/gu, '_').toLowerCase();
+    const ruta = ed.proyecto.rutaLibre(`scripts/${base}-${nombre}`, '.js');
+    motor.archivos['scripts/'] ??= '';
+    motor.archivos[ruta] = codigo;
+    o.scripts ??= [];
+    if (!o.scripts.includes(ruta)) o.scripts.push(ruta);
+    ed.proyecto.pintar();
+    ed.proyecto.editar(ruta);
+  };
   const anadibles = o => [
     ['Cuerpo físico dinámico', () => { o.dinamico = true; o.solido = true; }],
     ['Luz', () => { o.luz = 15; }],
@@ -63,6 +73,10 @@ export function montarInspector(ed) {
     ['Vaivén', () => { o.vaivenY = 1; }],
     ['Tiempo de vida', () => { o.vidaUtil = 5; }],
     ...comportamientos.slice(3).map(c => ['Comportamiento: ' + c, () => { o.comportamiento = c; }]),
+    ['Script: controlador jugador', () => adjuntarPlantilla(o, 'jugador', `// Controlador por objeto: movimiento WASD, mando, salto y sprint.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`)],
+    ['Script: girar objeto', () => adjuntarPlantilla(o, 'giro', `// Movimiento independiente de este objeto.\nobjeto.malla.rotation.y += (objeto.props.velocidadGiro ?? 1) * dt;\n`)],
+    ['Script: patrulla', () => adjuntarPlantilla(o, 'patrulla', `// Patrulla simple entre dos puntos usando propiedades editables.\nconst origen = objeto.props._origen ??= [objeto.x, objeto.y, objeto.z];\nconst amplitud = Number(objeto.props.amplitud ?? 3), velocidad = Number(objeto.props.velocidad ?? 1);\nobjeto.x = origen[0] + Math.sin(api.tiempo * velocidad) * amplitud;\nobjeto.malla.position.x = objeto.x;\n`)],
+    ['Script: interactuar', () => adjuntarPlantilla(o, 'interactuar', `// Pulsa E cerca del objeto para mostrar un mensaje.\nif (teclas.has('KeyE') && api.distancia(objeto, personaje) < Number(objeto.props.distancia ?? 3)) {\n  api.mensaje(objeto.props.mensaje ?? 'Interacción', 2);\n}\n`)],
     ['Script nuevo', async () => {
       const n = await pedir('Nombre del script', o.nombre.replace(/[^\p{L}\p{N}]/gu, '_'));
       if (!n) return;
