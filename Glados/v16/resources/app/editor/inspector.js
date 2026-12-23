@@ -455,7 +455,19 @@ export function montarInspector(ed) {
       'Rendimiento': () => [
         tarjeta('Límites y rendimiento', 'FPS y carga.', 'paso', () => abrirVentana('Rendimiento', ({si,num,lis}) => [
           grupo('FPS', 'paso', [si('rendimiento','Limitar FPS','limitarFps'), num('rendimiento','FPS objetivo','fpsObjetivo',15,240,1), si('rendimiento','Pausar en segundo plano','pausaSegundoPlano')]),
-          grupo('Carga', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
+          grupo('Carga y calidad', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Liberar assets lejanos','liberarAssets'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
+          grupo('Mapas grandes', 'mapa', [
+            si('rendimiento','Culling por distancia','cullingDistancia'), si('rendimiento','Streaming por sectores','streamingSectores'),
+            num('rendimiento','Tamaño de sector','tamanoSector',16,512,16), num('rendimiento','Sectores alrededor','sectoresCarga',1,8,1),
+            num('rendimiento','Objetos máximos visibles','objetosMaximos',500,100000,500), num('rendimiento','Radio de precarga','precargaRadio',32,2000,16),
+            num('rendimiento','Distancia de físicas','fisicasDistancia',25,2000,25),
+          ]),
+          grupo('GPU y geometría', 'material', [
+            si('rendimiento','Instancing automático','instancing'), si('rendimiento','Agrupar geometría estática','agruparGeometria'),
+            si('rendimiento','Resolución adaptativa','calidadAdaptativa'), num('rendimiento','FPS mínimo adaptativo','fpsMinimo',15,120,1),
+            ran('rendimiento','Resolución mínima','resolucionMinima',0.25,1,0.05),
+            num('rendimiento','Distancia sombras','sombrasDistancia',10,2000,10), num('rendimiento','Distancia reflejos','reflejosDistancia',10,1000,10),
+          ]),
         ])),
       ],
       'Jugabilidad': () => [
