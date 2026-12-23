@@ -59,7 +59,7 @@ export const porDefecto = () => ({
   alambre: false, facetado: false, sombra: true, visible: true,
   luz: 0, colorLuz: '#ffddaa', alcanceLuz: 0,
   giroX: 0, giroY: 0, giroZ: 0, vaivenX: 0, vaivenY: 0, vaivenZ: 0, ritmo: 1,
-  anims: [], pieza: -1, colision: 'auto', modelo: '', mapa: false, scripts: [], props: {},
+  anims: [], pieza: -1, colision: 'auto', modelo: '', mapa: false, scripts: [], props: {}, interaccion: null,
   particulas: null, audio: null, rotulo: null, generador: null, vidaUtil: 0
 });
 
@@ -267,7 +267,8 @@ export async function crearMotor(contenedor) {
   const motor = {
     THREE, escena, renderer, camara, sol, suelo, rejilla, personaje, objetos, ajustes, teclas, fisicas, fondo,
     registrar: (tipo, texto) => (tipo === 'error' ? console.error : console.log)(texto),
-    alEstado: () => {}, alCrearse: () => {}, alModelo: () => {}, alCarga: () => {}, listo: () => cadena, get cargando() { return pendientes > 0; },
+    alEstado: () => {}, alCrearse: () => {}, alModelo: () => {}, alCarga: () => {}, alInteraccion: () => {},
+    listo: () => cadena, get cargando() { return pendientes > 0; },
     get archivos() { return archivos; }, set archivos(a) { archivos = a; },
     get jugando() { return jugando; }, get pausado() { return pausado; }, set pausado(v) { pausado = v; if (v) pararSonidos(); },
     get estado() { return estado; }, get tiempo() { return tiempo; }
@@ -1261,6 +1262,15 @@ export async function crearMotor(contenedor) {
         dinamico: true, color: '#ffcc33', masa: 0.5, vidaUtil: 6 });
       if (b) { fisicas.lanzar(b.id, x * 18, 3, z * 18); sonar('laser', 0.3); }
     }
+    if (e.code === 'KeyE') {
+      let cercano = null, mejor = Infinity;
+      for (const o of objetos) if (o.interaccion && o.visible !== false && !o.destruido) {
+        const distancia = Math.hypot(o.x - p.x, o.z - p.z);
+        const limite = Number(o.interaccion.distancia) || 2.5;
+        if (distancia <= limite && distancia < mejor) { cercano = o; mejor = distancia; }
+      }
+      if (cercano) motor.alInteraccion(cercano.interaccion, cercano);
+    }
     if (e.code === 'KeyE') for (const o of objetos) {
       if (Math.hypot(Math.max(0, Math.abs(o.x - p.x) - o.ancho / 2), Math.max(0, Math.abs(o.z - p.z) - o.fondo / 2)) > 1.5) continue;
       for (const clip of o.anims ?? []) if (clip.inicio === 'usar') (o.relojes ??= {})[clip.nombre] = 0;
@@ -1299,6 +1309,82 @@ export async function arrancarJugador() {
   const hud = document.createElement('pre');
   hud.style.cssText = 'position:fixed;left:12px;top:8px;margin:0;color:#fff;font:600 16px sans-serif;text-shadow:0 1px 3px #000';
   document.body.append(hud);
+  const estilo = document.createElement('style');
+  estilo.textContent = `
+    #glados-pausa,#glados-dialogo{position:fixed;z-index:1000;inset:0;display:grid;place-items:center;background:rgba(5,8,15,.78);font:16px system-ui;color:#fff}
+    #glados-pausa[hidden],#glados-dialogo[hidden]{display:none}
+    #glados-pausa .panel{width:min(560px,90vw);max-height:80vh;overflow:auto;background:#18202b;border:1px solid #53677e;border-radius:12px;padding:22px;box-shadow:0 20px 70px #000b}
+    #glados-pausa h1{margin:0 0 16px;font-size:26px} #glados-pausa nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+    #glados-pausa button,#glados-pausa select,#glados-pausa input{font:inherit;padding:8px;border-radius:5px;border:1px solid #5b6d80;background:#253244;color:#fff}
+    #glados-pausa button{cursor:pointer} #glados-pausa button:hover{background:#36516c}
+    #glados-pausa .fila{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:center;margin:10px 0}
+    #glados-pausa .acciones{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+    #glados-dialogo{inset:auto 0 0;background:linear-gradient(transparent,rgba(0,0,0,.9));display:flex;align-items:flex-end;justify-content:center;padding:0 7vw 7vh;pointer-events:none}
+    #glados-dialogo .caja{pointer-events:auto;width:min(900px,92vw);background:rgba(13,17,25,.95);border:1px solid #71859d;border-radius:10px;padding:18px 22px}
+    #glados-dialogo .nombre{color:#7ed7ff;font-weight:700;margin-bottom:8px} #glados-dialogo .texto{min-height:48px;line-height:1.55}
+    #glados-dialogo .continuar{text-align:right;color:#9eb2c7;font-size:12px;margin-top:10px}
+  `;
+  document.head.append(estilo);
+  const pausa = document.createElement('div');
+  pausa.id = 'glados-pausa'; pausa.hidden = true;
+  pausa.innerHTML = `<div class="panel"><h1>Juego pausado</h1><nav>
+    <button data-tab="graficos">Gráficos</button><button data-tab="audio">Audio</button><button data-tab="controles">Controles</button>
+  </nav><section data-panel="graficos"><div class="fila"><label>Calidad</label><select id="pause-calidad"><option>Bajo</option><option>Medio</option><option>Alto</option><option>Ultra</option></select></div>
+    <div class="fila"><label>Resolución interna</label><input id="pause-resolucion" type="range" min=".5" max="1" step=".05"></div>
+    <div class="fila"><label>Bloom</label><input id="pause-bloom" type="checkbox"></div>
+    <div class="fila"><label>SSR</label><input id="pause-ssr" type="checkbox"></div></section>
+  <section data-panel="audio" hidden><div class="fila"><label>Volumen general</label><input id="pause-maestro" type="range" min="0" max="1" step=".01"></div>
+    <div class="fila"><label>Música</label><input id="pause-musica" type="range" min="0" max="1" step=".01"></div>
+    <div class="fila"><label>Efectos</label><input id="pause-efectos" type="range" min="0" max="1" step=".01"></div></section>
+  <section data-panel="controles" hidden><p><b>WASD / flechas</b> mover · <b>Shift</b> correr · <b>Espacio</b> saltar · <b>E</b> interactuar · <b>Esc</b> pausar</p></section>
+  <div class="acciones"><button id="pause-salir">Reiniciar juego</button><button id="pause-continuar">Continuar</button></div></div>`;
+  document.body.append(pausa);
+  const dialogo = document.createElement('div');
+  dialogo.id = 'glados-dialogo'; dialogo.hidden = true;
+  dialogo.innerHTML = '<div class="caja"><div class="nombre"></div><div class="texto"></div><div class="continuar">E / Enter para continuar</div></div>';
+  document.body.append(dialogo);
+  const pausarMenu = visible => { pausa.hidden = !visible; motor.pausado = visible; if (visible) document.exitPointerLock?.(); };
+  const actualizarMenu = () => {
+    const a = motor.ajustes;
+    pausa.querySelector('#pause-calidad').value = a.rendimiento.modoCalidad;
+    pausa.querySelector('#pause-resolucion').value = a.vista.resolucion;
+    pausa.querySelector('#pause-bloom').checked = !!a.efectos.bloom;
+    pausa.querySelector('#pause-ssr').checked = !!a.reflejos.ssr;
+    pausa.querySelector('#pause-maestro').value = a.audio.maestro;
+    pausa.querySelector('#pause-musica').value = a.audio.musica;
+    pausa.querySelector('#pause-efectos').value = a.audio.efectos;
+  };
+  const enlazar = (sel, aplicar) => pausa.querySelector(sel).addEventListener('input', e => { aplicar(e.target); motor.aplicarAjustes(); });
+  enlazar('#pause-calidad', e => motor.ajustes.rendimiento.modoCalidad = e.value);
+  enlazar('#pause-resolucion', e => motor.ajustes.vista.resolucion = +e.value);
+  enlazar('#pause-bloom', e => motor.ajustes.efectos.bloom = e.checked);
+  enlazar('#pause-ssr', e => motor.ajustes.reflejos.ssr = e.checked);
+  enlazar('#pause-maestro', e => motor.ajustes.audio.maestro = +e.value);
+  enlazar('#pause-musica', e => motor.ajustes.audio.musica = +e.value);
+  enlazar('#pause-efectos', e => motor.ajustes.audio.efectos = +e.value);
+  pausa.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => {
+    pausa.querySelectorAll('[data-panel]').forEach(p => p.hidden = p.dataset.panel !== b.dataset.tab);
+  });
+  pausa.querySelector('#pause-continuar').onclick = () => pausarMenu(false);
+  pausa.querySelector('#pause-salir').onclick = () => location.reload();
+  const alternarPausa = () => { actualizarMenu(); pausarMenu(pausa.hidden); };
+  addEventListener('keydown', e => {
+    if (e.code === 'Escape' && motor.jugando) { e.preventDefault(); alternarPausa(); }
+  });
+  let dialogoActivo = false, dialogoTexto = '', dialogoPos = 0, dialogoTimer = 0;
+  motor.alInteraccion = (cfg, objeto) => {
+    if (dialogoActivo) { dialogoPos = dialogoTexto.length; return; }
+    dialogoActivo = true; dialogoTexto = String(cfg.mensaje ?? cfg.texto ?? objeto.nombre);
+    dialogoPos = 0; dialogo.querySelector('.nombre').textContent = cfg.nombre ?? objeto.nombre;
+    dialogo.hidden = false;
+    const escribir = () => {
+      dialogo.querySelector('.texto').textContent = dialogoTexto.slice(0, dialogoPos);
+      if (dialogoPos < dialogoTexto.length) { dialogoPos++; dialogoTimer = setTimeout(escribir, 24); }
+    };
+    clearTimeout(dialogoTimer); escribir();
+  };
+  const cerrarDialogo = () => { if (!dialogoActivo) return false; if (dialogoPos < dialogoTexto.length) { dialogoPos = dialogoTexto.length; dialogo.querySelector('.texto').textContent = dialogoTexto; return true; } dialogoActivo = false; dialogo.hidden = true; return true; };
+  addEventListener('keydown', e => { if ((e.code === 'KeyE' || e.code === 'Enter') && cerrarDialogo()) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   let textoEstado = '';
   motor.alEstado = e => { textoEstado = textoHud(e); hud.textContent = textoEstado; };
   addEventListener('resize', () => motor.redimensionar(innerWidth, innerHeight));
@@ -1319,9 +1405,9 @@ export async function arrancarJugador() {
     if (cfg.limitarFps) {
       acum += dt; const paso = 1 / Math.max(10, +cfg.fpsObjetivo || 60);
       if (acum < paso) return; acum = Math.min(acum - paso, paso*2);
-      motor.simular(paso);
+      if (!motor.pausado) motor.simular(paso);
     } else {
-      motor.simular(dt);
+      if (!motor.pausado) motor.simular(dt);
     }
     motor.camaraDeJuego();
     motor.dibujar(motor.camara, motor.tiempo);

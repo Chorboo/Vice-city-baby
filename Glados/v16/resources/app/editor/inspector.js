@@ -72,6 +72,7 @@ export function montarInspector(ed) {
     ['Girar', () => { o.giroY = 1.5; }],
     ['Vaivén', () => { o.vaivenY = 1; }],
     ['Tiempo de vida', () => { o.vidaUtil = 5; }],
+    ['Interacción con E', () => { o.interaccion ??= { nombre: o.nombre, mensaje: 'No hay nada que hacer aquí.', distancia: 2.5 }; }],
     ...comportamientos.slice(3).map(c => ['Comportamiento: ' + c, () => { o.comportamiento = c; }]),
     ['Script: controlador jugador', () => adjuntarPlantilla(o, 'jugador', `// Controlador por objeto: movimiento WASD, mando, salto y sprint.\nif (objeto.tipo === 'jugador') api.controlarJugador(objeto, dt);\n`)],
     ['Script: girar objeto', () => adjuntarPlantilla(o, 'giro', `// Movimiento independiente de este objeto.\nobjeto.malla.rotation.y += (objeto.props.velocidadGiro ?? 1) * dt;\n`)],
@@ -166,6 +167,11 @@ export function montarInspector(ed) {
       ...(extras[o.comportamiento] ?? []).map(k => k === 'destino' ? crearCampo(lista, 'Destino', 'lista', k, { opciones: ['', ...motor.objetos.filter(x => x !== o).map(x => x.nombre)] })
         : k === 'mensaje' ? crearCampo(lista, 'Texto', 'texto', k) : n(textos[k], k, 0, 1000, 0.5))
     ], 'jugar', o.comportamiento !== 'ninguno' ? () => lista.forEach(x => x.comportamiento = 'ninguno') : null));
+    if (o.interaccion) partes.push(comp('Interacción con E', [
+      sobre('interaccion', 'Nombre', 'texto', 'nombre'),
+      sobre('interaccion', 'Mensaje del personaje', 'texto', 'mensaje'),
+      sobre('interaccion', 'Distancia', 'numero', 'distancia', { min: 0.5, max: 20, paso: 0.1 })
+    ], 'script', () => { o.interaccion = null; }));
 
     if (o.luz) partes.push(comp('Luz', [r('Intensidad', 'luz', 0, 100, 1), c('Color', 'colorLuz'), n('Alcance (0 sin límite)', 'alcanceLuz', 0, 200, 1)], 'luz',
       () => { o.luz = 0; aplicar(o); }));
