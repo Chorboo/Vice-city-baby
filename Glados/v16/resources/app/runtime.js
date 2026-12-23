@@ -97,7 +97,9 @@ export const tonos = { ACES: THREE.ACESFilmicToneMapping, AgX: THREE.AgXToneMapp
 const nuevoUid = () => Math.random().toString(36).slice(2, 10);
 const copiar = v => JSON.parse(JSON.stringify(v));
 
+const cacheTexturas = new Map();
 function dibujarTextura(tipo) {
+  if (cacheTexturas.has(tipo)) return cacheTexturas.get(tipo);
   const lienzo = document.createElement('canvas');
   lienzo.width = lienzo.height = 128;
   const g = lienzo.getContext('2d');
@@ -115,6 +117,7 @@ function dibujarTextura(tipo) {
   if (tipo === 'madera') for (let y = 0; y < 128; y += 6) { g.globalAlpha = 0.2 + Math.random() * 0.6; g.fillRect(0, y, 128, 2 + Math.random() * 3); }
   const t = new THREE.CanvasTexture(lienzo);
   t.colorSpace = THREE.SRGBColorSpace;
+  cacheTexturas.set(tipo, t);
   return t;
 }
 
@@ -126,8 +129,10 @@ export async function crearMotor(contenedor) {
   const fondo = new THREE.Color('#202030');
   escena.background = fondo;
   escena.fog = new THREE.FogExp2(0x202030, 0);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
   renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   contenedor.appendChild(renderer.domElement);
   const camara = new THREE.PerspectiveCamera(75, 1, 0.1, 1000);
   camara.position.set(0, 4, 8);
@@ -284,6 +289,35 @@ export async function crearMotor(contenedor) {
   // Colisión exacta: los triángulos de la malla, en coordenadas del mundo
   const exacta = o => !o.dinamico && o.forma !== 'vacio' && (o.mapa || o.colision === 'malla' ||
     (o.colision === 'auto' && (!!o.modelo || o.forma !== 'caja' || o.rot.some(Boolean))));
+
+  // Reutiliza materiales/texturas iguales entre piezas del mismo modelo para ahorrar memoria y draw calls
+  const _matCache = new Map();
+  function materialCompartido(mat) {
+    if (!mat) return mat;
+    const maps = ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','displacementMap','alphaMap'];
+    const key = [mat.type, mat.color?.getHex?.(), mat.roughness, mat.metalness, mat.opacity, mat.transparent,
+      mat.side, mat.wireframe, mat.emissive?.getHex?.(), mat.emissiveIntensity, mat.name,
+      ...maps.map(k => { const t = mat[k]; return t ? [t.image?.src || t.image?.data?.byteLength || t.uuid, t.repeat?.x, t.repeat?.y, t.offset?.x, t.offset?.y, t.rotation, t.wrapS, t.wrapT, t.colorSpace].join(':') : ''; })
+    ].join('|');
+    if (_matCache.has(key)) { const m = _matCache.get(key); if (m.userData._compartido) return m; }
+    mat.userData._compartido = true;
+    mat.userData._key = key;
+    _matCache.set(key, mat);
+    return mat;
+  }
+  function compartirMateriales(raiz) {
+    raiz.traverse(h => {
+      if (!h.isMesh) return;
+      if (Array.isArray(h.material)) h.material = h.material.map(materialCompartido);
+      else h.material = materialCompartido(h.material);
+    });
+  }
+  function materialPropio(mat) {
+    if (!mat?.userData?._compartido) return mat;
+    const m = mat.clone();
+    m.userData = { ...mat.userData, _compartido: false, _base: mat.userData._base ? { ...mat.userData._base } : undefined };
+    return m;
+  }
   function cajasMapa(o) {
     if (motor.arrastrando) return;   // se recalcula al soltar el gizmo
     const activa = exacta(o) && o.activo && o.solido;
@@ -354,6 +388,15 @@ export async function crearMotor(contenedor) {
   }
   const huella = o => [o.x, o.y, o.z, o.ancho, o.alto, o.fondo, o.activo, o.solido, o.dinamico, o.rot, o.colision, o.mapa].join();
 
+  const _texImagen = new Map();
+  function texturaImagen(src) {
+    if (_texImagen.has(src)) return _texImagen.get(src);
+    const t = new THREE.TextureLoader().load(src, () => { t.needsUpdate = true; });
+    t.colorSpace = THREE.SRGBColorSpace;
+    _texImagen.set(src, t);
+    return t;
+  }
+
   function aplicarAspecto(o) {
     const m = o.malla.material;
     if (esFijo(o)) {
@@ -371,12 +414,9 @@ export async function crearMotor(contenedor) {
     const clave = [o.textura, o.textura === 'imagen' ? o.imagenData?.length : ''].join();
     if (o.malla.userData.claveTextura !== clave) {
       o.malla.userData.claveTextura = clave;
-      m.map?.dispose();
       m.map = null;
       if (o.textura === 'imagen' && o.imagenData) {
-        const t = new THREE.TextureLoader().load(o.imagenData, () => { m.needsUpdate = true; });
-        t.colorSpace = THREE.SRGBColorSpace;
-        m.map = t;
+        m.map = texturaImagen(o.imagenData);
       } else if (o.textura !== 'ninguna' && o.textura !== 'imagen') m.map = dibujarTextura(o.textura);
     }
     if (m.map) {
@@ -387,6 +427,36 @@ export async function crearMotor(contenedor) {
     }
     m.bumpMap = m.map; m.bumpScale = o.relieve;
     m.needsUpdate = true;
+
+    // Si hay un modelo de Blender cargado, aplica overrides visuales sin borrar sus texturas originales
+    const modelo = o.malla.getObjectByName('__modelo');
+    if (modelo) {
+      modelo.traverse(n => {
+        if (!n.isMesh) return;
+        n.castShadow = n.receiveShadow = o.sombra;
+        n.visible = o.visible;
+        // Si se va a modificar un material compartido, se clona para no afectar otras piezas
+        const aplicarA = (mat) => {
+          if (!mat) return mat;
+          if (mat.userData._compartido) mat = materialPropio(mat);
+          if (!mat.userData._base) mat.userData._base = { color: mat.color?.clone?.(), emissive: mat.emissive?.clone?.(), opacity: mat.opacity, transparent: mat.transparent, wireframe: mat.wireframe, emissiveIntensity: mat.emissiveIntensity, map: mat.map ?? null };
+          // La textura elegida en el inspector pisa la del modelo; si no, se conserva la de Blender
+          const tieneOverrideMapa = !!m.map;
+          if ('map' in mat) mat.map = tieneOverrideMapa ? m.map : mat.userData._base.map;
+          if (mat.color) mat.color.copy(tieneOverrideMapa ? m.color : mat.userData._base.color ?? mat.color);
+          if (mat.emissive) mat.emissive.copy(o.emision !== '#000000' ? m.emissive : (mat.userData._base.emissive ?? mat.emissive));
+          if ('emissiveIntensity' in mat) mat.emissiveIntensity = o.emision !== '#000000' ? o.brilloEmision : (mat.userData._base.emissiveIntensity ?? 1);
+          mat.opacity = o.opacidad;
+          mat.transparent = o.opacidad < 1 || !!mat.userData._base.transparent;
+          mat.wireframe = o.alambre;
+          mat.needsUpdate = true;
+          return mat;
+        };
+        if (Array.isArray(n.material)) n.material = n.material.map(aplicarA);
+        else n.material = aplicarA(n.material);
+      });
+    }
+
     o.malla.castShadow = o.malla.receiveShadow = o.sombra;
     o.malla.visible = o.activo && !o.oculto && (o.forma === 'vacio' ? false : o.visible);
     let luz = o.malla.userData.luz;
@@ -501,13 +571,32 @@ export async function crearMotor(contenedor) {
       if (!objetos.includes(o)) return;
       const h = o.pieza >= 0 ? (entero.userData.mallas ??= mallasDe(entero))[o.pieza] : null;
       if (o.pieza >= 0 && !h) return motor.registrar('aviso', 'El modelo ya no tiene la pieza de ' + o.nombre);
-      const m = h ? suelta(h) : entero.clone();   // la geometría horneada se reutiliza
+      const m = h ? suelta(h) : entero.clone(true);   // la geometría horneada se reutiliza
       if (!objetos.includes(o)) return;
       const limites = new THREE.Box3().setFromObject(m), t = limites.getSize(new THREE.Vector3()), c = limites.getCenter(new THREE.Vector3());
       const g = new THREE.Group();
+      g.name = '__modelo';
       g.add(m); m.position.sub(c);
       g.scale.set(1 / (t.x || 1), 1 / (t.y || 1), 1 / (t.z || 1));
-      m.traverse(h => { if (h.isMesh) h.castShadow = h.receiveShadow = true; });
+      m.traverse(n => {
+        if (!n.isMesh) return;
+        n.castShadow = n.receiveShadow = true;
+        n.frustumCulled = true;
+        const mats = Array.isArray(n.material) ? n.material : [n.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          // Asegura que las texturas embebidas de Blender/GLB se vean correctamente
+          for (const k of ['map', 'emissiveMap']) if (mat[k]) { mat[k].colorSpace = THREE.SRGBColorSpace; mat[k].needsUpdate = true; }
+          for (const k of ['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','bumpMap','displacementMap','alphaMap']) {
+            if (mat[k]) { mat[k].flipY = false; mat[k].needsUpdate = true; }
+          }
+          mat.needsUpdate = true;
+        }
+      });
+      compartirMateriales(m);
+      // Quita modelo previo si se recarga
+      const previo = o.malla.getObjectByName('__modelo');
+      if (previo) { previo.removeFromParent(); }
       o.malla.material.visible = false;
       o.malla.add(g);
       if (o.nuevo) {
@@ -883,10 +972,11 @@ export async function crearMotor(contenedor) {
   // Sincroniza efectos visuales y dibuja con la cámara indicada
   function dibujar(cam, reloj, efectos = true) {
     for (const o of objetos) {
-      const luz = o.malla.userData.luz;
+      const ud = o.malla.userData;
+      const luz = ud.luz;
       if (luz) luz.position.copy(o.malla.position);
-      moverParticulas(o, reloj);
-      moverRotulo(o);
+      if (ud.particulas) moverParticulas(o, reloj);
+      if (ud.rotulo) moverRotulo(o);
     }
     personaje.visible = ajustes.jugador.visible && !(cam === camara && ajustes.jugador.primera);
     if (!ajustes.efectos.bloom || !efectos) return renderer.render(escena, cam);
