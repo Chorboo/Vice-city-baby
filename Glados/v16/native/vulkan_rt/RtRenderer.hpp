@@ -61,6 +61,7 @@ public:
   void updateInstanceTransforms(const std::vector<Instance>& instances);
   void drawFrame(float timeSeconds);
   void resize(std::uint32_t width, std::uint32_t height);
+  void configureQuality(std::uint32_t raysPerPixel, bool temporalDenoiser);
   bool supportsHardwareRayTracing() const { return rayTracingSupported_; }
   void uploadEditorPreview(const Scene& scene) { uploadScene(scene); }
 

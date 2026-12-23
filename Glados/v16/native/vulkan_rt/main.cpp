@@ -63,6 +63,13 @@ float number(const std::string& object, const char* key, float fallback) {
   return std::regex_search(object, match, pattern) ? std::stof(match[1].str()) : fallback;
 }
 
+bool booleanValue(const std::string& json, const char* key, bool fallback) {
+  const std::regex pattern(std::string("\"") + key + R"("\s*:\s*(true|false))");
+  std::smatch match;
+  if (!std::regex_search(json, match, pattern)) return fallback;
+  return match[1].str() == "true";
+}
+
 std::array<float, 3> rotation(const std::string& object) {
   const auto start = object.find("\"rot\"");
   if (start == std::string::npos) return {0, 0, 0};
@@ -180,6 +187,9 @@ int main(int argc, char** argv) {
         if (!pendingMessage.empty() && pendingMessage != lastMessage) {
           lastMessage = pendingMessage;
           auto scene = parseScene(lastMessage);
+          const auto samples = static_cast<std::uint32_t>(
+            std::max(1.0f, number(lastMessage, "muestras", 1)));
+          renderer.configureQuality(samples, booleanValue(lastMessage, "denoiser", true));
           if (!scene.meshes.empty()) renderer.uploadEditorPreview(scene);
         }
       }

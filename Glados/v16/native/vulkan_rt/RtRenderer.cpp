@@ -987,6 +987,11 @@ void RtRenderer::resize(std::uint32_t width, std::uint32_t height) {
   createOutputImages();
 }
 
+void RtRenderer::configureQuality(std::uint32_t raysPerPixel, bool temporalDenoiser) {
+  config_.raysPerPixel = std::clamp(raysPerPixel, 1u, 8u);
+  config_.enableTemporalDenoiser = temporalDenoiser;
+}
+
 void RtRenderer::destroySceneResources() {
   if (tlas_.handle) pfnDestroyAccelerationStructure(device_, tlas_.handle, nullptr);
   destroyBuffer(tlas_.storage);

@@ -350,7 +350,7 @@ export function montarInspector(ed) {
         tarjeta('Punto de inicio y apariencia', 'Spawn, colores y apariencia base.', 'escena', () => abrirVentana('Jugador · Inicio y apariencia', ({num,col,ran}) => [
           grupo('Punto de inicio', 'escena', [num('jugador','Inicio X','inicioX',-9999,9999,0.5), num('jugador','Inicio Y','inicioY',-9999,9999,0.5), num('jugador','Inicio Z','inicioZ',-9999,9999,0.5), boton('Usar posición de la vista', () => { const c = ed.escena3d.centro(); const b=window.__gladosBorrador; if(b){ b.jugador.inicioX=+c.x.toFixed(2); b.jugador.inicioZ=+c.z.toFixed(2); ed.avisar('Posición copiada al borrador.'); } })]),
           grupo('Apariencia', 'material', [col('jugador','Camisa','camisa'), col('jugador','Pantalón','pantalon'), col('jugador','Piel','piel'), ran('jugador','Inercia visual','inercia',0,1,0.01)]),
-        ])),
+         ])),
       ],
       'Cámara': () => [
         tarjeta('Cámara general', 'FOV, recorte y comportamiento.', 'camara', () => abrirVentana('Cámara · General', ({num,ran}) => [
@@ -387,7 +387,23 @@ export function montarInspector(ed) {
         ])),
         tarjeta('Reflejos y entorno (RT/SSR)', 'Reflejos tipo espejo y screen-space reflections.', 'camara', () => abrirVentana('Iluminación · Reflejos', ({si,ran}) => [
           grupo('Reflejos básicos', 'luz', [si('reflejos','Espejo suelo (planar)','espejo'), ran('reflejos','Reflejo suelo','reflejoSuelo',0,1,0.01), ran('reflejos','Entorno (IBL)','entorno',0,2,0.01)]),
-          grupo('SSR (ray-tracing aproximado en pantalla)', 'camara', [si('reflejos','Activar SSR','ssr'), ran('reflejos','Fuerza SSR','ssrFuerza',0,1,0.01), ran('reflejos','Distancia máxima SSR','ssrMaxDist',1,100,1), ran('reflejos','Grosor SSR','ssrGrosor',0.001,1,0.001), si('reflejos','Desenfoque SSR','ssrDesenfoque'), el('div',{class:'aviso'},'SSR mejora reflejos en superficies (suelo, metal, agua visual) sin ray tracing por hardware. Cuesta más rendimiento.')]),
+           grupo('SSR (ray-tracing aproximado en pantalla)', 'camara', [si('reflejos','Activar SSR','ssr'), ran('reflejos','Fuerza SSR','ssrFuerza',0,1,0.01), ran('reflejos','Distancia máxima SSR','ssrMaxDist',1,100,1), ran('reflejos','Grosor SSR','ssrGrosor',0.001,1,0.001), si('reflejos','Desenfoque SSR','ssrDesenfoque'), el('div',{class:'aviso'},'SSR mejora reflejos en superficies (suelo, metal, agua visual) sin ray tracing por hardware. Cuesta más rendimiento.')]),
+         ])),
+        tarjeta('Ray tracing hardware y denoiser', 'Controles avanzados para Vulkan KHR / RTX. Los cambios se guardan en el borrador hasta Aplicar cambios.', 'luz', () => abrirVentana('Iluminación · Ray tracing RTX', ({si,ran,num,lis}) => [
+          grupo('Pipeline RTX', 'luz', [
+            si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
+            si('raytracing','Sombras ray traced','sombras'), si('raytracing','Reflejos ray traced','reflejos'), si('raytracing','Iluminación global RT','iluminacionGlobal'),
+            ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),
+          ]),
+          grupo('Denoiser temporal', 'camara', [
+            si('raytracing','Denoiser temporal','denoiser'), num('raytracing','Frames de historial','historial',1,32,1),
+            ran('raytracing','Influencia temporal','alphaTemporal',0.01,1,0.01), ran('raytracing','Clamping anti-fireflies','clamp',0.1,50,0.1),
+            el('div',{class:'aviso'},'Para una RTX 2060 se recomienda 1 muestra, 1 rebote y denoiser activado.'),
+          ]),
+          grupo('TLAS y memoria', 'cubo', [
+            lis('raytracing','Actualización de TLAS','actualizarTLAS',['estatica','dinamico','reconstruir']),
+            ran('raytracing','Escala resolución RT','escalaResolucion',0.25,1,0.05), num('raytracing','Presupuesto VRAM (MB)','presupuestoVRAM',1024,5800,128),
+          ]),
         ])),
       ],
       'Cielo': () => [
@@ -404,7 +420,8 @@ export function montarInspector(ed) {
       'Gráficos': () => [
         tarjeta('Calidad y pantalla', 'Resolución, DPR, tono y texturas.', 'luz', () => abrirVentana('Gráficos · Calidad', ({lis,ran,num,si}) => [
           grupo('Imagen', 'camara', [lis('graficos','Mapa de tonos','tono',Object.keys(tonos||{ACES:'',AgX:'',Neutro:'',Lineal:'',Cineon:'',Realista:''})), ran('vista','Exposición','exposicion',0.1,3,0.01), ran('vista','Resolución interna','resolucion',0.5,2,0.05), lis('graficos','Límite DPR','dprMax',[1,1.5,2,3])]),
-          grupo('Texturas / detalle', 'material', [lis('graficos','Anisotropía','anisotropia',[1,2,4,8,16]), si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas')]),
+          grupo('Texturas / detalle', 'material', [lis('graficos','Anisotropía','anisotropia',[1,2,4,8,16]), lis('graficos','Filtro textura','filtroTextura',['nearest','bilinear','trilinear','anisotropico']), si('graficos','Mipmaps','mipmaps'), si('graficos','Compresión BC7/ASTC','compresionTexturas'), ran('graficos','Resolución máxima textura','resolucionTextura',256,8192,256), si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas')]),
+          grupo('Iluminación avanzada', 'luz', [si('graficos','Reflection probes','reflectionProbes'), num('graficos','Resolución probes','probeResolucion',64,1024,64), ran('graficos','Actualización probes','probeActualizacion',0,1,0.05), si('graficos','Oclusión por distancia','occlusionDistancia')]),
         ])),
         tarjeta('Calidad rápida (presets)', 'Aplica un preset al borrador y luego pulsa Aplicar cambios.', 'luz', () => abrirVentana('Gráficos · Presets', ({lis}) => [
           grupo('Presets', 'luz', [lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado']),
@@ -419,6 +436,7 @@ export function montarInspector(ed) {
         tarjeta('Postprocesado principal', 'Bloom, SSAO, DOF y anti-aliasing.', 'luz', () => abrirVentana('Render · Postprocesado', ({si,ran}) => [
           grupo('Bloom', 'luz', [si('efectos','Bloom activado','bloom'), ran('efectos','Fuerza','fuerza',0,3,0.01), ran('graficos','Umbral','umbral',0,1,0.01), ran('graficos','Radio','radio',0,1,0.01)]),
           grupo('SSAO / DOF / AA', 'camara', [si('efectos','SSAO','ssao'), ran('efectos','Radio SSAO','ssaoRadio',0.5,16,0.5), ran('efectos','Intensidad SSAO','ssaoIntensidad',0,4,0.1), si('efectos','DOF','dof'), ran('efectos','Foco DOF','dofFoco',1,200,1), ran('efectos','Apertura DOF','dofApertura',0.00001,0.001,0.00001), ran('efectos','Max blur DOF','dofMax',0,0.05,0.001), si('efectos','FXAA','fxaa')]),
+          grupo('Sombras avanzadas', 'sol', [si('raytracing','Sombras RT','sombras'), ran('raytracing','Distancia sombras RT','distancia',1,500,1), lis('graficos','Cascadas de sombra','cascadas',[1,2,3,4]), si('graficos','Contact shadows','contactShadows'), ran('graficos','Fuerza contact shadows','contactShadowFuerza',0,2,0.01)]),
         ])),
         tarjeta('Color y estilo visual', 'Gradación de color, nitidez, grano y efectos de película.', 'material', () => abrirVentana('Render · Color y estilo', ({si,ran,col}) => [
           grupo('Color grading', 'material', [ran('efectos','Brillo','brilloImg',-0.5,0.5,0.01), ran('efectos','Contraste','contraste',0.2,2.5,0.01), ran('efectos','Saturación','saturacion',0,2.5,0.01), col('efectos','Tinte','tinte'), ran('efectos','Fuerza tinte','tinteFuerza',0,1,0.01), ran('efectos','Nitidez','nitidez',0,2,0.05)]),
