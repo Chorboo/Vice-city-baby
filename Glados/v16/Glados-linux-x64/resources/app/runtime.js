@@ -93,7 +93,8 @@ export function muestrear(clip, t) {
 }
 
 export const ajustesPorDefecto = () => ({
-  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1 },
+  mundo: { radio: 0.35, altoCuerpo: 2, escalon: 0.45, gravedad: -20, salto: 7, escalaTiempo: 1, caidaLimite: -20, pasosMax: 5, friccionAire: 0.02, vientoX: 0, vientoZ: 0, subPasos: 1,
+    unidades: 'metros', velocidadMaxima: 100, dormirFisicas: true, distanciaFisicas: 250 },
   vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
   reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35, ssr: false, ssrFuerza: 0.45, ssrMaxDist: 30, ssrGrosor: 0.1, ssrDesenfoque: true },
   raytracing: { habilitado: true, backend: 'Vulkan KHR', sombras: true, reflejos: true, iluminacionGlobal: false,
@@ -115,11 +116,17 @@ export const ajustesPorDefecto = () => ({
     rejillaColor: '#7d7396', rejillaOpacidad: 0.45, filtroTextura: 'anisotropico', mipmaps: true,
     compresionTexturas: false, resolucionTextura: 2048, reflectionProbes: true, probeResolucion: 256,
     probeActualizacion: 0.25, occlusionDistancia: true, cascadas: 3, contactShadows: true, contactShadowFuerza: 0.7 },
-  audio: { maestro: 1, musica: 0.8, efectos: 1, silencio: false },
+  audio: { maestro: 1, musica: 0.8, efectos: 1, silencio: false, espacial: true, distanciaMaxima: 80, rolloff: 1, doppler: true, vocesMaximas: 32, latenciaBaja: false },
   depuracion: { mostrarFps: false, mostrarFisicas: false, mostrarLuces: false, mostrarEjes: true, pausaAlPerderFoco: false },
-  rendimiento: { modoCalidad: 'Alto', limitarFps: false, fpsObjetivo: 60, pausaSegundoPlano: true, preCargarModelos: true, sombrasDinamicas: true, distanciaDibujado: 500 },
-  interfaz: { escalaUi: 100, densidad: 'comoda', animacionesUi: true, mostrarConsejos: true, confirmarBorrado: true, idioma: 'es' },
-  jugabilidad: { dificultad: 'Normal', vidas: 3, reintentos: true, autoguardado: true, tiempoLimite: 0, mostrarHud: true, mostrarPuntero: true },
+  rendimiento: { modoCalidad: 'Alto', limitarFps: false, fpsObjetivo: 60, pausaSegundoPlano: true,
+    preCargarModelos: true, sombrasDinamicas: true, distanciaDibujado: 500,
+    cullingDistancia: true, streamingSectores: true, tamanoSector: 64, sectoresCarga: 2,
+    objetosMaximos: 12000, instancing: true, agruparGeometria: true, liberarAssets: true,
+    calidadAdaptativa: false, fpsMinimo: 30, resolucionMinima: 0.6, fisicasDistancia: 250,
+    sombrasDistancia: 150, reflejosDistancia: 80, precargaRadio: 160 },
+  interfaz: { escalaUi: 100, densidad: 'comoda', animacionesUi: true, mostrarConsejos: true, confirmarBorrado: true, idioma: 'es', contraste: 'normal', escalaTexto: 100, interfazSegura: true },
+  jugabilidad: { dificultad: 'Normal', vidas: 3, reintentos: true, autoguardado: true, tiempoLimite: 0, mostrarHud: true, mostrarPuntero: true,
+    checkpoints: true, guardadoManual: true, danoCaida: true, multiplicadorDano: 1, camaraSuave: true, vibracion: true },
   sol: 2, fov: 75
 });
 
@@ -1152,6 +1159,18 @@ export async function crearMotor(contenedor) {
     const sombrasDinamicas = (ajustes.rendimiento?.sombrasDinamicas ?? true);
     const autoSombras = !!jugando && sombrasDinamicas;
     if (renderer.shadowMap.autoUpdate !== autoSombras) renderer.shadowMap.autoUpdate = autoSombras;
+    const perf = ajustes.rendimiento || {};
+    if (perf.cullingDistancia !== false && cam?.position) {
+      const limite = Math.max(10, +(perf.distanciaDibujado ?? 500));
+      const limite2 = limite * limite;
+      for (const o of objetos) {
+        if (!o.malla || o.forma === 'vacio' || o.oculto || !o.activo) continue;
+        // Three.js mantiene el frustum culling; este segundo límite evita que
+        // mapas enormes acumulen miles de objetos lejanos en el pase.
+        const dx = o.x - cam.position.x, dy = o.y - cam.position.y, dz = o.z - cam.position.z;
+        o.malla.visible = !!o.visible && dx * dx + dy * dy + dz * dz <= limite2;
+      }
+    }
     for (const o of objetos) {
       const ud = o.malla.userData;
       const luz = ud.luz;
@@ -1234,7 +1253,8 @@ export async function arrancarJugador() {
   const hud = document.createElement('pre');
   hud.style.cssText = 'position:fixed;left:12px;top:8px;margin:0;color:#fff;font:600 16px sans-serif;text-shadow:0 1px 3px #000';
   document.body.append(hud);
-  motor.alEstado = e => hud.textContent = textoHud(e);
+  let textoEstado = '';
+  motor.alEstado = e => { textoEstado = textoHud(e); hud.textContent = textoEstado; };
   addEventListener('resize', () => motor.redimensionar(innerWidth, innerHeight));
   motor.cargar(document.getElementById('datos').textContent);
   motor.redimensionar(innerWidth, innerHeight);
@@ -1243,6 +1263,7 @@ export async function arrancarJugador() {
   motor.jugar();
   let antes = performance.now();
   let acum = 0;
+  let fpsReal = 0, fpsMarca = performance.now(), fpsFrames = 0;
   motor.renderer.setAnimationLoop(ahora => {
     const dt = Math.min(0.05, (ahora - antes) / 1000);
     antes = ahora;
@@ -1258,5 +1279,13 @@ export async function arrancarJugador() {
     }
     motor.camaraDeJuego();
     motor.dibujar(motor.camara, motor.tiempo);
+    fpsFrames++;
+    if (ahora - fpsMarca >= 500) {
+      fpsReal = fpsFrames * 1000 / (ahora - fpsMarca);
+      fpsFrames = 0; fpsMarca = ahora;
+      if (motor.ajustes?.depuracion?.mostrarFps) {
+        hud.textContent = `${textoEstado}\nFPS ${fpsReal.toFixed(0)}${cfg.limitarFps ? ` / objetivo ${cfg.fpsObjetivo}` : ''}`;
+      }
+    }
   });
 }

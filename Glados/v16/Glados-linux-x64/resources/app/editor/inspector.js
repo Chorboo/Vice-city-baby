@@ -369,6 +369,7 @@ export function montarInspector(ed) {
           grupo('Mundo', 'cubo', [num('mundo','Gravedad','gravedad',-80,0,0.5), num('mundo','Salto','salto',1,30,0.5), ran('mundo','Fricción aire','friccionAire',0,1,0.01), num('mundo','Escala de tiempo','escalaTiempo',0.05,3,0.05)]),
           grupo('Simulación', 'paso', [num('mundo','Pasos máximos','pasosMax',1,20,1), num('mundo','Subpasos','subPasos',1,8,1), num('mundo','Caída límite','caidaLimite',-500,0,1)]),
           grupo('Viento', 'escena', [num('mundo','Viento X','vientoX',-20,20,0.1), num('mundo','Viento Z','vientoZ',-20,20,0.1)]),
+          grupo('Físicas avanzadas', 'cubo', [lis('mundo','Unidades','unidades',['metros','centímetros']), num('mundo','Velocidad máxima','velocidadMaxima',1,1000,1), si('mundo','Dormir cuerpos en reposo','dormirFisicas'), num('mundo','Distancia físicas','distanciaFisicas',25,2000,25)]),
         ])),
         tarjeta('Entorno y suelo', 'Fondo, suelo y apariencia base.', 'escena', () => abrirVentana('Mundo · Entorno', ({num,col,si,lis}) => [
           grupo('Fondo', 'escena', [col('vista','Color de fondo','fondo'), lis('graficos','Imagen de cielo','cieloImg',imagenes)]),
@@ -447,6 +448,7 @@ export function montarInspector(ed) {
       'Audio': () => [
         tarjeta('Mezcla', 'Volumen general y canales.', 'audio', () => abrirVentana('Audio · Mezcla', ({ran,si}) => [
           grupo('Volumen', 'audio', [ran('audio','Volumen general','maestro',0,1,0.01), ran('audio','Música','musica',0,1,0.01), ran('audio','Efectos','efectos',0,1,0.01), si('audio','Silenciar todo','silencio')]),
+          grupo('Audio espacial', 'audio', [si('audio','Audio 3D espacial','espacial'), num('audio','Distancia máxima','distanciaMaxima',1,1000,1), ran('audio','Rolloff','rolloff',0.1,4,0.1), si('audio','Doppler','doppler'), num('audio','Voces máximas','vocesMaximas',4,128,1), si('audio','Baja latencia','latenciaBaja')]),
         ])),
         tarjeta('Pruebas', 'Prueba rápida de sonidos.', 'jugar', () => abrirVentana('Audio · Pruebas', () => [
           grupo('Probar sonidos', 'jugar', [boton('Moneda', () => motor.sonar('moneda',0.6)), boton('Salto', () => motor.sonar('salto',0.6)), boton('Portal', () => motor.sonar('portal',0.6)), boton('Golpe', () => motor.sonar('golpe',0.6))]),
@@ -455,19 +457,33 @@ export function montarInspector(ed) {
       'Rendimiento': () => [
         tarjeta('Límites y rendimiento', 'FPS y carga.', 'paso', () => abrirVentana('Rendimiento', ({si,num,lis}) => [
           grupo('FPS', 'paso', [si('rendimiento','Limitar FPS','limitarFps'), num('rendimiento','FPS objetivo','fpsObjetivo',15,240,1), si('rendimiento','Pausar en segundo plano','pausaSegundoPlano')]),
-          grupo('Carga', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
+          grupo('Carga y calidad', 'cubo', [si('rendimiento','Precargar modelos','preCargarModelos'), si('rendimiento','Liberar assets lejanos','liberarAssets'), si('rendimiento','Sombras dinámicas','sombrasDinamicas'), num('rendimiento','Distancia de dibujado','distanciaDibujado',50,10000,10), lis('rendimiento','Modo de calidad','modoCalidad',['Bajo','Medio','Alto','Ultra','Personalizado'])]),
+          grupo('Mapas grandes', 'mapa', [
+            si('rendimiento','Culling por distancia','cullingDistancia'), si('rendimiento','Streaming por sectores','streamingSectores'),
+            num('rendimiento','Tamaño de sector','tamanoSector',16,512,16), num('rendimiento','Sectores alrededor','sectoresCarga',1,8,1),
+            num('rendimiento','Objetos máximos visibles','objetosMaximos',500,100000,500), num('rendimiento','Radio de precarga','precargaRadio',32,2000,16),
+            num('rendimiento','Distancia de físicas','fisicasDistancia',25,2000,25),
+          ]),
+          grupo('GPU y geometría', 'material', [
+            si('rendimiento','Instancing automático','instancing'), si('rendimiento','Agrupar geometría estática','agruparGeometria'),
+            si('rendimiento','Resolución adaptativa','calidadAdaptativa'), num('rendimiento','FPS mínimo adaptativo','fpsMinimo',15,120,1),
+            ran('rendimiento','Resolución mínima','resolucionMinima',0.25,1,0.05),
+            num('rendimiento','Distancia sombras','sombrasDistancia',10,2000,10), num('rendimiento','Distancia reflejos','reflejosDistancia',10,1000,10),
+          ]),
         ])),
       ],
       'Jugabilidad': () => [
         tarjeta('Reglas de juego', 'Dificultad, HUD y flujo.', 'jugar', () => abrirVentana('Jugabilidad', ({lis,num,si}) => [
           grupo('Reglas', 'jugar', [lis('jugabilidad','Dificultad','dificultad',['Fácil','Normal','Difícil','Experto']), num('jugabilidad','Vidas','vidas',1,99,1), si('jugabilidad','Reintentos','reintentos'), num('jugabilidad','Tiempo límite (0=sin)','tiempoLimite',0,36000,10)]),
           grupo('HUD / sesión', 'escena', [si('jugabilidad','Mostrar HUD','mostrarHud'), si('jugabilidad','Mostrar puntero','mostrarPuntero'), si('jugabilidad','Autoguardado','autoguardado')]),
+          grupo('Experiencia', 'jugar', [si('jugabilidad','Checkpoints','checkpoints'), si('jugabilidad','Guardado manual','guardadoManual'), si('jugabilidad','Daño por caída','danoCaida'), ran('jugabilidad','Multiplicador de daño','multiplicadorDano',0,5,0.05), si('jugabilidad','Cámara suave','camaraSuave'), si('jugabilidad','Vibración mando','vibracion')]),
         ])),
       ],
       'Interfaz': () => [
         tarjeta('Interfaz del editor', 'Escala, densidad y comportamiento.', 'material', () => abrirVentana('Interfaz', ({num,lis,si}) => [
           grupo('Aspecto', 'material', [num('interfaz','Escala UI (%)','escalaUi',75,160,5), lis('interfaz','Densidad','densidad',['compacta','comoda','amplia']), lis('interfaz','Idioma','idioma',['es','en'])]),
           grupo('Comportamiento', 'cubo', [si('interfaz','Animaciones UI','animacionesUi'), si('interfaz','Mostrar consejos','mostrarConsejos'), si('interfaz','Confirmar al borrar','confirmarBorrado')]),
+          grupo('Accesibilidad', 'material', [lis('interfaz','Contraste','contraste',['normal','alto']), num('interfaz','Escala de texto (%)','escalaTexto',75,200,5), si('interfaz','Respetar área segura','interfazSegura')]),
         ])),
       ],
       'Depuración': () => [

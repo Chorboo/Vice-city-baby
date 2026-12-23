@@ -372,7 +372,7 @@ export function montarEscena(ed) {
 
   // ----- Dibujo bajo demanda -----
   // Solo se redibuja cuando algo cambia; las sombras, solo cuando cambia la escena
-  let pendientes = 0, ultimoDibujo = 0;
+  let pendientes = 0, ultimoDibujo = 0, acumFps = 0;
   function redibujar(sombras = false) {
     pendientes = 2;
     ayudaClave = '';
@@ -401,8 +401,20 @@ export function montarEscena(ed) {
   const tiempos = [];
   let antes = performance.now(), ultimoPanel = 0;
   function cuadro(ahora) {
-    const dt = Math.min(0.1, (ahora - antes) / 1000);
+    let dt = Math.min(0.1, (ahora - antes) / 1000);
     antes = ahora;
+    const cfg = motor.ajustes?.rendimiento || {};
+    if (motor.jugando && cfg.limitarFps) {
+      const paso = 1 / Math.max(10, Math.min(240, +cfg.fpsObjetivo || 60));
+      acumFps += dt;
+      if (acumFps < paso) return;
+      // Un único paso fijo por ciclo evita que un pico de carga ejecute
+      // docenas de simulaciones y mantiene estable el coste en mapas grandes.
+      acumFps = Math.min(acumFps - paso, paso * 2);
+      dt = paso;
+    } else {
+      acumFps = 0;
+    }
     tiempos.push(dt * 1000);
     if (tiempos.length > 200) tiempos.shift();
     if (motor.jugando && !motor.pausado) motor.simular(dt);
