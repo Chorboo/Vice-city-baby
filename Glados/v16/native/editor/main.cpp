@@ -43,6 +43,7 @@ const int MAXC=32768;
 struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
                      bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
 const CuerpoVista &cuerpoVista(int);
+int numeroCuerpos();
 void lanzar(int,float,float,float);
 void reiniciar();
 void colocar(float,float,float);
@@ -159,9 +160,10 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+    Q_INVOKABLE int bodyCount(){return numeroCuerpos();}
     Q_INVOKABLE QVariantList collisionState(){
         QVariantList out;
-        for(int i=0;i<MAXC;i++){
+        for(int i=0;i<numeroCuerpos();i++){
             auto &b=cuerpoVista(i);
             if(!b.activo)continue;
             out<<QVariantMap{{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},

@@ -378,6 +378,7 @@ EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
     sectores[i/L].sucio=true;
 }
 #endif
+EXPORTAR int numeroCuerpos() { return tope; }
 EXPORTAR void reiniciar() { px = py = pz = pvy = 0; suelo = true; }
 struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
                      bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
