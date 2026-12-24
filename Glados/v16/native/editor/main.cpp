@@ -17,6 +17,7 @@
 #include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
 
+bool geometry(const QVariantMap&,const QString&,const std::function<void(QVector3D,QVector3D,QVector3D,QColor)>&);
 extern "C" {
 int crear();
 void quitar(int);
@@ -28,6 +29,8 @@ void capsula(float,float,float);
 void paso(float,float,int,float);
 float posX(); float posY(); float posZ();
 float cx(int); float cy(int); float cz(int);
+float *mallaIni(int,int);
+void mallaFin(int);
 }
 
 class Motor : public QObject {
@@ -152,8 +155,58 @@ public:
         return result;
     }
     Q_INVOKABLE void stop(){
-        for(int id:bodies)quitar(id);
+        for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
         bodies.clear();dynamic.clear();scripts.clear();reiniciar();
+    }
+    Q_INVOKABLE QStringList modes(){
+        QStringList list={"Nativa","75 %","50 %","FSR 3.1 · Calidad","FSR 3.1 · Equilibrado","FSR 3.1 · Rendimiento"};
+        if(QFile::exists(QDir::homePath()+"/.local/share/glados/dlss/glados_vkrt"))
+            list<< "DLSS · Calidad"<<"DLSS · Equilibrado"<<"DLSS · Rendimiento";
+        return list;
+    }
+    Q_INVOKABLE void raytrace(QVariantMap scene,QMatrix4x4 camera,double fov,int mode){
+        if(preview.state()!=QProcess::NotRunning){emit notice("Cierra la vista RTX anterior con Esc");return;}
+        if(mode<0 || mode>=modes().size())return;
+        auto folder=qApp->applicationDirPath()+"/resources/app/native";
+        if(!QDir(folder).exists())folder=qApp->applicationDirPath()+"/native";
+        if(mode>=6)folder=QDir::homePath()+"/.local/share/glados/dlss";
+        QString program=folder+(mode>=3&&mode<6?"/glados_fsr":"/glados_vkrt");
+        if(!QFile::exists(program)){emit notice("No se encuentra "+program);return;}
+        const QStringList flags={"--native","--scale-75","--scale-50","--fsr-quality","--fsr-balanced","--fsr-performance",
+            "--dlss-quality","--dlss-balanced","--dlss-performance"};
+        const auto rt=scene["raytracing"].toMap();
+        QVector<float> data{0,rt.value("muestras",1).toFloat(),float(rt.value("denoiser",true).toBool()),
+             float(1/tan(qDegreesToRadians(fov/2))),float(rt.value("sombras",true).toBool()),
+             rt.value("reflejos",true).toBool()?rt.value("rebotes",2).toFloat():0,rt.value("distancia",100).toFloat()};
+        auto view=camera.inverted();
+        int omitted=0;
+        for(auto v:scene["objetos"].toList()){
+            const auto o=v.toMap();
+            if(o["tipo"]=="camara" || !o.value("activo",true).toBool() || !o.value("visible",true).toBool() ||
+               o["oculto"].toBool() || o["forma"]=="vacio")continue;
+            auto reflectivity=o["metalico"].toFloat()*(1-o.value("rugosidad",.65).toFloat());
+            if(!geometry(o,asset(o["modelo"].toString()),[&](auto a,auto b,auto c,QColor color){
+                if(data[0]>1000000)return;
+                for(auto p:{a,b,c}){
+                    auto q=view.map(p*100)/100;
+                    data<<q.x()<<q.y()<<q.z()+2.5f;
+                }
+                data<<float(color.rgb()&0xffffff)<<reflectivity;
+                ++data[0];
+            }))++omitted;
+            if(data[0]>1000000){emit notice("RTX admite hasta un millón de triángulos.");return;}
+        }
+        if(!data[0]){emit notice("No hay geometría compatible con RTX.");return;}
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.insert("GLADOS_SHADER_DIR",folder+"/shaders");
+        preview.setProcessEnvironment(env);
+        QStringList args={"--mesh"};
+        if(test)args<<"--test";
+        args<<flags[mode];
+        preview.start(program,args);
+        preview.write(reinterpret_cast<const char*>(data.constData()),data.size()*sizeof(float));
+        preview.closeWriteChannel();
+        emit notice(QString("RTX · %1 caras · %2 omitidos · %3").arg(data[0]).arg(omitted).arg(modes()[mode]));
     }
     Q_INVOKABLE bool begin(QVariantMap scene){
         stop();
@@ -177,6 +230,18 @@ public:
                     dyn,o.value("solido",true).toBool(),o.value("gravedad",1).toFloat(),o.value("rebote",0).toFloat(),
                     o.value("friccion",4).toFloat(),o.value("masa",1).toFloat());
                 if(dyn)dynamic[i]=id;
+                else if(!o["modelo"].toString().isEmpty()){
+                    QVector<float> mesh;
+                    bool ok=geometry(o,asset(o["modelo"].toString()),[&](auto a,auto b,auto c,QColor){
+                        if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
+                    });
+                    int count=(mesh.size()/9+63)/64*64;
+                    auto dst=ok&&count?mallaIni(id,count):nullptr;
+                    if(!dst){emit notice("Colisión de malla no disponible: "+o["nombre"].toString());stop();return false;}
+                    std::copy(mesh.begin(),mesh.end(),dst);
+                    for(int j=mesh.size();j<count*9;j++)dst[j]=dst[j-9];
+                    mallaFin(id);
+                }
             }
             QString code=o["codigoNativo"].toString();
             for(const auto &name:o["scripts"].toStringList()){
@@ -251,7 +316,12 @@ int main(int argc,char **argv){
         qInfo()<<"Vulkan:"<<name;
         QMetaObject::invokeMethod(window,[window,name]{window->setProperty("gpu",name);},Qt::QueuedConnection);
     },Qt::DirectConnection);
-    if(motor.test)QTimer::singleShot(15000,&app,[]{QCoreApplication::exit(5);});
+    if(motor.test){
+        QTimer::singleShot(15000,&app,[]{QCoreApplication::exit(5);});
+        if(qEnvironmentVariableIsSet("GLADOS_CAPTURE"))QTimer::singleShot(1800,window,[window]{
+            window->grabWindow().scaledToWidth(720).save(qEnvironmentVariable("GLADOS_CAPTURE"));
+        });
+    }
     return app.exec();
 }
 #include "main.moc"

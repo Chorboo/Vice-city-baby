@@ -38,12 +38,10 @@ ApplicationWindow {
     property int quality: project.calidadNativa ?? 2
     property real factor: project.escalaNativa ?? 1
     property real adaptive: 1
+    property bool fsr: !!project.fsrNativo && factor*(playing?adaptive:1)<.999
     property var beforePlay
     property var locals: []
-    property real elapsed: 0
-    property int frames: 0
     property string message: ""
-    property bool testingDone: false
     Connections { target: motor; function onNotice(text){win.status=text;console.log(text)} }
     onClosing: close => { if(dirty && !prueba && !motor.discard())close.accepted=false }
     onActiveChanged: if(!active){ keys={}; if(playing&&!prueba)paused=true }
@@ -167,6 +165,7 @@ ApplicationWindow {
         interval: 1200;repeat:true;running:playing&&!!project.adaptativa&&!paused
         onTriggered: {
             let fps=view.renderStats.fps
+            if(fps<=0)return
             adaptive=Math.min(1,Math.max(.6,adaptive+(fps<48?-.08:fps>=58?.04:0)))
         }
     }
@@ -286,6 +285,7 @@ ApplicationWindow {
                 Keys.onReleased:e=>{if(!e.isAutoRepeat)keys[code(e.key)]=false}
                 View3D {
                     id:view;anchors.fill:parent;camera:cam
+                    visible:!fsr
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:SceneEnvironment {
@@ -294,10 +294,11 @@ ApplicationWindow {
                         antialiasingMode:quality===0||quality===3?SceneEnvironment.NoAA:SceneEnvironment.MSAA
                         antialiasingQuality:quality===1?SceneEnvironment.Medium:SceneEnvironment.High
                         temporalAAEnabled:quality===3
+                        temporalAAMode:SceneEnvironment.TAAMotionVector
                         tonemapMode:SceneEnvironment.TonemapModeAces
                         aoStrength:quality>=2?28:0;aoDistance:200;aoDither:true
+                        InfiniteGrid {visible:!playing;gridInterval:100;gridAxes:true}
                     }
-                    InfiniteGrid {visible:!playing;gridInterval:100;gridAxes:true}
                     Node {
                         position:focusPoint.times(100);eulerRotation:Qt.vector3d(pitch,yaw,0)
                         PerspectiveCamera {
@@ -326,6 +327,7 @@ ApplicationWindow {
                             onSpecChanged:reset()
                             Component.onCompleted:reset()
                             Model {
+                                motionVectorEnabled:quality===3
                                 visible:!entity.spec.modelo&&(!entity.marker||!playing)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
@@ -349,6 +351,19 @@ ApplicationWindow {
                         }
                     }
                 }
+                ShaderEffect {
+                    id:easu;anchors.fill:parent
+                    visible:fsr;layer.enabled:fsr
+                    property var tDiffuse:fsr?view:null
+                    property real fuerza:.6
+                    fragmentShader:"qrc:/easu.frag.qsb"
+                    layer.effect:ShaderEffect {
+                        property var tDiffuse
+                        property real fuerza:.6
+                        fragmentShader:"qrc:/rcas.frag.qsb"
+                    }
+                    layer.samplerName:"tDiffuse"
+                }
                 MouseArea {
                     anchors.fill:parent;acceptedButtons:Qt.AllButtons
                     property real lastX;property real lastY
@@ -368,7 +383,7 @@ ApplicationWindow {
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
                 Label {visible:!playing;anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;text:"PERSPECTIVA   /   VULKAN";color:"#a6bfdf";font.pixelSize:11}
-                Label {anchors.right:parent.right;anchors.top:parent.top;anchors.margins:14;visible:!soloJuego;text:view.renderStats.fps+" FPS   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height;color:"#a8c9ea"}
+                Label {anchors.right:parent.right;anchors.top:parent.top;anchors.margins:14;visible:!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"#a8c9ea"}
                 Label {visible:!playing;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.margins:16;color:"#bac5d7";text:"Derecho: orbitar    ·    Central: desplazar    ·    Rueda: zoom"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
@@ -440,6 +455,12 @@ ApplicationWindow {
             Label {text:"Resolución interna   "+Math.round(factor*100)+" %"}
             Slider {Layout.fillWidth:true;from:.5;to:1.5;stepSize:.05;value:factor;onPressedChanged:if(!pressed)setting("escalaNativa",value)}
             CheckBox {text:"Adaptar resolución durante el juego";checked:!!project.adaptativa;onClicked:setting("adaptativa",checked)}
+            CheckBox {text:"FSR 1 · EASU + RCAS por debajo del 100 %";checked:!!project.fsrNativo;onClicked:setting("fsrNativo",checked)}
+            Heading {text:"INSTANTÁNEA VULKAN RTX";visible:!playing}
+            ComboBox {id:rtMode;visible:!playing;Layout.fillWidth:true;model:motor.modes()}
+            Tool {visible:!playing;text:"Abrir vista RTX";Layout.fillWidth:true;onClicked:{
+                graphics.close();motor.raytrace(project,cam.sceneTransform,cam.fieldOfView,rtMode.currentIndex)
+            }}
         }
     }
     Dialog {
@@ -481,13 +502,17 @@ ApplicationWindow {
     Component.onCompleted: {
         if(rutaInicial)load(rutaInicial)
         if(soloJuego) {run();if(!playing)Qt.exit(4)}
-        else if(prueba){add("Suelo");add("Jugador");add("Cámara");add("Esfera");setProp("x",3);run()}
+        else if(prueba){
+            add("Suelo");add("Jugador");add("Cámara");add("Esfera");setProp("x",3)
+            setProp("codigoNativo","objeto.rot[1]+=dt")
+            setting("escalaNativa",.7);setting("fsrNativo",true);run()
+        }
     }
     Timer {
         interval: 2500; running: prueba
         onTriggered: {
-            if(!gpu || !playing || nodes.count!==items.length || !view.renderStats.fps){Qt.exit(6);return}
-            console.log("OK Vulkan",gpu,view.renderStats.fps,"FPS",nodes.count,"objetos",view.effectiveTextureSize)
+            console.log("Vulkan",gpu,playing,view.renderStats.fps,"FPS",nodes.count,"objetos",view.effectiveTextureSize,focusPoint)
+            if(!gpu || !playing || nodes.count!==items.length || view.effectiveTextureSize.width<1){Qt.exit(6);return}
             if(!soloJuego){
                 if(Math.abs(focusPoint.y-1)>.02){Qt.exit(7);return}
                 run()
