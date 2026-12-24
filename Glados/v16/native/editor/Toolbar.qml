@@ -107,7 +107,9 @@ Rectangle {
         case "Añadir script":codePage("");break
         case "Acciones del objeto":if(obj){inputDialog.local=true;inputDialog.open()}break
         case "Cuerpo dinámico":setProp("dinamico",true);break
-        case "Box Collider":applyColliders("caja");break
+        case "Box Collider":
+            if(!obj||!batch.parts.length){win.status="Selecciona un personaje o una pieza";break}
+            applyColliders("caja");win.side=0;inspector.showCollider();break
         case "Luz":setProp("luz",3);break
         case "Partículas":setProp("particulas",{cantidad:200,vida:2,tamano:.1,velocidad:4,dispersion:.5,gravedad:-6,color:"#67baff"});break
         case "Mensaje":if(obj)setProp("mensaje",motor.input("Texto de interacción",obj.mensaje||""));break

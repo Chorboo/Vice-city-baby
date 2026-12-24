@@ -980,7 +980,27 @@ ApplicationWindow {
                 console.log("Cambio de personaje correcto:",actors.length,"actores")
                 run()
             }
-            if(Qt.application.arguments.includes("--colliders")){selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));if(!grouped){applyColliders("caja");frameObject()}else applyColliders("malla")}
+            if(Qt.application.arguments.includes("--colliders")){
+                if(!grouped){toolbar.execute("Componente","Box Collider");frameObject()}
+                else applyColliders("malla")
+            }
+            if(Qt.application.arguments.includes("--actor-box")){
+                for(let index of [5,7,8]){
+                    select(index,false);toolbar.execute("Componente","Box Collider")
+                    if(!boxSelected||!colliderEdit){Qt.exit(30);return}
+                }
+                select(5,false)
+                updateCollision({ancho:.8,alto:1.6,fondo:1.4,pos:[0,-.2,.2]})
+                if(!run()){Qt.exit(31);return}
+                let row
+                for(let i=0;i<180;i++)row=motor.tick(1/60,0,-3,false,{},{} )[0]
+                if(Math.abs(row[2]-1)>.01||Math.abs(row[3]+3)>.02){console.error(row);Qt.exit(32);return}
+                switchActor(1)
+                for(let i=0;i<120;i++)row=motor.tick(1/60,3,0,false,{},{} )[0]
+                if(Math.abs(row[1]-3)>.02||Math.abs(row[2]-1)>.01){console.error(row);Qt.exit(33);return}
+                run()
+                console.log("Cajas de personajes comprobadas")
+            }
             if(Qt.application.arguments.includes("--door")){
                 select(1,false);select(2,true)
                 if(batch.parts.length!==2){Qt.exit(26);return}

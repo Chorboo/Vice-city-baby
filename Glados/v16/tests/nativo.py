@@ -54,6 +54,14 @@ with tempfile.TemporaryDirectory() as tmp:
     assert 'Arrastre comprobado' in run(editor, '--inspect', '--colliders', '--index=1',
                                        '--drag-test', door, mode='--ui-test',
                                        GLADOS_CAPTURE=str(folder / 'caja.png'))
+    assert 'Arrastre comprobado' in run(editor, '--inspect', '--colliders', '--index=5',
+                                       '--drag-test', door, mode='--ui-test',
+                                       GLADOS_CAPTURE=str(folder / 'jugador.png'))
+    objects.extend([dict(block('enemigo', -2, 4, 1, 1), padre='', tipo='enemigo', solido=False),
+                    dict(block('npc', 4, 4, 1, 1), padre='', tipo='npc', solido=False)])
+    door.write_text(json.dumps(dict(scene, objetos=objects)))
+    assert 'Cajas de personajes comprobadas' in run(editor, '--inspect', '--actor-box', door,
+        mode='--ui-test', GLADOS_CAPTURE=str(folder / 'personajes.png'))
 
     # Roles de actores y cambio de personaje controlado.
     cast = json.loads((folder / 'escena.json').read_text())

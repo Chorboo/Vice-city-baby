@@ -87,6 +87,13 @@ reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
   opuesta fija. **Mayús + arrastrar** desplaza la caja por ese eje. También
   puedes escribir **Centro**, **Tamaño** y **Giro °**. La flecha circular
   vuelve a ajustar la caja al objeto. **Esc** sale; **Ctrl+Z** deshace un arrastre.
+- **Jugador, enemigo y NPC**: selecciona el personaje y usa **Añadir componente
+  → Box Collider**. Cada personaje conserva su centro y tamaño propios. Al
+  cambiar con **Tab**, el controlador toma la caja del personaje elegido.
+  Durante el control se usa la envolvente vertical alineada con los ejes del
+  mundo; una caja girada puede ocupar más espacio. Sin caja propia se emplean
+  las medidas de **Mundo**. Las operaciones sobre carpetas omiten los
+  personajes salvo que también los selecciones explícitamente.
 - Selecciona una carpeta o varias piezas con **Mayús + clic** o **Ctrl + clic**.
   Usa **Malla exacta por pieza** en edificios con puertas y pasillos. La opción
   **Box Collider por pieza** rellena los huecos de cada pieza. Las carpetas

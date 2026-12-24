@@ -8,6 +8,10 @@ ScrollView {
     property var savedTransform:null
     property string objectId:obj?.uid||""
     onObjectIdChanged:contentItem.contentY=0
+    function showCollider(){
+        colliderSection.expanded=true
+        Qt.callLater(()=>contentItem.contentY=Math.max(0,Math.min(colliderSection.y,contentItem.contentHeight-availableHeight)))
+    }
     function applyTransform(values){
         if(!obj)return
         let a=items.slice()
