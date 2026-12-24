@@ -1,4 +1,7 @@
 #include <QPointer>
+#include <QQuaternion>
+#include <QQuickItem>
+#include <QMouseEvent>
 #include <QApplication>
 #include <QFileDialog>
 #include <QColorDialog>
@@ -38,13 +41,7 @@ int crear();
 void quitar(int);
 void config(int,float,float,float,float,float,float,int,int,float,float,float,float);
 void cuerpoOpciones(int,int,int,int,int,float,float,float,float,float,float,int);
-void activarCuerpo(int,int);
 void personajeCapas(int,int);
-const int MAXC=32768;
-struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
-                     bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
-const CuerpoVista &cuerpoVista(int);
-int numeroCuerpos();
 void lanzar(int,float,float,float);
 void reiniciar();
 void colocar(float,float,float);
@@ -163,6 +160,7 @@ public:
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     QPointer<QQuick3DGeometry> unitWire;
+    Q_INVOKABLE int bodyCount() const {return bodies.size();}
     Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *root){
         if(unitWire)return unitWire;
         constexpr float x=50,y=50,z=50;
@@ -670,6 +668,25 @@ int main(int argc,char **argv){
             window->grabWindow().scaledToWidth(720).save(qEnvironmentVariable("GLADOS_CAPTURE"));
         });
     }
+    if(args.contains("--ui-test")&&args.contains("--drag-test"))QTimer::singleShot(2100,window,[window]{
+        std::function<QQuickItem*(QQuickItem*)> find=[&](QQuickItem *item)->QQuickItem*{
+            if(item->objectName()=="boxTop")return item;
+            for(auto child:item->childItems())if(auto hit=find(child))return hit;
+            return nullptr;
+        };
+        auto face=find(window->contentItem());
+        if(!face||!face->isVisible()){QCoreApplication::exit(24);return;}
+        auto point=face->mapToScene({9,9});
+        auto send=[&](QEvent::Type type,Qt::MouseButton button,Qt::MouseButtons buttons){
+            QMouseEvent event(type,point,window->mapToGlobal(point.toPoint()),button,buttons,Qt::NoModifier);
+            QCoreApplication::sendEvent(window,&event);
+        };
+        send(QEvent::MouseButtonPress,Qt::LeftButton,Qt::LeftButton);
+        point.ry()-=25;
+        send(QEvent::MouseMove,Qt::NoButton,Qt::LeftButton);
+        send(QEvent::MouseButtonRelease,Qt::LeftButton,Qt::NoButton);
+        QMetaObject::invokeMethod(window,"checkDrag");
+    });
     if(args.contains("--ui-test"))QTimer::singleShot(3200,window,[window]{
         if(!window->grabWindow().save(qEnvironmentVariable("GLADOS_CAPTURE")))QCoreApplication::exit(12);
         else QCoreApplication::quit();

@@ -12,7 +12,7 @@ Rectangle {
         "Archivo":["Nuevo proyecto","Nueva escena","Abrir proyecto…","Proyectos","Abrir carpeta","Guardar","Guardar como…","Importar archivos…","Importar Blender","Importar animaciones JSON","Exportar animaciones JSON","Exportar juego Linux…","Captura"],
         "Editar":["Deshacer","Rehacer","Cortar","Copiar","Pegar","Duplicar","Borrar","Seleccionar todo","Deseleccionar","Teclado y mando","Preferencias"],
         "Objeto":templates,
-        "Componente":["Añadir script","Acciones del objeto","Cuerpo dinámico","Colisión","Luz","Partículas","Mensaje","Animator"],
+        "Componente":["Añadir script","Acciones del objeto","Cuerpo dinámico","Box Collider","Luz","Partículas","Mensaje","Animator"],
         "Herramientas":["Vista RTX","Agrupar","Desagrupar","Apoyar en el suelo","Ajustar a la rejilla","Alinear X","Alinear Y","Alinear Z","Distribuir X","Distribuir Y","Distribuir Z","Repetir en matriz","Repetir en círculo","Esparcir 10 copias","Color aleatorio","Guardar prefab","Guardar material"],
         "Ventana":sections.concat(["Proyecto","Consola","Rendimiento panel","Animator","Inspector","IA"]),
         "Render RTX":["Vista RTX","Iluminación","Gráficos","Render","Rendimiento"],
@@ -107,7 +107,7 @@ Rectangle {
         case "Añadir script":codePage("");break
         case "Acciones del objeto":if(obj){inputDialog.local=true;inputDialog.open()}break
         case "Cuerpo dinámico":setProp("dinamico",true);break
-        case "Colisión":setProp("solido",true);break
+        case "Box Collider":applyColliders("caja");break
         case "Luz":setProp("luz",3);break
         case "Partículas":setProp("particulas",{cantidad:200,vida:2,tamano:.1,velocidad:4,dispersion:.5,gravedad:-6,color:"#67baff"});break
         case "Mensaje":if(obj)setProp("mensaje",motor.input("Texto de interacción",obj.mensaje||""));break
@@ -122,7 +122,7 @@ Rectangle {
                 let n=motor.input("Nombre del recurso",obj.nombre)
                 if(n&&motor.store(folder+n+".json",JSON.stringify(k==="Guardar prefab"?{prefab:obj}:{material:{color:obj.color,metalico:obj.metalico,rugosidad:obj.rugosidad}}),false,false))refresh()
             }break
-        case "Atajos de teclado":info(k,"Ctrl+O   Abrir    ·    Ctrl+S   Guardar\nCtrl+Z / Y   Deshacer / Rehacer\nCtrl+D   Duplicar    ·    Ctrl+G   Agrupar\nCtrl+K   Buscar    ·    F5   Jugar / detener\nEsc   Pausa    ·    Ctrl+clic   Selección múltiple\nRatón derecho   Orbitar    ·    Central   Desplazar\nRueda   Zoom    ·    Doble clic   Encuadrar");break
+        case "Atajos de teclado":info(k,"Ctrl+O   Abrir    ·    Ctrl+S   Guardar\nCtrl+Z / Y   Deshacer / Rehacer\nCtrl+D   Duplicar    ·    Ctrl+G   Agrupar\nCtrl+K   Buscar    ·    F5   Jugar / detener\nEsc   Pausa    ·    Mayús o Ctrl + clic   Selección múltiple\nRatón derecho   Orbitar    ·    Central   Desplazar\nRueda   Zoom    ·    Doble clic   Encuadrar");break
         case "Guía de scripts":info(k,"Selecciona un objeto y abre Código. Pulsa Aplicar código antes de jugar.\n\nif (api.accion('usar')) objeto.rot[1] += dt;\n\nAcciones: api.accion, api.pulsada, api.soltada.\nVariables: objeto, personaje.position, dt.");break
         case "Acerca de Glados":info(k,"Glados 16 · C++ / Qt Quick 3D\n"+gpu);break
         default:if(group==="Herramientas")organize(k);else command(k)

@@ -30,7 +30,8 @@ Item {
             required property int index
             property int bit:1<<Math.floor(index/4)
             property int start:(index%bit)+Math.floor((index%4)/bit)*bit*2
-            property var a:overlay.points[start],b:overlay.points[start+bit]
+            property var a:overlay.points[start]
+            property var b:overlay.points[start+bit]
             visible:!!a&&!!b&&a.z>0&&b.z>0
             x:a?.x||0;y:(a?.y||0)-1;height:2;color:"#68ffab"
             width:visible?Math.hypot(b.x-a.x,b.y-a.y):0
@@ -42,6 +43,7 @@ Item {
         model:overlay.points.length?6:0
         Item {
             id:face
+            objectName:index===3?"boxTop":""
             required property int index
             property int axis:Math.floor(index/2)
             property int side:index%2?1:-1

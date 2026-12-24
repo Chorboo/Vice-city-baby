@@ -82,21 +82,20 @@ reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
   **Animator** crea animaciones de posición, giro y escala.
   Mueve el cursor de tiempo, cambia el objeto y pulsa **Guardar clave**. Las
   animaciones se pueden intercambiar desde **Archivo** en JSON.
-- **Inspector → Colisiones** permite activar o desactivar cada colisión,
-  marcarla sólida, dinámica o **Trigger**, elegir forma (**caja**, **esfera**,
-  **cilindro**, **cono** o **malla exacta**), cambiar sus tres dimensiones sin
-  tocar el objeto visual e igualarlas al tamaño del objeto de un clic. En
-  **Física del cuerpo** se ajustan gravedad, masa, rebote, fricción y
-  velocidad inicial en XYZ. En **Capas y máscaras**, cada objeto pertenece a
-  una capa del 1 al 16 y elige qué capas puede tocar mediante una máscara de
-  bits (65535 = todas). **Ver colisiones** muestra cada volumen por separado
-  como un armazón de líneas, sin teñir los modelos: las dinámicas salen en
-  rosa, los triggers en ámbar y las estáticas en verde. **Modelar colisión**
-  oculta los modelos y deja solo las cajas para trabajar cómodamente; la
-  seleccionada se resalta en amarillo. Los botones X, Y y Z sobre el objeto
-  permiten arrastrar el tamaño de la colisión, o su desplazamiento si mantienes
-  **Mayús** mientras arrastras. Los cuadros de **Desplazamiento** y **Giro de
-  la colisión °** ajustan su posición y orientación respecto al objeto.
+- **Inspector → Box Collider**. Pulsa **Añadir Box Collider** o **Editar caja**.
+  Arrastra los puntos verdes sobre el modelo para mover una cara y dejar la
+  opuesta fija. **Mayús + arrastrar** desplaza la caja por ese eje. También
+  puedes escribir **Centro**, **Tamaño** y **Giro °**. La flecha circular
+  vuelve a ajustar la caja al objeto. **Esc** sale; **Ctrl+Z** deshace un arrastre.
+- Selecciona una carpeta o varias piezas con **Mayús + clic** o **Ctrl + clic**.
+  Usa **Malla exacta por pieza** en edificios con puertas y pasillos. La opción
+  **Box Collider por pieza** rellena los huecos de cada pieza. Las carpetas
+  vacías no reciben caja. Las piezas dinámicas o sin modelo usan caja.
+  **Ver todas las cajas** muestra los contornos sin ocultar los modelos.
+  Las cajas dinámicas aparecen en rosa, los triggers en ámbar y las estáticas
+  en verde. Las cajas dinámicas admiten giro horizontal; para inclinaciones
+  usa una caja estática. **Física del cuerpo** y **Capas y máscaras** permiten
+  ajustar la simulación y los contactos de cada pieza.
   **Ventana → Mundo** define la capa y máscara del personaje jugador.
 - **Ventana** abre ajustes a la derecha. **Render** incluye brillo, reflejos
   SSR, iluminación SSGI, FXAA, viñeta, contraste y profundidad de campo.

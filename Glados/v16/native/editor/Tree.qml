@@ -71,21 +71,22 @@ Rectangle {
                     MouseArea{
                         anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton
                         onClicked:m=>{
-                        if(modelData[2]&&m.x<24+14*modelData[1]){
-                            // El triángulo también selecciona el grupo. Antes solo
-                            // lo expandía, por eso el Inspector seguía mostrando
-                            // el objeto anterior y “Box Colliders a los hijos”
-                            // parecía no hacer nada.
+                        if(m.button===Qt.LeftButton&&modelData[2]&&m.x<24+14*modelData[1]){
                             win.select(idx,!!(m.modifiers&(Qt.ShiftModifier|Qt.ControlModifier)))
                             folded=Object.assign({},folded,{[entry.uid]:!folded[entry.uid]})
                             arena.forceActiveFocus()
                             return
                         }
-                        win.select(idx,!!(m.modifiers&(Qt.ShiftModifier|Qt.ControlModifier)));arena.forceActiveFocus()
+                        if(m.button!==Qt.RightButton||!selection.includes(idx))win.select(idx,!!(m.modifiers&(Qt.ShiftModifier|Qt.ControlModifier)))
+                        arena.forceActiveFocus()
                         if(m.button===Qt.RightButton){
                             let menu=["Duplicar","Borrar","Agrupar","Desagrupar","Añadir script"]
-                            if(modelData[2]||entry.padre==="")menu.push("Box Collider a hijos")
-                            toolbar.show(this,menu,k=>toolbar.execute("Herramientas",k))
+                            if(batch.parts.length)menu.push("Box Collider","Malla exacta por pieza","Quitar colisión")
+                            toolbar.show(this,menu,k=>{
+                                if(k==="Malla exacta por pieza")win.applyColliders("malla")
+                                else if(k==="Quitar colisión")win.applyColliders("none")
+                                else toolbar.execute("Herramientas",k)
+                            })
                         }
                     }
                     onDoubleClicked:frameObject()

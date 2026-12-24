@@ -123,7 +123,8 @@ ApplicationWindow {
             list[i]=Object.assign({},o,{solido:!remove,colision:c})
         }
         editCopy(list);colliderEdit=kind==="caja"&&!grouped;collisions=false
-        status=kind==="none"?set.parts.length+" colisiones quitadas":boxes+" cajas · "+meshes+" mallas · Ctrl+Z para deshacer"
+        if(colliderEdit)page=0
+        status=kind==="none"?set.parts.length+" colisiones quitadas":boxes+(boxes===1?" caja · ":" cajas · ")+meshes+(meshes===1?" malla":" mallas")+" · Ctrl+Z para deshacer"
     }
     property bool stats: false
     property bool lights: true
@@ -146,7 +147,7 @@ ApplicationWindow {
     property string section: "Mundo"
     property int revision: 0
     property int modelRevision:0
-    function collisionMode(){collisions=!collisions;if(collisions)colliderEdit=false}
+    function collisionMode(){if(colliderEdit){colliderEdit=false;return}collisions=!collisions}
     Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
     property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
@@ -186,7 +187,6 @@ ApplicationWindow {
     function organize(action){
         if(!obj||!editing)return
         let a=items.slice(),s=selection.slice(),key=action.slice(-1).toLowerCase()
-        if(action==="Box Collider a hijos"){applyColliders("caja");return}
         let parent=motor.uid()
         if(action==="Agrupar")a.push({uid:parent,nombre:"Grupo",forma:"vacio",x:obj.x,y:obj.y,z:obj.z,solido:false})
         if(action.startsWith("Distribuir"))s.sort((i,j)=>a[i][key]-a[j][key])
@@ -867,6 +867,11 @@ ApplicationWindow {
             }
         }
     }
+    function checkDrag(){
+        const b=colliderBox(obj)
+        if(b.size[1]<=obj.alto||Math.abs(b.pos[1]-(b.size[1]-obj.alto)/2)>.0001||history.length!==2){Qt.exit(25);return}
+        console.log("Arrastre comprobado",b.size[1],b.pos[1])
+    }
     function frameObject(){if(obj){focusPoint=Qt.vector3d(obj.x,obj.y,obj.z);distance=2.5*Math.max(obj.ancho||1,obj.alto||1,obj.fondo||1)}}
     Component {
         id:soundClip
@@ -970,9 +975,26 @@ ApplicationWindow {
                 run()
             }
             if(Qt.application.arguments.includes("--colliders")){selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));if(!grouped){applyColliders("caja");frameObject()}else applyColliders("malla")}
-            if(Qt.application.arguments.includes("--verify")){
+            if(Qt.application.arguments.includes("--door")){
+                select(1,false);select(2,true)
+                if(batch.parts.length!==2){Qt.exit(26);return}
+                applyColliders("caja")
+                if(!items[1].colision.activa||!items[2].colision.activa){Qt.exit(27);return}
+                undo();select(0,false);applyColliders("caja")
+                if(items[0].colision.activa||batch.parts.length!==3||!run()){Qt.exit(28);return}
+                let result
+                for(let i=0;i<180;i++)result=motor.tick(1/60,0,-3,false,{},{} )[0]
+                console.log("Puerta comprobada",result[2],result[3])
+                if(Math.abs(result[2]-1)>.01||Math.abs(result[3]+3.15)>.02){Qt.exit(29);return}
                 run()
-                if(motor.collisionState().length<100){Qt.exit(21);return}
+            }
+            if(Qt.application.arguments.includes("--verify")){
+                if(!run()){console.error(status);Qt.exit(21);return}
+                let result
+                for(let i=0;i<180;i++)result=motor.tick(1/60,0,0,false,{},{} )[0]
+                console.log("Prueba de suelo",result[2],"cuerpos",motor.bodyCount())
+                if(!isFinite(result[2])||result[2]<items[player].y-2){Qt.exit(22);return}
+                run()
             }
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}

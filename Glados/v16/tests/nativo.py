@@ -37,6 +37,24 @@ with tempfile.TemporaryDirectory() as tmp:
     run(editor, '--panels', folder / 'escena.json', mode='--ui-test', GLADOS_CAPTURE=str(folder / 'editor.png'))
     assert scene == json.loads((folder / 'escena.json').read_text())
 
+    def block(uid, x, z, width, depth):
+        return dict(uid=uid, nombre=uid, padre='grupo', forma='caja', solido=True,
+                    x=x, y=1, z=z, ancho=width, alto=2, fondo=depth, rot=[0, 0, 0])
+
+    objects = [dict(block('grupo', 0, 0, 10, 10), forma='vacio', padre=''),
+               block('izquierda', -2, 0, 2.8, 1), block('derecha', 2, 0, 2.8, 1),
+               block('pared', 0, -4, 8, 1),
+               dict(block('suelo', 0, 0, 20, 20), padre='', y=-1, colision='malla'),
+               dict(block('jugador', 0, 2, 1, 1), padre='', tipo='jugador', solido=False),
+               dict(block('camara', 0, 6, 1, 1), padre='', tipo='camara', solido=False)]
+    door = folder / 'puerta.json'
+    door.write_text(json.dumps(dict(scene, objetos=objects)))
+    assert 'Puerta comprobada' in run(editor, '--inspect', '--door', door, mode='--ui-test',
+                                     GLADOS_CAPTURE=str(folder / 'puerta.png'))
+    assert 'Arrastre comprobado' in run(editor, '--inspect', '--colliders', '--index=1',
+                                       '--drag-test', door, mode='--ui-test',
+                                       GLADOS_CAPTURE=str(folder / 'caja.png'))
+
     # Roles de actores y cambio de personaje controlado.
     cast = json.loads((folder / 'escena.json').read_text())
     heavy = dict(cast['objetos'][-1], nombre='Camila', tipo='jugador',
