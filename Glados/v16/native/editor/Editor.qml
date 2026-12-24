@@ -232,6 +232,16 @@ ApplicationWindow {
         if(action==="Box Collider a hijos"){
             let roots=new Set(selection.map(i=>items[i]?.uid).filter(Boolean))
             let changed=0
+            // El padre lógico no debe tener collider: una caja envolvente
+            // bloquearía todo el interior del modelo/grupo.
+            for(let i of selection){
+                if(!a[i]||!hasChildren(i))continue
+                let parent=Object.assign({},a[i])
+                let parentCol=(parent.colision&&typeof parent.colision==="object")?Object.assign({},parent.colision):{}
+                parentCol.activa=false;parentCol.solido=false
+                parent.colision=parentCol;parent.solido=false
+                a[i]=parent
+            }
             for(let i=0;i<a.length;i++){
                 let p=a[i].padre, hit=false, guard=0
                 while(p&&guard++<64){
