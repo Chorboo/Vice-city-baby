@@ -172,7 +172,7 @@ public:
         }
         return out;
     }
-    Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *scene,float w,float h,float d){
+    Q_INVOKABLE QQuick3DGeometry *wireBox(float w,float h,float d){
         static QHash<QString,QQuick3DGeometry*> cache;
         auto key=QString::number(w, 'g', 4)+','+QString::number(h, 'g', 4)+','+QString::number(d, 'g', 4);
         if(cache.contains(key))return cache.value(key);
@@ -190,7 +190,7 @@ public:
             inds.append(reinterpret_cast<const char*>(&i),4);
             inds.append(reinterpret_cast<const char*>(&j),4);
         }
-        auto g=new QQuick3DGeometry(scene);
+        auto g=new QQuick3DGeometry(this);
         QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
         using A=QQuick3DGeometry::Attribute;
         g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Lines);
@@ -198,7 +198,7 @@ public:
         g->addAttribute(A::PositionSemantic,0,A::F32Type);
         g->addAttribute(A::IndexSemantic,0,A::U32Type);
         g->setVertexData(verts);g->setIndexData(inds);
-        if(cache.size()>128)qDeleteAll(cache),cache.clear();
+        if(cache.size()>256){qDeleteAll(cache);cache.clear();}
         cache.insert(key,g);return g;
     }
     Q_INVOKABLE QString pickModel(QString currentFile){
@@ -542,8 +542,8 @@ public:
                 auto vel=col["velocidad"].toList();
                 if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
                 if(dyn)dynamic[i]=id;
-                if(shapeName=="caja"||shapeName=="esfera"||shapeName=="cilindro"||shapeName=="cono"||dyn)colliders[i]=id;
-                else {
+                bool meshOk=false;
+                if(shapeName!="caja"&&shapeName!="esfera"&&shapeName!="cilindro"&&shapeName!="cono"&&!dyn){
                     QVector<float> mesh;
                     bool ok=false;
                     if(shapeName=="malla")ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
@@ -559,11 +559,24 @@ public:
                     }
                     int count=(mesh.size()/9+63)/64*64;
                     auto dst=ok&&count?mallaIni(id,count):nullptr;
-                    if(!dst){emit notice("Colisión de malla no disponible: "+o["nombre"].toString());continue;}
-                    std::copy(mesh.begin(),mesh.end(),dst);
-                    for(int j=mesh.size();j<count*9;j++)dst[j]=dst[j-9];
-                    mallaFin(id);
+                    if(dst){
+                        std::copy(mesh.begin(),mesh.end(),dst);
+                        for(int j=mesh.size();j<count*9;j++)dst[j]=dst[j-9];
+                        mallaFin(id);
+                        meshOk=true;
+                    } else {
+                        // Compatibilidad: si la malla no está disponible (piezas no cargadas aún),
+                        // usar caja para no dejar el objeto sin colisión.
+                        cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
+                            col.value("trigger",false).toBool(),col.value("visible",true).toBool(),
+                            offset.size()==3?offset[0].toFloat():0,offset.size()==3?offset[1].toFloat():0,
+                            offset.size()==3?offset[2].toFloat():0,
+                            crot.size()==3?crot[0].toFloat():0,crot.size()==3?crot[1].toFloat():0,
+                            crot.size()==3?crot[2].toFloat():0,0);
+                        emit notice("Colisión de malla no disponible, usando caja: "+o["nombre"].toString());
+                    }
                 }
+                colliders[i]=id;
             }
             QString code=o["codigoNativo"].toString();
             for(const auto &name:o["scripts"].toStringList()){

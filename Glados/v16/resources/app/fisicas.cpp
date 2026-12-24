@@ -278,8 +278,10 @@ EXPORTAR void personajeCapas(int capa, int mascara) {
     mascaraPersonaje = mascara ? mascara : 0xffff;
 }
 EXPORTAR void activarCuerpo(int i, int activo) {
-    if (c[i].activo == (activo != 0)) return;
-    if (activo) c[i] = c[i]; else { soltar(i); c[i].activo = false; if (i < libre) libre = i; }
+    bool on = activo != 0;
+    if (c[i].activo == on) return;
+    if (on) c[i].activo = true;
+    else { soltar(i); c[i].activo = false; if (i < libre) libre = i; }
     sectores[i/L].sucio = true;
 }
 EXPORTAR void lanzar(int i, float x, float y, float z);
@@ -383,10 +385,13 @@ EXPORTAR void reiniciar() { px = py = pz = pvy = 0; suelo = true; }
 struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
                      bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
 EXPORTAR const CuerpoVista& cuerpoVista(int i) {
+    static CuerpoVista v;
     static const CuerpoVista vacio{};
     if (i < 0 || i >= MAXC) return vacio;
     const auto& o = c[i];
-    return *reinterpret_cast<const CuerpoVista*>(&o);
+    v = {o.x,o.y,o.z,o.w,o.h,o.d,o.ox,o.oy,o.oz,o.rx,o.ry,o.rz,
+         o.activo,o.dinamico,o.solido,o.trigger,o.visible,o.capa,o.mascara,o.forma};
+    return v;
 }
 EXPORTAR void lanzar(int i, float x, float y, float z) { c[i].vx = x; c[i].vy = y; c[i].vz = z; c[i].vx0 = x; c[i].vy0 = y; c[i].vz0 = z; }
 EXPORTAR void impulso(float v) { pvy = v; suelo = false; }

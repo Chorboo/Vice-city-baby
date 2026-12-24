@@ -25,12 +25,14 @@ Node {
     eulerRotation:Qt.vector3d((shown.rx||0)*57.29578,(shown.ry||0)*57.29578,(shown.rz||0)*57.29578)
     visible:active&&!huge
 
-    property var wire:active&&!huge?motor.wireBox(meshRoot,shown.w,shown.h,shown.d):null
+    property var wire:active&&!huge?motor.wireBox(shown.w,shown.h,shown.d):null
     Model {
         visible:!!root.wire
         geometry:root.wire
+        castsShadows:false
+        receivesShadows:false
         materials:DefaultMaterial{
-            diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.6
+            diffuseColor:root.wireColor
             lighting:DefaultMaterial.NoLighting
         }
     }
