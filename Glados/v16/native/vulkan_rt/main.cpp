@@ -226,10 +226,13 @@ int main(int argc, char** argv) {
       if(!test) glfwShowWindow(window);
     } else std::thread(socketServer, socketPath).detach();
     unsigned frames=0;
+    int lastWidth=0,lastHeight=0;
+    unsigned remaining=0;
     const auto start = std::chrono::steady_clock::now();
     std::string lastMessage;
     while (!glfwWindowShouldClose(window)) {
-      glfwPollEvents();
+      if(snapshot && !test && frames && !remaining) glfwWaitEvents();
+      else glfwPollEvents();
       if(glfwGetKey(window,GLFW_KEY_ESCAPE)==GLFW_PRESS) break;
       {
         std::lock_guard lock(messageMutex);
@@ -245,6 +248,11 @@ int main(int argc, char** argv) {
       int width = 0, height = 0;
       glfwGetFramebufferSize(window, &width, &height);
       if (width > 0 && height > 0) {
+        if(width!=lastWidth || height!=lastHeight) {
+          lastWidth=width; lastHeight=height;
+          remaining=config.dlss || config.fsr ? 32 : config.enableTemporalDenoiser ? 16 : 2;
+        }
+        if(remaining) --remaining;
         renderer.drawFrame(std::chrono::duration<float>(
           std::chrono::steady_clock::now() - start).count());
         if(++frames==1) std::cout<<"READY"<<std::endl;

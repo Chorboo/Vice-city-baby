@@ -157,13 +157,15 @@ function enviarEscenaVulkan(escena) {
 }
 ipcMain.handle('vulkan-iniciar', () => iniciarVulkan());
 const dlssLocal=()=>path.join(app.getPath('home'),'.local/share/glados/dlss/glados_vkrt');
+const fsrBin=path.join(__dirname,'native','glados_fsr');
 const modosRT=new Map([['Nativa',null],['75 %','--scale-75'],['50 %','--scale-50'],
+  ['FSR 3.1 · Calidad','--fsr-quality'],['FSR 3.1 · Equilibrado','--fsr-balanced'],['FSR 3.1 · Rendimiento','--fsr-performance'],
   ['DLSS · Calidad','--dlss-quality'],['DLSS · Equilibrado','--dlss-balanced'],['DLSS · Rendimiento','--dlss-performance']]);
 ipcMain.handle('vulkan-malla', async (event, datos, modo='Nativa') => {
   if (!modosRT.has(modo)) throw Error('Escala de Vulkan no válida.');
   const dlss=modo.startsWith('DLSS');
   if(dlss && !fs.existsSync(dlssLocal())) throw Error('Falta el módulo local DLSS. Selecciona Nativa en Iluminación.');
-  const binario=dlss?dlssLocal():localizarVulkan();
+  const binario=dlss?dlssLocal():modo.startsWith('FSR')?fsrBin:localizarVulkan();
   if (!binario) throw Error('No se encontró el ejecutable Vulkan.');
   if (vulkanProcess) throw Error('Cierra la vista Vulkan anterior con Esc.');
   if (!(datos instanceof Float32Array) || datos.length<18 || datos.length>11000007 || datos.length!==7+datos[0]*11)
@@ -182,7 +184,7 @@ ipcMain.handle('vulkan-malla', async (event, datos, modo='Nativa') => {
 });
 ipcMain.handle('vulkan-escena', (e, escena) => enviarEscenaVulkan(escena));
 ipcMain.handle('vulkan-estado', () => ({
-  escalas:[...modosRT.keys()].filter(m=>!m.startsWith('DLSS') || fs.existsSync(dlssLocal())),
+  escalas:[...modosRT.keys()].filter(m=>m.startsWith('DLSS')?fs.existsSync(dlssLocal()):!m.startsWith('FSR') || fs.existsSync(fsrBin)),
   activo: !!(vulkanProcess && !vulkanProcess.killed), binario: localizarVulkan(), socket: vulkanSocketPath
 }));
 

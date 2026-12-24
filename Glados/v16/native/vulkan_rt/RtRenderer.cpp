@@ -16,6 +16,10 @@
 #ifdef GLADOS_FSR3
 #include <FidelityFX/host/ffx_fsr3upscaler.h>
 #include <FidelityFX/host/backends/vk/ffx_vk.h>
+// The Linux backend omits the interpolation swapchain. Reject requests for it.
+FfxErrorCode ffxSetFrameGenerationConfigToSwapchainVK(const FfxFrameGenerationConfig*) {
+  return FFX_ERROR_INVALID_ARGUMENT;
+}
 #endif
 #ifdef GLADOS_DLSS
 #include <nvsdk_ngx_vk.h>
