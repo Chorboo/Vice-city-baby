@@ -5,10 +5,11 @@ import QtQuick.Layouts
 Rectangle {
     id:bar
     color:"#383838"
-    property var templates:["Jugador","Cámara","Suelo","Vacío","Cubo","Esfera","Cilindro","Cono","Cubo físico","Pelota","Muro","Plataforma","Escalera","Habitación","Torre de cajas","Luz puntual","Fuente de partículas","Cartel"]
+    property var library:motor.templates()
+    property var templates:library.categorias.reduce((a,g)=>a.concat(g[1]),[]).filter(n=>n!=="Generador de bolas")
     property var sections:["Jugador","Cámara","Entrada","Mundo","Físicas","Jugabilidad","Iluminación","Cielo","Niebla","Gráficos","Render","Rendimiento","Audio","Interfaz","Depuración"]
     property var actions:({
-        "Archivo":["Nuevo proyecto","Nueva escena","Abrir proyecto…","Proyectos","Abrir carpeta","Guardar","Guardar como…","Importar archivos…","Importar Blender","Exportar juego Linux…","Captura"],
+        "Archivo":["Nuevo proyecto","Nueva escena","Abrir proyecto…","Proyectos","Abrir carpeta","Guardar","Guardar como…","Importar archivos…","Importar Blender","Importar animaciones JSON","Exportar animaciones JSON","Exportar juego Linux…","Captura"],
         "Editar":["Deshacer","Rehacer","Cortar","Copiar","Pegar","Duplicar","Borrar","Seleccionar todo","Deseleccionar","Teclado y mando","Preferencias"],
         "Objeto":templates,
         "Componente":["Añadir script","Acciones del objeto","Cuerpo dinámico","Colisión","Luz","Partículas","Mensaje","Animator"],
@@ -23,22 +24,19 @@ Rectangle {
     function show(anchor,list,fn){
         let p=anchor.mapToItem(win.contentItem,0,anchor.height)
         entries=list;chosen=fn
-        menu.x=Math.max(2,Math.min(p.x,win.width-menu.width-4));menu.y=p.y
+        menu.x=Math.max(2,Math.min(p.x,win.width-menu.width-4));menu.y=Math.max(0,Math.min(p.y,win.height-menu.height-4))
         menu.open()
     }
     function create(anchor){show(anchor,templates,k=>make(k))}
     function make(k){
-        if(["Escalera","Torre de cajas","Habitación"].includes(k)){
-            let a=items.slice()
-            for(let i=0;i<5;i++){
-                let part=k==="Habitación"?[
-                  [0,1.5,-5,10,3,.3],[-5,1.5,0,.3,3,10],[5,1.5,0,.3,3,10],[-3,1.5,5,4,3,.3],[3,1.5,5,4,3,.3]][i]:
-                  k==="Escalera"?[i,(i+1)*.2,0,1,(i+1)*.4,3]:[0,.5+i,0,1,1,1]
-                a.push({nombre:k+" "+(i+1),uid:motor.uid(),x:part[0],y:part[1],z:part[2],ancho:part[3],alto:part[4],fondo:part[5],
-                    solido:true,dinamico:k==="Torre de cajas",rot:[0,0,0],forma:"caja"})
-            }
-            editCopy(a);selected=a.length-1
-        }else add(k)
+        if(["Jugador","Cámara","Suelo"].includes(k)){add(k);return}
+        let list=library.plantillas[k]
+        if(!list)return
+        let a=items.slice()
+        for(let v of list)a.push(Object.assign({nombre:k,uid:motor.uid(),x:0,y:.5,z:0,ancho:1,alto:1,fondo:1,rot:[0,0,0],
+            forma:"caja",solido:true,activo:true,visible:true,velocidad:2,fuerza:13,dano:30,alcance:12,puntos:1,props:{}},v))
+        editCopy(a);selected=a.length-1
+        if(k==="Emisor de sonido")win.status="Importa un audio y haz doble clic en él para asignarlo."
     }
     function views(anchor){
         show(anchor,["Perspectiva","Frontal","Superior","Derecha","Encuadrar selección"],(k,i)=>{
@@ -63,6 +61,21 @@ Rectangle {
         case "Guardar como…":save(true);break
         case "Importar archivos…":if(file||save(false)){motor.importFiles();folder="";refresh();win.bottom=0}break
         case "Importar Blender":importAsset(true);break
+        case "Exportar animaciones JSON":{
+            let clips=(selection.length?selection.map(i=>items[i]):items).filter(o=>o.anims?.length).map(o=>({uid:o.uid,nombre:o.nombre,anims:o.anims}))
+            win.status=motor.exportAnimations(clips)?"Animaciones exportadas":"Sin animaciones o exportación cancelada";break
+        }
+        case "Importar animaciones JSON":{
+            let list=items.slice(),count=0
+            for(let clip of motor.importAnimations()){
+                let i=list.findIndex(o=>o.uid===clip.uid)
+                if(i<0)i=list.findIndex(o=>o.nombre===clip.nombre)
+                if(i<0)i=selected
+                if(i>=0&&Array.isArray(clip.anims)){list[i]=Object.assign({},list[i],{anims:clip.anims});count++}
+            }
+            if(count)editCopy(list)
+            win.status=count+" animaciones importadas";break
+        }
         case "Exportar juego Linux…":if(cameraObject)motor.exportGame(project,"");else win.status="Añade una cámara";break
         case "Captura":win.capture();break
         case "Deshacer":undo();break
@@ -150,6 +163,7 @@ Rectangle {
         id:menu;parent:win.contentItem;width:226;height:Math.min(win.height-100,bar.entries.length*26+8);padding:4
         contentItem:ListView {
             clip:true;model:bar.entries
+            ScrollBar.vertical:ScrollBar{}
             delegate:ItemDelegate {
                 required property string modelData;required property int index
                 width:ListView.view.width;height:26;text:modelData

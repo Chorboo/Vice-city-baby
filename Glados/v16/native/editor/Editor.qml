@@ -171,6 +171,11 @@ ApplicationWindow {
     property var locals: []
     property var animated: []
     property real playTime:0
+    property var interactive:[]
+    property var checkpoint
+    property real health:100
+    property int score:0
+    property real boost:0
     property string message: ""
     Connections { target: motor; function onNotice(text){win.status=text;console.log(text)} }
     onClosing: close => { if(dirty && !prueba && !motor.discard())close.accepted=false }
@@ -277,6 +282,12 @@ ApplicationWindow {
         }else{focusPoint=Qt.vector3d(c.x,c.y,c.z);distance=0}
         locals=[];for(let i=0;i<items.length;i++)if(items[i].acciones)locals.push(i)
         playTime=0;animated=[]
+        health=project.jugador?.vida??100;score=0;boost=0;checkpoint=items[player]
+        interactive=[]
+        items.forEach((o,i)=>{
+            if(o.activo!==false&&((o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ||o.audio?.alTocar))
+                interactive.push({index:i,near:false})
+        })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
     }
@@ -286,6 +297,41 @@ ApplicationWindow {
         if(k>=Qt.Key_A&&k<=Qt.Key_Z)return "Key"+String.fromCharCode(k)
         if(k>=Qt.Key_0&&k<=Qt.Key_9)return "Digit"+String.fromCharCode(k)
         return ({[Qt.Key_Up]:"ArrowUp",[Qt.Key_Down]:"ArrowDown",[Qt.Key_Left]:"ArrowLeft",[Qt.Key_Right]:"ArrowRight"})[k]||""
+    }
+    function behaviors(dt){
+        if(!interactive.length)return
+        for(let state of interactive){
+            const i=state.index,o=items[i],n=nodes.objectAt(i),c=o.comportamiento
+            if(!n||!n.visible)continue
+            let pos=n.position.times(.01),delta=focusPoint.minus(pos)
+            let near=player>=0&&Math.abs(delta.x)<o.ancho/2+.5&&Math.abs(delta.z)<o.fondo/2+.5&&Math.abs(delta.y)<o.alto/2+1.1
+            const enter=near&&!state.near
+            state.near=near
+            if(c==="girar"||c==="moneda")n.eulerRotation.y+=dt*(o.velocidad||2)*57.29578
+            if(c==="moneda"&&near){n.visible=false;score+=o.puntos||1}
+            if(c==="curacion"&&near){n.visible=false;health=Math.min(project.jugador?.vida??100,health+(o.dano||30))}
+            if((c==="enemigo"||c==="peligro")&&near)health-=dt*(o.dano||30)
+            if(c==="enemigo"&&player>=0){
+                delta.y=0
+                if(delta.length()>.6&&delta.length()<(o.alcance||12))n.position=n.position.plus(delta.normalized().times(dt*100*(o.velocidad||2)))
+            }
+            if(c==="trampolin"&&enter)motor.jump(o.fuerza||13)
+            if(c==="acelerador"&&near)boost=playTime+1
+            if(c==="checkpoint"&&enter)checkpoint={x:o.x,y:o.y+o.alto/2+1,z:o.z}
+            if(c==="portal"&&enter)motor.respawn({x:0,y:9,z:0})
+            if(c==="teletransporte"&&enter){
+                let target=items.find(t=>t.nombre===o.destino)
+                if(target)motor.respawn({x:target.x,y:target.y+target.alto/2+1.2,z:target.z})
+            }
+            if(c==="meta"&&enter){message="Meta alcanzada · "+score+" puntos";paused=true}
+            if(c==="puerta"&&score>=(o.requisito??0))n.y=Math.min(100*(o.y+o.alto),n.y+dt*100*(o.velocidad||2))
+            if(c==="flotar")n.y=100*(o.y+.5*Math.sin(playTime*(o.velocidad||2)))
+            if(o.vaivenX||o.vaivenY||o.vaivenZ){
+                let t=Math.sin(playTime*(o.ritmo||1))
+                n.position=Qt.vector3d(o.x+t*(o.vaivenX||0),o.y+t*(o.vaivenY||0),o.z+t*(o.vaivenZ||0)).times(100)
+            }
+            if(o.solido&&!o.dinamico)motor.moveCollider(i,n.position.times(.01))
+        }
     }
     function updateGame(dt){
         const pad=motor.gamepad()
@@ -304,6 +350,7 @@ ApplicationWindow {
         let x=Number(a.derecha)-Number(a.izquierda)+axis(0)
         let z=Number(a.retroceder)-Number(a.avanzar)+axis(1)
         let r=yaw*Math.PI/180,s=player<0?0:(a.correr?(project.jugador?.correr??7):(project.jugador?.andar??3.5))/Math.max(1,Math.hypot(x,z))
+        if(playTime<boost)s*=2
         const changes=motor.tick(Math.min(.05,dt),s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),a.saltar&&!previous.saltar,a,previous)
         for(let row of changes){
             if(row[0]<0&&player<0)continue
@@ -318,7 +365,8 @@ ApplicationWindow {
             let c=pair[1],d=Math.max(.01,c.duracion)
             assets.sample(pair[0],c,c.modo==="una"?Math.min(playTime,d):c.modo==="vaiven"?d-Math.abs(playTime%(2*d)-d):playTime%d)
         }
-        if(focusPoint.y<(project.mundo?.caidaLimite??-20)&&player>=0)motor.respawn(items[player])
+        behaviors(dt)
+        if((health<=0||focusPoint.y<(project.mundo?.caidaLimite??-20))&&player>=0){motor.respawn(checkpoint);health=project.jugador?.vida??100}
         for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
             message=items[i].mensaje;paused=true;break
         }
@@ -451,9 +499,9 @@ ApplicationWindow {
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
                         glowEnabled:win.effects&&!!project.efectos?.bloom
-                        glowStrength:project.efectos?.fuerza??.5
+                        glowStrength:Math.min(2,(project.efectos?.fuerza??.5)*3.2)
                         glowBlendMode:ExtendedSceneEnvironment.Additive
-                        glowIntensity:.6
+                        glowLevel:31;glowIntensity:.85
                         exposure:project.vista?.exposicion??1
                         fxaaEnabled:win.effects&&!!project.efectos?.fxaa
                         vignetteEnabled:win.effects&&!!project.efectos?.vineta
@@ -504,13 +552,15 @@ ApplicationWindow {
                         castsShadow:quality>0&&project.vista?.sombras!==false;shadowMapFar:12000
                         shadowMapQuality:quality>1?Light.ShadowMapQualityHigh:Light.ShadowMapQualityMedium
                     }
+                    Node {id:meshRoot}
                     Repeater3D {
                         id:nodes;model:items.length
                         delegate:Node {
                             id:entity;required property int index
                             property var spec:items[index]||({})
                             property bool split:!!spec.modelo&&spec.pieza>=0
-                            property var part:split?motor.part(spec.modelo,spec.pieza):null
+                            property bool custom:!spec.modelo&&!!spec.forma&&!["caja","cilindro","cono","esfera","vacio"].includes(spec.forma)
+                            property var part:split?motor.mesh(spec.modelo,spec.pieza,meshRoot):custom?motor.mesh(":/forms/"+spec.forma,0,meshRoot):null
                             property bool layerOff:win.layers.includes(spec.capa||"Default")
                             onLayerOffChanged:reset()
                             property int objectIndex:index
@@ -528,9 +578,9 @@ ApplicationWindow {
                                 motionVectorEnabled:quality===3
                                 visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
-                                source:entity.split?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
+                                source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
                                 geometry:entity.part?.geometry||null
-                                scale:entity.marker?Qt.vector3d(.45,.32,.6):Qt.vector3d(entity.spec.ancho||1,entity.spec.alto||1,entity.spec.fondo||1).times(entity.split?100:1)
+                                scale:entity.marker?Qt.vector3d(.45,.32,.6):Qt.vector3d(entity.spec.ancho||1,entity.spec.alto||1,entity.spec.fondo||1).times(entity.split||entity.custom?100:1)
                                 materials:PrincipledMaterial {
                                     baseColor:entity.spec.colorNativo||entity.part?.color||entity.spec.color||"#829adc"
                                     cullMode:Material.NoCulling
@@ -543,6 +593,15 @@ ApplicationWindow {
                             Loader3D {
                                 active:entity.spec.luz>0&&lights
                                 sourceComponent:Component {PointLight{brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"}}
+                            }
+                            Loader3D {
+                                active:!!entity.spec.rotulo
+                                sourceComponent:Component {
+                                    Node{
+                                        y:(entity.spec.rotulo.altura||1)*100
+                                        Text{text:entity.spec.rotulo.texto;color:entity.spec.rotulo.color||"white";font.pixelSize:32;x:-width/2}
+                                    }
+                                }
                             }
                             Loader3D {
                                 active:!!entity.spec.particulas&&win.effects
@@ -570,7 +629,7 @@ ApplicationWindow {
                             }
                             property var audioPlayer:null
                             function syncAudio(){
-                                if(!playing||!spec.audio?.clip||!spec.audio.alIniciar){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
+                                if(!playing||!spec.audio?.clip||!spec.audio.alIniciar||!motor.localPath(spec.audio.clip)){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
                                 if(!audioPlayer)audioPlayer=soundClip.createObject(entity,{source:motor.url(spec.audio.clip),loops:spec.audio.bucle?-1:1,level:spec.audio.volumen??1})
                                 if(win.paused)audioPlayer.pause();else audioPlayer.play()
                             }
@@ -620,6 +679,7 @@ ApplicationWindow {
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
                 Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos}
+                Label {visible:playing&&interactive.length>0;anchors.top:parent.top;anchors.right:parent.right;anchors.margins:15;text:"Vida "+Math.ceil(health)+"   ·   Puntos "+score;font.pixelSize:16;color:"white"}
                 Label {anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;visible:stats&&!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"white"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
@@ -679,6 +739,20 @@ ApplicationWindow {
                             Field {caption:"Fricción";field:"friccion"}
                             Flag {text:"Oculto";field:"oculto"}
                             Field {caption:"Mensaje";field:"mensaje";numeric:false}
+                            Heading {text:"COMPORTAMIENTO"}
+                            ComboBox {
+                                Layout.fillWidth:true
+                                model:["ninguno","girar","flotar","moneda","enemigo","peligro","curacion","trampolin","acelerador","portal","teletransporte","checkpoint","puerta","mensaje","meta"]
+                                currentIndex:Math.max(0,model.indexOf(obj?.comportamiento||"ninguno"))
+                                onActivated:setProp("comportamiento",currentText)
+                            }
+                            Field {caption:"Velocidad";field:"velocidad"}
+                            Field {caption:"Daño";field:"dano"}
+                            Field {caption:"Fuerza";field:"fuerza"}
+                            Field {caption:"Puntos";field:"puntos"}
+                            Field {caption:"Requisito";field:"requisito"}
+                            Field {caption:"Destino";field:"destino";numeric:false}
+                            Tool {visible:!!obj?.rotulo;text:"Texto del rótulo";onClicked:setProp("rotulo",Object.assign({},obj.rotulo,{texto:motor.input("Texto",obj.rotulo.texto)}))}
                             Tool {text:"Acciones del objeto";Layout.fillWidth:true;onClicked:{inputDialog.local=true;inputDialog.open()}}
                             Tool {text:"Editar script";Layout.fillWidth:true;onClicked:{script.text=obj.codigoNativo||"";scriptDialog.open()}}
                             Tool {text:"Duplicar";Layout.fillWidth:true;enabled:obj?.tipo!=="camara"&&obj?.tipo!=="jugador";onClicked:insert(Object.assign({},obj,{uid:motor.uid(),x:obj.x+1,nombre:obj.nombre+" copia"}))}
@@ -761,7 +835,7 @@ ApplicationWindow {
         }
     }
     Timer {
-        id:panelTest;interval:85;repeat:true;running:uiTest&&!!rutaInicial
+        id:panelTest;interval:85;repeat:true;running:uiTest&&!!rutaInicial&&Qt.application.arguments.includes("--panels")
         property int step:0
         onTriggered:{
             if(step===0){win.select(1,false);win.select(2,true);toolbar.execute("Editar","Duplicar")}

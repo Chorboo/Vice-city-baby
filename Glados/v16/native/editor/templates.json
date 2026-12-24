@@ -1,0 +1,642 @@
+{
+  "plantillas": {
+    "Jugador": [
+      {
+        "tipo": "jugador",
+        "nombre": "Jugador",
+        "solido": false,
+        "x": 0,
+        "y": 1,
+        "z": 0
+      }
+    ],
+    "Cámara": [
+      {
+        "tipo": "camara",
+        "nombre": "Cámara",
+        "solido": false,
+        "x": 0,
+        "y": 2,
+        "z": 5
+      }
+    ],
+    "Suelo": [
+      {
+        "tipo": "suelo",
+        "nombre": "Suelo",
+        "etiqueta": "plataforma",
+        "capa": "Entorno",
+        "estatico": true,
+        "y": -1,
+        "alto": 2,
+        "ancho": 60,
+        "fondo": 60,
+        "color": "#4d6a58",
+        "solido": true
+      }
+    ],
+    "Vacío": [
+      {
+        "forma": "vacio",
+        "solido": false,
+        "y": 1
+      }
+    ],
+    "Cubo": [
+      {}
+    ],
+    "Esfera": [
+      {
+        "forma": "esfera"
+      }
+    ],
+    "Cilindro": [
+      {
+        "forma": "cilindro"
+      }
+    ],
+    "Cápsula": [
+      {
+        "forma": "capsula",
+        "y": 1,
+        "alto": 2
+      }
+    ],
+    "Cono": [
+      {
+        "forma": "cono"
+      }
+    ],
+    "Pirámide": [
+      {
+        "forma": "piramide"
+      }
+    ],
+    "Toro": [
+      {
+        "forma": "toro"
+      }
+    ],
+    "Nudo": [
+      {
+        "forma": "nudo"
+      }
+    ],
+    "Prisma": [
+      {
+        "forma": "prisma"
+      }
+    ],
+    "Icosaedro": [
+      {
+        "forma": "icosaedro"
+      }
+    ],
+    "Dodecaedro": [
+      {
+        "forma": "dodecaedro"
+      }
+    ],
+    "Tubo": [
+      {
+        "forma": "tubo"
+      }
+    ],
+    "Cúpula": [
+      {
+        "forma": "semiesfera"
+      }
+    ],
+    "Plano": [
+      {
+        "forma": "plano",
+        "y": 0.02,
+        "ancho": 4,
+        "fondo": 4,
+        "color": "#9a9aa0"
+      }
+    ],
+    "Cubo físico": [
+      {
+        "y": 3,
+        "dinamico": true
+      }
+    ],
+    "Pelota": [
+      {
+        "forma": "esfera",
+        "y": 4,
+        "dinamico": true,
+        "rebote": 0.85,
+        "color": "#d8433b"
+      }
+    ],
+    "Plataforma": [
+      {
+        "y": 1,
+        "ancho": 6,
+        "alto": 0.4,
+        "fondo": 6,
+        "color": "#9a9aa0",
+        "etiqueta": "plataforma",
+        "estatico": true,
+        "capa": "Entorno"
+      }
+    ],
+    "Muro": [
+      {
+        "y": 1.5,
+        "ancho": 6,
+        "alto": 3,
+        "fondo": 0.5,
+        "textura": "ladrillos",
+        "repetir": 3,
+        "capa": "Entorno"
+      }
+    ],
+    "Escalera": [
+      {
+        "nombre": "Escalón",
+        "x": 0,
+        "y": 0.2,
+        "alto": 0.4,
+        "ancho": 1,
+        "fondo": 3,
+        "color": "#9a9aa0",
+        "capa": "Entorno"
+      },
+      {
+        "nombre": "Escalón",
+        "x": 1,
+        "y": 0.4,
+        "alto": 0.8,
+        "ancho": 1,
+        "fondo": 3,
+        "color": "#9a9aa0",
+        "capa": "Entorno"
+      },
+      {
+        "nombre": "Escalón",
+        "x": 2,
+        "y": 0.6000000000000001,
+        "alto": 1.2000000000000002,
+        "ancho": 1,
+        "fondo": 3,
+        "color": "#9a9aa0",
+        "capa": "Entorno"
+      },
+      {
+        "nombre": "Escalón",
+        "x": 3,
+        "y": 0.8,
+        "alto": 1.6,
+        "ancho": 1,
+        "fondo": 3,
+        "color": "#9a9aa0",
+        "capa": "Entorno"
+      },
+      {
+        "nombre": "Escalón",
+        "x": 4,
+        "y": 1,
+        "alto": 2,
+        "ancho": 1,
+        "fondo": 3,
+        "color": "#9a9aa0",
+        "capa": "Entorno"
+      }
+    ],
+    "Torre de cajas": [
+      {
+        "nombre": "Caja",
+        "y": 0.5,
+        "dinamico": true,
+        "rebote": 0,
+        "textura": "madera"
+      },
+      {
+        "nombre": "Caja",
+        "y": 1.5,
+        "dinamico": true,
+        "rebote": 0,
+        "textura": "madera"
+      },
+      {
+        "nombre": "Caja",
+        "y": 2.5,
+        "dinamico": true,
+        "rebote": 0,
+        "textura": "madera"
+      },
+      {
+        "nombre": "Caja",
+        "y": 3.5,
+        "dinamico": true,
+        "rebote": 0,
+        "textura": "madera"
+      },
+      {
+        "nombre": "Caja",
+        "y": 4.5,
+        "dinamico": true,
+        "rebote": 0,
+        "textura": "madera"
+      }
+    ],
+    "Habitación": [
+      {
+        "nombre": "Pared norte",
+        "z": -5,
+        "y": 1.5,
+        "ancho": 10,
+        "alto": 3,
+        "fondo": 0.3,
+        "color": "#9a9aa0"
+      },
+      {
+        "nombre": "Pared oeste",
+        "x": -5,
+        "y": 1.5,
+        "ancho": 0.3,
+        "alto": 3,
+        "fondo": 10,
+        "color": "#9a9aa0"
+      },
+      {
+        "nombre": "Pared este",
+        "x": 5,
+        "y": 1.5,
+        "ancho": 0.3,
+        "alto": 3,
+        "fondo": 10,
+        "color": "#9a9aa0"
+      },
+      {
+        "nombre": "Dintel izquierdo",
+        "x": -3.25,
+        "z": 5,
+        "y": 1.5,
+        "ancho": 3.5,
+        "alto": 3,
+        "fondo": 0.3,
+        "color": "#9a9aa0"
+      },
+      {
+        "nombre": "Dintel derecho",
+        "x": 3.25,
+        "z": 5,
+        "y": 1.5,
+        "ancho": 3.5,
+        "alto": 3,
+        "fondo": 0.3,
+        "color": "#9a9aa0"
+      }
+    ],
+    "Plataforma flotante": [
+      {
+        "y": 1,
+        "ancho": 3,
+        "alto": 0.3,
+        "fondo": 3,
+        "comportamiento": "flotar"
+      }
+    ],
+    "Plataforma móvil": [
+      {
+        "y": 1,
+        "ancho": 3,
+        "alto": 0.3,
+        "fondo": 3,
+        "vaivenX": 4,
+        "ritmo": 1,
+        "color": "#5a7fb0"
+      }
+    ],
+    "Luz puntual": [
+      {
+        "nombre": "Luz puntual",
+        "forma": "esfera",
+        "y": 3,
+        "ancho": 0.3,
+        "alto": 0.3,
+        "fondo": 0.3,
+        "color": "#ffeeaa",
+        "emision": "#ffcc66",
+        "luz": 20,
+        "solido": false,
+        "sombra": false,
+        "capa": "Luces"
+      }
+    ],
+    "Fuego": [
+      {
+        "forma": "vacio",
+        "y": 0.3,
+        "solido": false,
+        "luz": 8,
+        "colorLuz": "#ff7722",
+        "particulas": {
+          "cantidad": 80,
+          "color": "#ffaa33",
+          "tamano": 0.15,
+          "vida": 1.5,
+          "velocidad": 1.2,
+          "dispersion": 0.25,
+          "gravedad": 0.3
+        },
+        "capa": "Efectos"
+      }
+    ],
+    "Fuente de partículas": [
+      {
+        "forma": "vacio",
+        "y": 0.5,
+        "solido": false,
+        "particulas": {
+          "cantidad": 300,
+          "color": "#66bbff",
+          "tamano": 0.15,
+          "vida": 1.5,
+          "velocidad": 5,
+          "dispersion": 0.6,
+          "gravedad": -6
+        },
+        "capa": "Efectos"
+      }
+    ],
+    "Rótulo": [
+      {
+        "forma": "vacio",
+        "y": 2,
+        "solido": false,
+        "rotulo": {
+          "texto": "Rótulo",
+          "color": "#ffffff",
+          "tamano": 1,
+          "altura": 1
+        }
+      }
+    ],
+    "Emisor de sonido": [
+      {
+        "forma": "vacio",
+        "y": 1,
+        "solido": false,
+        "audio": {
+          "clip": "moneda",
+          "volumen": 0.6,
+          "bucle": false,
+          "alIniciar": true,
+          "alTocar": false
+        }
+      }
+    ],
+    "Generador de bolas": [
+      {
+        "forma": "cilindro",
+        "y": 0.25,
+        "alto": 0.5,
+        "color": "#666a75",
+        "generador": {
+          "intervalo": 2,
+          "maximo": 10,
+          "impulso": 4
+        }
+      }
+    ],
+    "Moneda": [
+      {
+        "forma": "gema",
+        "y": 1,
+        "color": "#ffd700",
+        "metalico": 1,
+        "rugosidad": 0.2,
+        "solido": false,
+        "comportamiento": "moneda",
+        "audio": {
+          "clip": "moneda",
+          "volumen": 0.6,
+          "bucle": false,
+          "alIniciar": false,
+          "alTocar": true
+        },
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Botiquín": [
+      {
+        "y": 0.6,
+        "ancho": 0.6,
+        "alto": 0.4,
+        "fondo": 0.6,
+        "color": "#e8e8e8",
+        "emision": "#551111",
+        "solido": false,
+        "comportamiento": "curacion",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Enemigo": [
+      {
+        "forma": "capsula",
+        "y": 1,
+        "alto": 2,
+        "color": "#dd2222",
+        "solido": false,
+        "comportamiento": "enemigo",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Zona de peligro": [
+      {
+        "y": 0.1,
+        "ancho": 3,
+        "alto": 0.2,
+        "fondo": 3,
+        "color": "#ff4400",
+        "emision": "#aa2200",
+        "solido": false,
+        "comportamiento": "peligro",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Trampolín": [
+      {
+        "y": 0.1,
+        "ancho": 2,
+        "alto": 0.2,
+        "fondo": 2,
+        "color": "#22ddaa",
+        "solido": false,
+        "comportamiento": "trampolin",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Acelerador": [
+      {
+        "y": 0.05,
+        "ancho": 2,
+        "alto": 0.1,
+        "fondo": 4,
+        "color": "#ffbb22",
+        "textura": "rayas",
+        "solido": false,
+        "comportamiento": "acelerador",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Portal": [
+      {
+        "forma": "toro",
+        "y": 1.2,
+        "ancho": 2,
+        "alto": 2,
+        "color": "#aa44ff",
+        "emision": "#6611cc",
+        "solido": false,
+        "comportamiento": "portal",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Teletransporte": [
+      {
+        "forma": "cilindro",
+        "y": 0.05,
+        "ancho": 1.5,
+        "alto": 0.1,
+        "fondo": 1.5,
+        "color": "#33ccff",
+        "emision": "#1166aa",
+        "solido": false,
+        "comportamiento": "teletransporte",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Punto de control": [
+      {
+        "forma": "prisma",
+        "y": 0.05,
+        "alto": 0.1,
+        "ancho": 2,
+        "fondo": 2,
+        "color": "#44aaff",
+        "solido": false,
+        "comportamiento": "checkpoint",
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Puerta": [
+      {
+        "y": 1.5,
+        "ancho": 3,
+        "alto": 3,
+        "fondo": 0.4,
+        "color": "#7a4a2a",
+        "textura": "madera",
+        "comportamiento": "puerta",
+        "requisito": 3,
+        "capa": "Jugabilidad"
+      }
+    ],
+    "Cartel informativo": [
+      {
+        "y": 0.75,
+        "ancho": 0.3,
+        "alto": 1.5,
+        "fondo": 0.3,
+        "comportamiento": "mensaje",
+        "mensaje": "Bienvenido",
+        "rotulo": {
+          "texto": "Información",
+          "color": "#ffffff",
+          "tamano": 1,
+          "altura": 1
+        }
+      }
+    ],
+    "Meta": [
+      {
+        "forma": "cono",
+        "y": 1,
+        "alto": 2,
+        "color": "#22ff55",
+        "emision": "#117722",
+        "solido": false,
+        "comportamiento": "meta",
+        "capa": "Jugabilidad"
+      }
+    ]
+  },
+  "categorias": [
+    [
+      "Escena",
+      [
+        "Jugador",
+        "Cámara",
+        "Suelo"
+      ]
+    ],
+    [
+      "Formas",
+      [
+        "Vacío",
+        "Cubo",
+        "Esfera",
+        "Cilindro",
+        "Cápsula",
+        "Cono",
+        "Pirámide",
+        "Toro",
+        "Nudo",
+        "Prisma",
+        "Icosaedro",
+        "Dodecaedro",
+        "Tubo",
+        "Cúpula",
+        "Plano"
+      ]
+    ],
+    [
+      "Construcción",
+      [
+        "Cubo físico",
+        "Pelota",
+        "Plataforma",
+        "Muro",
+        "Escalera",
+        "Torre de cajas",
+        "Habitación",
+        "Plataforma flotante",
+        "Plataforma móvil"
+      ]
+    ],
+    [
+      "Efectos",
+      [
+        "Luz puntual",
+        "Fuego",
+        "Fuente de partículas",
+        "Rótulo",
+        "Emisor de sonido",
+        "Generador de bolas"
+      ]
+    ],
+    [
+      "Juego",
+      [
+        "Moneda",
+        "Botiquín",
+        "Enemigo",
+        "Zona de peligro",
+        "Trampolín",
+        "Acelerador",
+        "Portal",
+        "Teletransporte",
+        "Punto de control",
+        "Puerta",
+        "Cartel informativo",
+        "Meta"
+      ]
+    ]
+  ]
+}

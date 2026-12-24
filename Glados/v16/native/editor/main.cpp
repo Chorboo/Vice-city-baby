@@ -14,6 +14,7 @@
 #include <QThread>
 #include <QUuid>
 #include <QMatrix4x4>
+#include <QQuick3DGeometry>
 #include <QDesktopServices>
 #include <QDirIterator>
 #include <QInputDialog>
@@ -33,6 +34,7 @@ void config(int,float,float,float,float,float,float,int,int,float,float,float,fl
 void reiniciar();
 void colocar(float,float,float);
 void moverCuerpo(int,float,float,float);
+void impulso(float);
 void mundo(float,float);
 void capsula(float,float,float);
 void paso(float,float,int,float);
@@ -104,6 +106,15 @@ public:
     Q_INVOKABLE QString path(){return current;}
     Q_INVOKABLE void clear(){current.clear();clearParts();}
     Q_INVOKABLE QVariantMap part(QString file,int index){return partInfo(asset(file),index);}
+    Q_INVOKABLE QVariantMap templates(){
+        QFile f(":/templates.json");f.open(QIODevice::ReadOnly);return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+    }
+    Q_INVOKABLE QVariantMap mesh(QString file,int index,QQuick3DObject *scene){
+        auto data=file.startsWith(":/forms/")?partInfo(file,0):part(file,index);
+        auto g=data["geometry"].value<QQuick3DGeometry*>();
+        if(g && scene && g->parentItem()!=scene)g->setParentItem(scene);
+        return data;
+    }
     Q_INVOKABLE QStringList list(QString folder){
         if(current.isEmpty())return {};
         auto base=QFileInfo(current).canonicalPath();
@@ -257,6 +268,21 @@ public:
         bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
     Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
+    Q_INVOKABLE void jump(float power){impulso(power);}
+    Q_INVOKABLE void moveCollider(int index,QVector3D p){
+        if(colliders.contains(index))moverCuerpo(colliders[index],p.x(),p.y(),p.z());
+    }
+    Q_INVOKABLE bool exportAnimations(QVariantList clips){
+        if(clips.isEmpty())return false;
+        auto path=QFileDialog::getSaveFileName(nullptr,"Exportar animaciones","animaciones.json","JSON (*.json)");
+        return !path.isEmpty()&&write(path,QJsonDocument(QJsonObject{{"version",1},{"animaciones",QJsonArray::fromVariantList(clips)}}).toJson());
+    }
+    Q_INVOKABLE QVariantList importAnimations(){
+        QFile f(QFileDialog::getOpenFileName(nullptr,"Importar animaciones",{},"JSON (*.json)"));
+        if(!f.open(QIODevice::ReadOnly))return {};
+        auto doc=QJsonDocument::fromJson(f.readAll());
+        return (doc.isArray()?doc.array():doc.object()["animaciones"].toArray()).toVariantList();
+    }
     Q_INVOKABLE bool previewOk(){return preview.state()==QProcess::NotRunning && preview.exitCode()==0 && preview.readAllStandardOutput().contains("READY");}
     Q_INVOKABLE QStringList modes(){
         QStringList list={"Nativa","75 %","50 %","FSR 3.1 · Calidad","FSR 3.1 · Equilibrado","FSR 3.1 · Rendimiento"};

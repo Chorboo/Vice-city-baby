@@ -8,6 +8,9 @@
 #include <QTemporaryDir>
 #include <QUrl>
 #include <QFileInfo>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
 #include <QDateTime>
 #include <QRegularExpression>
 #include <memory>
@@ -52,6 +55,33 @@ ModelData &readParts(const QString &path){
     entry=std::make_shared<ModelData>();
     auto &out=*entry;
     out.modified=modified;
+    if(path.startsWith(":/forms/")){
+        static const auto forms=[]{
+            QFile file(":/forms.bin");file.open(QIODevice::ReadOnly);
+            return QJsonDocument::fromJson(file.readAll()).object();
+        }();
+        auto buffers=forms[path.section('/',-1)].toArray();
+        if(buffers.size()!=2)return out;
+        auto &piece=out.pieces.emplace_back();
+        piece.mesh=std::make_unique<QQuick3DGeometry>();
+        auto g=piece.mesh.get();
+        QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
+        auto vertices=QByteArray::fromBase64(buffers[0].toString().toLatin1());
+        auto indices=QByteArray::fromBase64(buffers[1].toString().toLatin1());
+        for(int i=0;i+32<=vertices.size();i+=32){
+            float p[3];memcpy(p,vertices.constData()+i,12);
+            piece.points.emplace_back(p[0],p[1],p[2]);
+        }
+        piece.indices.resize(indices.size()/4);memcpy(piece.indices.data(),indices.constData(),indices.size());
+        using A=QQuick3DGeometry::Attribute;
+        g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Triangles);
+        g->setBounds(Point(-1,-1,-1),Point(1,1,1));g->setStride(32);
+        g->addAttribute(A::PositionSemantic,0,A::F32Type);g->addAttribute(A::NormalSemantic,12,A::F32Type);
+        g->addAttribute(A::TexCoord0Semantic,24,A::F32Type);g->addAttribute(A::IndexSemantic,0,A::U32Type);
+        g->setVertexData(vertices);g->setIndexData(indices);
+        piece.fields["geometry"]=QVariant::fromValue(g);
+        return out;
+    }
     Assimp::Importer loader;
     auto scene=loader.ReadFile(QFile::encodeName(path).constData(),
         aiProcess_Triangulate|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure);
@@ -181,6 +211,14 @@ bool geometry(const QVariantMap &o,const QString &path,const Triangle &emitFace)
     }
     auto face=[&](Point a,Point b,Point c){emitFace(model.map(a),model.map(b),model.map(c),color);};
     auto shape=o["forma"].toString();
+    if(!shape.isEmpty()&&shape!="caja"&&shape!="esfera"&&shape!="cilindro"&&shape!="cono"){
+        auto &forms=readParts(":/forms/"+shape).pieces;
+        if(forms.empty())return false;
+        auto &f=forms.front();
+        for(int i=0;i+2<f.indices.size();i+=3)
+            face(f.points[f.indices[i]],f.points[f.indices[i+1]],f.points[f.indices[i+2]]);
+        return true;
+    }
     if(shape=="esfera"||shape=="cono"||shape=="cilindro"){
         bool sphere=shape=="esfera";
         int rows=sphere?16:1;
