@@ -10,15 +10,17 @@ root = Path(__file__).resolve().parents[1]
 editor = root / 'Glados-nativo/Glados'
 
 
-def run(exe, *args, **env):
+def run(exe, *args, mode='--test', **env):
     libs = subprocess.check_output(['ldd', exe], text=True)
     assert 'libvulkan.so' in libs and 'libassimp.so.6' in libs
     assert not any(s in libs.lower() for s in ('not found', 'webengine', 'chromium', 'electron'))
-    result = subprocess.run([exe, '--test', *args], env=dict(os.environ, QT_FORCE_STDERR_LOGGING='1', **env),
+    result = subprocess.run([exe, mode, *args], env=dict(os.environ, QT_FORCE_STDERR_LOGGING='1', **env),
                             stderr=subprocess.PIPE, text=True, timeout=25)
     print(result.stderr)
     assert result.returncode == 0, result.returncode
     assert 'Vulkan:' in result.stderr
+    if mode == '--ui-test':
+        assert 'Paneles comprobados 4' in result.stderr
     for msg in ('Failed to load', 'ReferenceError', 'TypeError', 'Cannot assign', 'Shader baking failed'):
         assert msg not in result.stderr
 
@@ -30,6 +32,8 @@ with tempfile.TemporaryDirectory() as tmp:
     scene = json.loads((game / 'proyecto.json').read_text())
     assert scene == json.loads((folder / 'escena.json').read_text())
     assert len(scene['objetos']) == 4 and scene['fsrNativo']
+    run(editor, '--panels', folder / 'escena.json', mode='--ui-test', GLADOS_CAPTURE=str(folder / 'editor.png'))
+    assert scene == json.loads((folder / 'escena.json').read_text())
     assert set(p.name for p in game.iterdir()) == {'proyecto.json', 'Juego', 'native'}
     run(game / 'Juego')
 

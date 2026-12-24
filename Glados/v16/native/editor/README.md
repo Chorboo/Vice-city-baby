@@ -1,7 +1,8 @@
 # Editor y reproductor nativos
 
 Para compilar en Linux instala CMake, GCC con C++20, Qt 6.11 o posterior
-(Base, Declarative, Quick 3D y Shader Tools), Vulkan, SDL3 y Assimp 6.
+(Base, Network, Declarative, Quick 3D con Helpers y Particles3D, Multimedia
+y Shader Tools), Vulkan, SDL3 y Assimp 6.
 Desde `v16`:
 
 ```sh

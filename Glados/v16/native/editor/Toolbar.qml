@@ -51,9 +51,10 @@ Rectangle {
         if(group==="Ventana"){command(k);return}
         switch(k){
         case "Nuevo proyecto":
-            if(dirty&&!motor.discard())return
+            if((dirty||codeChanged)&&!motor.discard())return
+            clearEditor()
             motor.clear();file="";selected=-1;project={version:3,objetos:[]};dirty=false;history=[];future=[];folder="";refresh();win.status="Proyecto vacío";page=0;break
-        case "Nueva escena":selected=-1;editCopy([]);break
+        case "Nueva escena":if(codeChanged&&!motor.discard())return;clearEditor();selected=-1;editCopy([]);break
         case "Abrir proyecto…":win.load("");break
         case "Proyectos":projectList.model=motor.projects();projectsDialog.open();break
         case "Abrir carpeta":motor.reveal();break
@@ -76,7 +77,7 @@ Rectangle {
             if(count)editCopy(list)
             win.status=count+" animaciones importadas";break
         }
-        case "Exportar juego Linux…":if(cameraObject)motor.exportGame(project,"");else win.status="Añade una cámara";break
+        case "Exportar juego Linux…":if(codeChanged&&!applyCode())return;if(cameraObject)motor.exportGame(project,"");else win.status="Añade una cámara";break
         case "Captura":win.capture();break
         case "Deshacer":undo();break
         case "Rehacer":undo(true);break
@@ -128,7 +129,7 @@ Rectangle {
     Row {
         x:6;y:29;spacing:1;enabled:editing
         Repeater {
-            model:["✋","✥","⟳","↗"]
+            model:["✋︎","✥","⟳","↗"]
             BarButton {required property int index;required property string modelData;text:modelData;hint:["Mano","Mover","Rotar","Escalar"][index];lit:tool===index;implicitWidth:30;font.pixelSize:15;onClicked:tool=index}
         }
         Item{width:12;height:1}
@@ -150,7 +151,7 @@ Rectangle {
                 required property string modelData;text:modelData
                 onClicked:{
                     if(text.startsWith("Buscar"))bar.search()
-                    else if(text==="Disposición")bar.show(this,bar.layouts,(_,i)=>layoutIndex=i)
+                    else if(text==="Disposición")bar.show(this,bar.layouts,(_,i)=>layoutPreset(i))
                     else if(text==="Capas"){
                         let names=Array.from(new Set(["Default","Entorno","Jugabilidad","Luces","Efectos"].concat(items.map(o=>o.capa||"Default"))))
                         bar.show(this,names.map(n=>(layers.includes(n)?"□  ":"✓  ")+n),(_,i)=>layers=layers.includes(names[i])?layers.filter(n=>n!==names[i]):layers.concat([names[i]]))

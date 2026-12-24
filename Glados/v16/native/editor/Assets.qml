@@ -94,7 +94,7 @@ Rectangle {
         RowLayout{
             visible:win.bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
             Rectangle{
-                color:"#383838";Layout.preferredWidth:Math.min(win.width*.2,sizes[0]);Layout.fillHeight:true
+                color:"#383838";Layout.preferredWidth:Math.min(win.width*.32,leftSize);Layout.fillHeight:true
                 ListView{
                     anchors.fill:parent;clip:true;model:["Proyecto"].concat(folder?[".."]:[]).concat(files.filter(f=>f.endsWith("/")))
                     delegate:Rectangle{
@@ -117,8 +117,23 @@ Rectangle {
                         required property string modelData
                         width:grid.cellWidth;height:grid.cellHeight;color:hover.hovered?"#404040":"transparent"
                         HoverHandler{id:hover}
-                        Text {anchors.centerIn:parent;anchors.verticalCenterOffset:-10;color:"#dadada";font.pixelSize:zoom.value*.52
-                            text:modelData.endsWith("/")?"▱":modelData.endsWith(".js")?"{}":modelData.endsWith(".glb")?"⬡":"▤"}
+                        Canvas {
+                            anchors.centerIn:parent;anchors.verticalCenterOffset:-9;width:zoom.value*.5;height:width
+                            visible:modelData.endsWith("/")||modelData.endsWith(".glb")
+                            onPaint:{
+                                let c=getContext("2d");c.reset();c.scale(width/40,height/40)
+                                c.lineWidth=2.2;c.strokeStyle="#ddd";c.lineJoin="round";c.beginPath()
+                                if(modelData.endsWith("/")){
+                                    c.moveTo(3,8);c.lineTo(15,8);c.lineTo(21,14);c.lineTo(37,14);c.lineTo(37,33);c.lineTo(3,33);c.closePath()
+                                }else{
+                                    c.moveTo(20,2);c.lineTo(36,11);c.lineTo(36,29);c.lineTo(20,38);c.lineTo(4,29);c.lineTo(4,11);c.closePath()
+                                    c.moveTo(4,11);c.lineTo(20,20);c.lineTo(36,11);c.moveTo(20,20);c.lineTo(20,38)
+                                }
+                                c.stroke()
+                            }
+                        }
+                        Text {visible:!modelData.endsWith("/")&&!modelData.endsWith(".glb");anchors.centerIn:parent;anchors.verticalCenterOffset:-9;color:"#dadada";font.pixelSize:zoom.value*.44
+                            text:modelData.endsWith(".js")?"{}":"▤"}
                         Label{width:parent.width-8;x:4;anchors.bottom:parent.bottom;anchors.bottomMargin:7;text:modelData.replace(/\/$/,"");elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter}
                         MouseArea{
                             anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton

@@ -44,6 +44,10 @@ ApplicationWindow {
     property int bottom: 0
     property int layoutIndex: 0
     property var sizes: [[230,330,240],[180,270,150],[220,460,240],[230,330,420],[0,0,0]][layoutIndex]
+    property real leftSize:sizes[0]
+    property real rightSize:sizes[1]
+    property real dockSize:sizes[2]
+    function layoutPreset(i){layoutIndex=i;leftSize=sizes[0];rightSize=sizes[1];dockSize=sizes[2]}
     property bool snap: false
     property bool globalAxes: true
     property bool centered: true
@@ -60,11 +64,19 @@ ApplicationWindow {
     property string folder: ""
     property var files: []
     property string scriptFile: ""
+    property string scriptUid: ""
+    property var scriptTarget:scriptUid?items.find(o=>o.uid===scriptUid):null
+    property string originalCode:""
+    property bool codeChanged:sourceText.text!==originalCode
+    function clearEditor(){
+        page=0;scriptFile="";scriptUid="";originalCode="";sourceText.text=""
+        layers=[];folded={};locked=false;clipboard=[]
+    }
     property string consoleText: ""
     property string section: "Mundo"
     property int revision: 0
     property bool editing: !playing&&!soloJuego
-    property var cameraObject: items.find(o=>o.tipo==="camara")
+    property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
     property var playerObject: items.find(o=>o.tipo==="jugador")
     onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
     onSelectedChanged:{extra=[];if(selected>=0)side=0}
@@ -137,19 +149,26 @@ ApplicationWindow {
         editCopy(a);selected=a.length-n-1;status=n+" piezas importadas"
     }
     function codePage(name){
+        if(codeChanged){page=2;status="Aplica o descarta los cambios del código abierto";return}
         if(!name&&!obj){status="Selecciona un objeto o abre un script del proyecto";return}
-        scriptFile=name||"";sourceText.text=name?motor.text(name):(obj.codigoNativo||"");page=2
+        scriptUid=name?"":obj.uid;scriptFile=name||"";originalCode=name?motor.text(name):(obj.codigoNativo||"");sourceText.text=originalCode;page=2
     }
     function applyCode(){
-        if(scriptFile){if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return}}
-        else setProp("codigoNativo",sourceText.text)
-        status="Código guardado"
+        if(scriptFile){if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return false}}
+        else {
+            if(!scriptTarget){status="El objeto original ya no existe";return false}
+            let a=items.slice()
+            a[items.findIndex(o=>o.uid===scriptUid)]=Object.assign({},scriptTarget,{codigoNativo:sourceText.text})
+            editCopy(a)
+        }
+        originalCode=sourceText.text;status=scriptFile?"Código guardado":"Código aplicado al objeto";return true
     }
     function capture(){
         let path=motor.capture()
         if(path)view.grabToImage(result=>status=result.saveToFile(path)?"Captura guardada: "+path:"No se pudo guardar la captura")
     }
     function command(name){
+        if(layoutIndex===4)layoutPreset(0)
         if(name==="Proyecto"||name==="Consola"||name==="Rendimiento panel"||name==="Animator"){
             if(layoutIndex===4)layoutIndex=0
             bottom=["Proyecto","Consola","Rendimiento panel","Animator"].indexOf(name)
@@ -178,7 +197,7 @@ ApplicationWindow {
     property real boost:0
     property string message: ""
     Connections { target: motor; function onNotice(text){win.status=text;console.log(text)} }
-    onClosing: close => { if(dirty && !prueba && !motor.discard())close.accepted=false }
+    onClosing: close => { if((dirty||codeChanged) && !prueba && !motor.discard())close.accepted=false }
     onActiveChanged: if(!active){ keys={}; if(playing&&!prueba)paused=true }
     function remember(){
         future=[]
@@ -237,10 +256,10 @@ ApplicationWindow {
         project=Object.assign({},project,{objetos:a})
     }
     function load(f){
-        if(dirty&&!motor.discard())return
+        if((dirty||codeChanged)&&!motor.discard())return
         const data=motor.open(f)
         if(!data.objetos){if(soloJuego)Qt.exit(3);return}
-        selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
+        clearEditor();selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
         if(!soloJuego){
             let first=items.find(o=>o.modelo&&o.pieza>=0)
             if(first){
@@ -250,13 +269,14 @@ ApplicationWindow {
                 let max=tops[group.length>50?Math.floor(group.length*.93):group.length-1]
                 let center=items.find(o=>o.uid===first.padre)||first
                 focusPoint=Qt.vector3d(center.x+(max-min)*.17,(min+max)*.5,center.z)
-                distance=Math.max(6,(max-min)*1.18);pitch=-16;yaw=26
+                distance=Math.max(6,(max-min)*1.22);pitch=-16;yaw=31
             }
         }
         status="Abierto · "+file
     }
     function save(as){
         if(playing)return false
+        if(codeChanged&&!applyCode())return false
         if(!motor.save(project,as))return false
         dirty=false;file=motor.path();refresh();status="Guardado · "+file;return true
     }
@@ -267,6 +287,7 @@ ApplicationWindow {
             for(let i=0;i<items.length;i++)nodes.objectAt(i).reset()
             status="Simulación detenida";return
         }
+        if(codeChanged&&!applyCode())return
         player=items.findIndex(o=>o.tipo==="jugador"&&o.activo!==false)
         cameraIndex=items.findIndex(o=>o.tipo==="camara"&&o.activo!==false)
         if(cameraIndex<0){status="Añade una cámara antes de jugar";return}
@@ -307,6 +328,7 @@ ApplicationWindow {
             let near=player>=0&&Math.abs(delta.x)<o.ancho/2+.5&&Math.abs(delta.z)<o.fondo/2+.5&&Math.abs(delta.y)<o.alto/2+1.1
             const enter=near&&!state.near
             state.near=near
+            if(enter&&o.audio?.alTocar)n.syncAudio(true)
             if(c==="girar"||c==="moneda")n.eulerRotation.y+=dt*(o.velocidad||2)*57.29578
             if(c==="moneda"&&near){n.visible=false;score+=o.puntos||1}
             if(c==="curacion"&&near){n.visible=false;health=Math.min(project.jugador?.vida??100,health+(o.dano||30))}
@@ -444,7 +466,11 @@ ApplicationWindow {
               Layout.fillWidth:true;Layout.fillHeight:true;spacing:4
               RowLayout {
                 Layout.fillWidth:true;Layout.fillHeight:true;spacing:4
-                Tree {visible:editing&&sizes[0]>0;Layout.preferredWidth:Math.min(win.width*.2,sizes[0]);Layout.fillHeight:true}
+                Tree {
+                    visible:editing&&sizes[0]>0;Layout.preferredWidth:Math.min(win.width*.32,leftSize);Layout.fillHeight:true
+                    MouseArea {anchors.right:parent.right;width:4;height:parent.height;cursorShape:Qt.SplitHCursor
+                        onPositionChanged:m=>{if(pressed)leftSize=Math.max(165,Math.min(win.width*.32,mapToItem(win.contentItem,m.x,0).x))}}
+                }
                 ColumnLayout {
                   Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
                   Row {
@@ -481,7 +507,8 @@ ApplicationWindow {
                     ColumnLayout{
                         anchors.fill:parent;anchors.margins:5
                         RowLayout {
-                            Label {text:scriptFile||obj?.nombre||"Código";Layout.fillWidth:true}
+                            Label {text:(scriptFile||scriptTarget?.nombre||"Código")+(codeChanged?" *":"");Layout.fillWidth:true;elide:Text.ElideRight}
+                            Tool {text:"Descartar";visible:codeChanged;onClicked:sourceText.text=originalCode}
                             Tool {text:"Aplicar código";onClicked:applyCode()}
                             Tool {text:"Escena";onClicked:page=0}
                         }
@@ -499,9 +526,9 @@ ApplicationWindow {
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
                         glowEnabled:win.effects&&!!project.efectos?.bloom
-                        glowStrength:Math.min(2,(project.efectos?.fuerza??.5)*3.2)
+                        glowStrength:Math.min(2,(project.efectos?.fuerza??.25)*2.8)
                         glowBlendMode:ExtendedSceneEnvironment.Additive
-                        glowLevel:31;glowIntensity:.85
+                        glowLevel:31;glowIntensity:.28
                         exposure:project.vista?.exposicion??1
                         fxaaEnabled:win.effects&&!!project.efectos?.fxaa
                         vignetteEnabled:win.effects&&!!project.efectos?.vineta
@@ -561,7 +588,7 @@ ApplicationWindow {
                             property bool split:!!spec.modelo&&spec.pieza>=0
                             property bool custom:!spec.modelo&&!!spec.forma&&!["caja","cilindro","cono","esfera","vacio"].includes(spec.forma)
                             property var part:split?motor.mesh(spec.modelo,spec.pieza,meshRoot):custom?motor.mesh(":/forms/"+spec.forma,0,meshRoot):null
-                            property bool layerOff:win.layers.includes(spec.capa||"Default")
+                            property bool layerOff:editing&&win.layers.includes(spec.capa||"Default")
                             onLayerOffChanged:reset()
                             property int objectIndex:index
                             property bool marker:spec.tipo==="camara"
@@ -628,8 +655,11 @@ ApplicationWindow {
                                 }
                             }
                             property var audioPlayer:null
-                            function syncAudio(){
-                                if(!playing||!spec.audio?.clip||!spec.audio.alIniciar||!motor.localPath(spec.audio.clip)){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
+                            function syncAudio(contact=false){
+                                if(!playing||spec.activo===false||!spec.audio?.clip||!motor.localPath(spec.audio.clip)){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
+                                if(!contact&&!spec.audio.alIniciar&&!audioPlayer)return
+                                if(!contact&&audioPlayer&&audioPlayer.playbackState===MediaPlayer.StoppedState)return
+                                if(contact&&audioPlayer)audioPlayer.stop()
                                 if(!audioPlayer)audioPlayer=soundClip.createObject(entity,{source:motor.url(spec.audio.clip),loops:spec.audio.bucle?-1:1,level:spec.audio.volumen??1})
                                 if(win.paused)audioPlayer.pause();else audioPlayer.play()
                             }
@@ -695,10 +725,16 @@ ApplicationWindow {
             }
                 }
               }
-              Assets {id:assets;Layout.fillWidth:true;Layout.preferredHeight:Math.min(sizes[2],win.height*.45);visible:editing&&sizes[2]>0}
+              Assets {
+                  id:assets;Layout.fillWidth:true;Layout.preferredHeight:Math.min(dockSize,win.height*.55);visible:editing&&sizes[2]>0
+                  MouseArea {anchors.top:parent.top;height:4;width:parent.width;cursorShape:Qt.SplitVCursor
+                      onPositionChanged:m=>{if(pressed)dockSize=Math.max(126,Math.min(win.height*.55,win.height-22-mapToItem(win.contentItem,0,m.y).y))}}
+              }
             }
             Rectangle {
-                visible:editing&&sizes[1]>0;Layout.preferredWidth:Math.min(sizes[1],win.width*.32);Layout.fillHeight:true;color:"#383838"
+                visible:editing&&sizes[1]>0;Layout.preferredWidth:Math.min(rightSize,win.width*.36);Layout.fillHeight:true;color:"#383838"
+                MouseArea {z:10;width:4;height:parent.height;cursorShape:Qt.SplitHCursor
+                    onPositionChanged:m=>{if(pressed)rightSize=Math.max(250,Math.min(win.width*.36,win.width-mapToItem(win.contentItem,m.x,0).x))}}
                 Rectangle {
                     height:24;width:parent.width;color:"#1b1b1b"
                     Row {Repeater {model:["Inspector","Escena","IA"]
@@ -843,7 +879,17 @@ ApplicationWindow {
             if(step===2)command("Consola")
             if(step===3)command("Rendimiento panel")
             if(step===4){bottom=0;side=2;page=1}
-            if(step===5){page=0;codePage("")}
+            if(step===5){
+                page=0;codePage("")
+                if(items.length>=3&&scriptUid){
+                    const other=items[2].codigoNativo
+                    sourceText.text="// prueba de selección";selected=2
+                    if(!applyCode()||items[1].codigoNativo!==sourceText.text||items[2].codigoNativo!==other){
+                        Qt.exit(13);return
+                    }
+                    undo();selected=1
+                }
+            }
             if(step===6){page=0;side=1;section="Iluminación"}
             if(step===7){section="Render";tool=2}
             if(step===8){side=0;tool=3;flat=true}

@@ -6,32 +6,60 @@ El intérprete de scripts es QJSEngine. No hace falta un navegador ni un servido
 
 Esta compilación x86-64 se probó en CachyOS con Qt 6.12.1, SDL3 y el controlador
 NVIDIA. Necesita las bibliotecas de Qt 6 (Base, Declarative, Quick Controls,
-Quick 3D y sus módulos QML), SDL3, el cargador Vulkan y un controlador Vulkan.
+Quick 3D, Helpers, Particles3D, Multimedia y sus módulos QML), SDL3,
+el cargador Vulkan y un controlador Vulkan.
 Se incluye Assimp 6.0.6 de Arch Linux con su licencia. El juego exportado
 requiere las mismas bibliotecas de sistema que el editor.
 
 ## Primer proyecto
 
-1. **Archivo → Nuevo proyecto vacío**. Guarda en una carpeta nueva con Ctrl+S.
+1. **Archivo → Nuevo proyecto**. Guarda en una carpeta nueva con Ctrl+S.
 2. En **Crear**, añade Suelo, Jugador y Cámara. La posición de la cámara
    define su distancia y ángulo respecto al jugador. Una cámara sin jugador
    permite recorrer la simulación desde un punto fijo.
 3. Selecciona en la vista o en la jerarquía. Doble clic en la lista encuadra
    el objeto. Usa el botón derecho para girar, el central para desplazar y
    la rueda para acercar. El inspector acepta metros y grados.
-4. **Importar** copia GLB o convierte glTF, OBJ, FBX y STL a GLB con Assimp.
+4. **Importar Blender** copia GLB o convierte glTF, OBJ, FBX y STL a GLB con
+   Assimp y crea un grupo con las piezas del modelo.
    Usa modelos autocontenidos y conserva los archivos auxiliares junto al
    original durante la conversión. Activa **Sólido** para colisiones de
    malla estática. Los cuerpos dinámicos emplean cajas alineadas con los ejes.
 5. **F5** inicia o termina la prueba. WASD mueve, espacio salta, Mayús corre,
    E abre mensajes cercanos y Esc pausa. SDL3 usa el primer mando disponible.
-   Cambia las acciones en **Controles** o **Acciones del objeto**.
+   Cambia las acciones en **Editar → Teclado y mando** o **Acciones del objeto**.
 6. **Archivo → Exportar juego Linux** crea `Juego-Glados/Juego` en el destino.
    Copia toda la carpeta para distribuirlo. No sobrescribe una carpeta existente.
 
+## Espacio de trabajo
+
+- **Proyectos** muestra las carpetas con `proyecto.json` en `~/Documentos/MiMotor`.
+  Ctrl+O abre una escena de otra ruta. Ctrl+K busca comandos y objetos.
+- En **Jerarquía**, usa `t:etiqueta` para filtrar o Ctrl+clic para seleccionar
+  varios objetos. Ctrl+G agrupa; Ctrl+D duplica. **Herramientas** permite
+  alinear o distribuir. Los botones superiores eligen desplazamiento de la
+  vista, traslación, giro y escala. Arrastra los círculos de colores del eje.
+  **Imán** ajusta los cambios en pasos de medio metro o 15 grados.
+- Arrastra los bordes interiores de Jerarquía e Inspector o el borde superior
+  de Proyecto para redimensionar. **Disposición** restaura el diseño.
+- **Proyecto → Importar** copia recursos al directorio del proyecto. Doble clic
+  abre carpetas, añade un GLB entero, abre el código o aplica una imagen o
+  sonido al objeto seleccionado. Clic derecho sobre GLB permite separarlo en
+  piezas. Clic derecho sobre JS asocia o retira un script.
+- **Código** mantiene el script asociado al objeto original aunque cambie la
+  selección. Usa **Aplicar código** o **Descartar** antes de abrir otro script.
+  Guardar, jugar y exportar aplican el código pendiente.
+  **Animator** crea animaciones de posición, giro y escala.
+  Mueve el cursor de tiempo, cambia el objeto y pulsa **Guardar clave**. Las
+  animaciones se pueden intercambiar desde **Archivo** en JSON.
+- **Ventana** abre ajustes a la derecha. **Render** incluye brillo, reflejos
+  SSR, iluminación SSGI, FXAA, viñeta, contraste y profundidad de campo.
+  **IA** requiere conexión, clave y modelo de Anthropic. Solo se envía la
+  consulta escrita cuando se pulsa Enviar. La clave se queda en memoria.
+
 ## Renderizado
 
-**Gráficos** ofrece MSAA, TAA con vectores de movimiento, sombras, oclusión
+**Ventana → Gráficos** ofrece MSAA, TAA con vectores de movimiento, sombras, oclusión
 ambiental, resolución adaptable y FSR 1 (EASU y RCAS). Baja la resolución
 interna del 100 % y activa FSR 1 para reconstruir la imagen. La interfaz
 conserva su resolución. Los ajustes del juego exportado duran una sesión.
@@ -47,9 +75,11 @@ No incluye FSR 4, XeSS ni interpolación de fotogramas.
 
 Prueba los proyectos anteriores sobre copias. Se leen archivos `proyecto.json`
 con `objetos` y rutas relativas. El motor conserva campos desconocidos al
-guardar, pero aún faltan el Animator y los clips externos, el audio, las
-piezas de mapas separadas, parte de los materiales y comportamientos, los
-scripts globales y la API completa anterior. No se exportan todos los
+guardar. Todavía faltan la importación de clips de esqueleto independientes,
+algunos materiales y comportamientos, el generador de bolas, los scripts
+globales y parte de la API anterior. Animator reproduce la primera pista
+de transformación con inicio «jugar». Los sonidos se asignan desde archivos
+locales. No se exportan todos los
 recursos antiguos. Usa proyectos de confianza: Jugar ejecuta sus scripts.
 
 En **Editar script**, el código de cada objeto se ejecuta por paso. Por ejemplo:

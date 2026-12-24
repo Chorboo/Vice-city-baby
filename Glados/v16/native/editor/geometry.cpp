@@ -57,7 +57,7 @@ ModelData &readParts(const QString &path){
     out.modified=modified;
     if(path.startsWith(":/forms/")){
         static const auto forms=[]{
-            QFile file(":/forms.bin");file.open(QIODevice::ReadOnly);
+            QFile file(":/forms.bin");if(!file.open(QIODevice::ReadOnly))return QJsonObject{};
             return QJsonDocument::fromJson(file.readAll()).object();
         }();
         auto buffers=forms[path.section('/',-1)].toArray();
@@ -143,7 +143,7 @@ ModelData &readParts(const QString &path){
                 if(image&&image->mHeight==0&&out.images.isValid()){
                     auto file=out.images.filePath(QString::number(quintptr(image))+"."+QString::fromLatin1(image->achFormatHint).remove(QRegularExpression("[^a-zA-Z0-9]")));
                     QFile dst(file);
-                    if(!dst.exists()&&dst.open(QIODevice::WriteOnly))dst.write(image->pcData?reinterpret_cast<const char*>(image->pcData):"",image->mWidth);
+                    if(image->pcData&&!dst.exists()&&dst.open(QIODevice::WriteOnly))dst.write(reinterpret_cast<const char*>(image->pcData),image->mWidth);
                     f["texture"]=QUrl::fromLocalFile(file);
                 }
             }

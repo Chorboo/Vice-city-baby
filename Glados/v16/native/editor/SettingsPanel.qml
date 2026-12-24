@@ -48,7 +48,7 @@ Item {
             }
             BarButton {text:"Gráficos y RTX";Layout.fillWidth:true;onClicked:graphics.open()}
             BarButton {text:"Teclado y mando";Layout.fillWidth:true;onClicked:command("Entrada")}
-            ComboBox {visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutIndex=currentIndex}
+            ComboBox {visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutPreset(currentIndex)}
             CheckBox {visible:section==="Depuración";text:"Mostrar estadísticas";checked:stats;onClicked:stats=checked}
             CheckBox {visible:section==="Depuración";text:"Mostrar colisiones";checked:collisions;onClicked:collisions=checked}
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;padding:8;text:gpu;color:"#b9c9de"}

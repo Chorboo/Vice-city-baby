@@ -107,7 +107,8 @@ public:
     Q_INVOKABLE void clear(){current.clear();clearParts();}
     Q_INVOKABLE QVariantMap part(QString file,int index){return partInfo(asset(file),index);}
     Q_INVOKABLE QVariantMap templates(){
-        QFile f(":/templates.json");f.open(QIODevice::ReadOnly);return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
+        QFile f(":/templates.json");if(!f.open(QIODevice::ReadOnly))return {};
+        return QJsonDocument::fromJson(f.readAll()).object().toVariantMap();
     }
     Q_INVOKABLE QVariantMap mesh(QString file,int index,QQuick3DObject *scene){
         auto data=file.startsWith(":/forms/")?partInfo(file,0):part(file,index);
