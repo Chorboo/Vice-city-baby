@@ -4,9 +4,12 @@
 <script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
 <script src="wasm.js"></script>
 <div id="vista"></div><div id="inspector"></div><div id="t-inspector"></div><pre id="resultado">Pendiente</pre>
+<div id="b-jerarquia"></div><div id="jerarquia" style="height:380px;overflow:auto"></div><div id="p-info"></div>
+<style>#jerarquia .fila{height:19px;overflow:hidden}</style>
 <script type="module">
 import { crearMotor, crearReloj, interfazJuego, perfilGrafico } from './runtime.js';
 import { montarInspector } from './editor/inspector.js';
+import { montarJerarquia } from './editor/jerarquia.js';
 const salida = document.querySelector('#resultado');
 const comprobar = (ok, mensaje) => { if (!ok) throw Error(mensaje); };
 const errores = [];
@@ -18,6 +21,15 @@ try {
   m.cargar({version:3, objetos:[]});
   comprobar(!m.objetos.length, 'Escena vacía');
   const ed = { motor:m, sel:[], anotar(){}, avisar(){}, refrescar(){} };
+  const arbol=document.querySelector('#jerarquia');
+  const jerarquia=montarJerarquia({sel:[],motor:{objetos:Array.from({length:12000},(_,i)=>({uid:String(i),nombre:`Elemento ${i}`,padre:'',activo:true}))}});
+  jerarquia.pintar();
+  comprobar(arbol.querySelectorAll('.fila').length<70 && arbol.scrollHeight===12000*19,'Virtualización');
+  arbol.scrollTop=arbol.scrollHeight; arbol.dispatchEvent(new Event('scroll'));
+  comprobar(arbol.textContent.includes('Elemento 11999'),'Desplazamiento');
+  const filtro=document.querySelector('#b-jerarquia input');
+  filtro.value='Elemento 7890'; filtro.dispatchEvent(new Event('input'));
+  comprobar(arbol.querySelectorAll('.fila').length===1 && arbol.textContent.includes(filtro.value),'Filtro');
   const inspector = montarInspector(ed);
   let total = 0;
   for (const nombre of ['Jugador','Cámara','Entrada','Mundo','Físicas','Iluminación','Cielo','Niebla','Gráficos','Render','Audio','Rendimiento','Jugabilidad','Interfaz','Depuración']) {

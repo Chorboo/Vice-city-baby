@@ -175,6 +175,9 @@ int main(int argc, char** argv) {
     config.raysPerPixel = 1; // RTX 2060 target: add temporal accumulation before raising this.
     for (int i=2;i<argc;++i) {
       const std::string arg=argv[i];
+      if (arg=="--fsr-quality") config.fsr=1;
+      if (arg=="--fsr-balanced") config.fsr=2;
+      if (arg=="--fsr-performance") config.fsr=3;
       if (arg=="--dlss-quality") config.dlss=1;
       if (arg=="--dlss-balanced") config.dlss=2;
       if (arg=="--dlss-performance") config.dlss=3;

@@ -490,6 +490,8 @@ export function montarInspector(ed) {
         tarjeta('Ray tracing hardware y denoiser', 'Controles avanzados para Vulkan KHR / RTX. Los cambios se guardan en el borrador hasta Aplicar cambios.', 'luz', () => abrirVentana('Iluminación · Ray tracing RTX', ({si,ran,num,lis}) => [
           grupo('Pipeline RTX', 'luz', [
             si('raytracing','Activar ray tracing Vulkan','habilitado'), lis('raytracing','Backend','backend',['Vulkan KHR','Raster fallback']),
+            lis('raytracing','Resolución y escalado','escalador',ed.escalasRT ?? ['Nativa','75 %','50 %']),
+            el('div',{class:'aviso'},ed.escalasRT?.includes('DLSS · Calidad')?'DLSS SR local: la vista Vulkan reconstruye la imagen a resolución de salida. Sustituye la acumulación temporal.':'DLSS SR requiere el módulo local de NVIDIA y una RTX compatible.'),
             si('raytracing','Sombras por rayos','sombras'), si('raytracing','Reflejos por rayos','reflejos'),
             si('raytracing','Previsualizar RTX con SSR','previewSSR'),
             ran('raytracing','Muestras por píxel','muestras',1,8,1), ran('raytracing','Rebotes máximos','rebotes',1,4,1), ran('raytracing','Distancia de rayos','distancia',1,500,1),

@@ -49,6 +49,7 @@ struct RendererConfig {
   bool shadows = true;
   float bounces = 0, distance = 80;
   int dlss = 0;
+  int fsr = 0;
   float renderScale = 1;
 };
 
@@ -152,6 +153,7 @@ private:
     VkImageView view{};
   };
   Target depth_, motion_, resolved_;
+  Target dilatedDepth_, dilatedMotion_, previousDepth_;
   struct Upscaler;
   Upscaler* upscaler_ = nullptr;
   unsigned sampleIndex_ = 0;

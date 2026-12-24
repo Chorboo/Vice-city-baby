@@ -13,6 +13,10 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#ifdef GLADOS_FSR3
+#include <FidelityFX/host/ffx_fsr3upscaler.h>
+#include <FidelityFX/host/backends/vk/ffx_vk.h>
+#endif
 #ifdef GLADOS_DLSS
 #include <nvsdk_ngx_vk.h>
 #include <nvsdk_ngx_helpers.h>
@@ -22,6 +26,14 @@
 
 namespace glados::vkrt {
 struct RtRenderer::Upscaler {
+#ifdef GLADOS_FSR3
+  FfxFsr3UpscalerContext context{};
+  VkDeviceContext vk{};
+  std::vector<unsigned char> scratch;
+  static void verify(FfxErrorCode r) {
+    if(r!=FFX_OK) throw std::runtime_error("FSR 3: "+std::to_string(r));
+  }
+#endif
 #ifdef GLADOS_DLSS
   NVSDK_NGX_Parameter* params{};
   NVSDK_NGX_Handle* feature{};
@@ -34,6 +46,25 @@ struct RtRenderer::Upscaler {
 
 void RtRenderer::initUpscaler() {
   internal_={std::max(1u,unsigned(extent_.width*config_.renderScale)),std::max(1u,unsigned(extent_.height*config_.renderScale))};
+  if(config_.fsr) {
+#ifdef GLADOS_FSR3
+    upscaler_=new Upscaler{};
+    auto& u=*upscaler_;
+    u.vk={device_,physicalDevice_,vkGetDeviceProcAddr,vkGetInstanceProcAddr,instance_};
+    u.scratch.resize(ffxGetScratchMemorySizeVK(physicalDevice_,1));
+    FfxFsr3UpscalerContextDescription desc{};
+    Upscaler::verify(ffxGetInterfaceVK(&desc.backendInterface,ffxGetDeviceVK(&u.vk),u.scratch.data(),u.scratch.size(),1));
+    Upscaler::verify(ffxFsr3UpscalerGetRenderResolutionFromQualityMode(&internal_.width,&internal_.height,
+      extent_.width,extent_.height,static_cast<FfxFsr3UpscalerQualityMode>(config_.fsr)));
+    desc.maxRenderSize={internal_.width,internal_.height};
+    desc.maxUpscaleSize={extent_.width,extent_.height};
+    desc.flags=FFX_FSR3UPSCALER_ENABLE_HIGH_DYNAMIC_RANGE|FFX_FSR3UPSCALER_ENABLE_AUTO_EXPOSURE;
+    Upscaler::verify(ffxFsr3UpscalerContextCreate(&u.context,&desc));
+    return;
+#else
+    throw std::runtime_error("FSR 3 requiere el módulo FidelityFX");
+#endif
+  }
   if (!config_.dlss) return;
 #ifdef GLADOS_DLSS
   if (!upscaler_) {
@@ -82,6 +113,34 @@ void RtRenderer::initUpscaler() {
 }
 
 void RtRenderer::evaluateUpscaler(VkCommandBuffer cmd,float x,float y) {
+#ifdef GLADOS_FSR3
+  if(config_.fsr) {
+    auto image=[](VkImage img,VkExtent2D size,VkFormat format,const wchar_t* name,bool write=false) {
+      VkImageCreateInfo ci{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
+      ci.format=format; ci.imageType=VK_IMAGE_TYPE_2D; ci.extent={size.width,size.height,1};
+      ci.mipLevels=ci.arrayLayers=1; ci.samples=VK_SAMPLE_COUNT_1_BIT;
+      ci.usage=VK_IMAGE_USAGE_SAMPLED_BIT|(write?VK_IMAGE_USAGE_STORAGE_BIT:0);
+      return ffxGetResourceVK(img,ffxGetImageResourceDescriptionVK(img,ci),name,
+        write?FFX_RESOURCE_STATE_UNORDERED_ACCESS:FFX_RESOURCE_STATE_COMPUTE_READ);
+    };
+    FfxFsr3UpscalerDispatchDescription d{};
+    d.commandList=ffxGetCommandListVK(cmd);
+    d.color=image(outputImage_,internal_,VK_FORMAT_R16G16B16A16_SFLOAT,L"Color");
+    d.depth=image(depth_.image,internal_,VK_FORMAT_R32_SFLOAT,L"Depth");
+    d.motionVectors=image(motion_.image,internal_,VK_FORMAT_R16G16_SFLOAT,L"Motion");
+    d.output=image(resolved_.image,extent_,VK_FORMAT_R16G16B16A16_SFLOAT,L"Resolved",true);
+    d.dilatedDepth=image(dilatedDepth_.image,internal_,VK_FORMAT_R32_SFLOAT,L"DilatedDepth",true);
+    d.dilatedMotionVectors=image(dilatedMotion_.image,internal_,VK_FORMAT_R16G16_SFLOAT,L"DilatedMotion",true);
+    d.reconstructedPrevNearestDepth=image(previousDepth_.image,internal_,VK_FORMAT_R32_UINT,L"Previous",true);
+    d.renderSize={internal_.width,internal_.height}; d.upscaleSize={extent_.width,extent_.height};
+    d.jitterOffset={x,y}; d.motionVectorScale={1,1}; d.frameTimeDelta=1000.f/60;
+    d.preExposure=d.viewSpaceToMetersFactor=1; d.reset=!sampleIndex_;
+    d.cameraNear=.001f; d.cameraFar=config_.distance; d.cameraFovAngleVertical=2*std::atan(1/config_.focal);
+    Upscaler::verify(ffxFsr3UpscalerContextDispatch(&upscaler_->context,&d));
+    if(!sampleIndex_) std::cerr<<"FSR 3: "<<internal_.width<<"x"<<internal_.height<<" -> "<<extent_.width<<"x"<<extent_.height<<'\n';
+    return;
+  }
+#endif
 #ifdef GLADOS_DLSS
   auto resource=[](VkImageView view,VkImage image,VkExtent2D size,VkFormat format,bool write=false){
     return NVSDK_NGX_Create_ImageView_Resource_VK(view,image,{VK_IMAGE_ASPECT_COLOR_BIT,0,1,0,1},
@@ -610,6 +669,11 @@ void RtRenderer::createOutputImages() {
   createImage(depth_.image,depth_.memory,depth_.view,upscaler_?internal_:single,VK_FORMAT_R32_SFLOAT);
   createImage(motion_.image,motion_.memory,motion_.view,upscaler_?internal_:single,VK_FORMAT_R16G16_SFLOAT);
   if(upscaler_) createImage(resolved_.image,resolved_.memory,resolved_.view,extent_);
+  if(config_.fsr) {
+    createImage(dilatedDepth_.image,dilatedDepth_.memory,dilatedDepth_.view,internal_,VK_FORMAT_R32_SFLOAT);
+    createImage(dilatedMotion_.image,dilatedMotion_.memory,dilatedMotion_.view,internal_,VK_FORMAT_R16G16_SFLOAT);
+    createImage(previousDepth_.image,previousDepth_.memory,previousDepth_.view,internal_,VK_FORMAT_R32_UINT);
+  }
   outputInitialized_ = false;
   historyInitialized_ = false;
   VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -1022,6 +1086,10 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
       barrierImage(command,image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
         VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
         VK_ACCESS_2_MEMORY_READ_BIT,VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    if(config_.fsr) for(auto img:{dilatedDepth_.image,dilatedMotion_.image,previousDepth_.image})
+      barrierImage(command,img,sampleIndex_?VK_IMAGE_LAYOUT_GENERAL:VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
+        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+        VK_ACCESS_2_MEMORY_WRITE_BIT,VK_ACCESS_2_MEMORY_READ_BIT|VK_ACCESS_2_MEMORY_WRITE_BIT);
     barrierImage(command,resolved_.image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
       VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
       VK_ACCESS_2_TRANSFER_READ_BIT,VK_ACCESS_2_SHADER_WRITE_BIT);
@@ -1184,13 +1252,20 @@ void RtRenderer::destroySceneResources() {
 }
 
 void RtRenderer::destroySwapchainResources() {
+#ifdef GLADOS_FSR3
+  if(config_.fsr && upscaler_) {
+    ffxFsr3UpscalerContextDestroy(&upscaler_->context);
+    delete upscaler_;
+    upscaler_=nullptr;
+  }
+#endif
 #ifdef GLADOS_DLSS
   if(upscaler_ && upscaler_->feature) {
     NVSDK_NGX_VULKAN_ReleaseFeature(upscaler_->feature);
     upscaler_->feature=nullptr;
   }
 #endif
-  for(auto t:{&depth_,&motion_,&resolved_}) {
+  for(auto t:{&depth_,&motion_,&resolved_,&dilatedDepth_,&dilatedMotion_,&previousDepth_}) {
     if(t->view) vkDestroyImageView(device_,t->view,nullptr);
     if(t->image) vkDestroyImage(device_,t->image,nullptr);
     if(t->memory) vkFreeMemory(device_,t->memory,nullptr);

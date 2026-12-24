@@ -179,6 +179,7 @@ export const ajustesPorDefecto = () => ({
   vista: { fondo: '#15131f', niebla: 0, nieblaColor: '#1a1630', nieblaLineal: false, nieblaCerca: 10, nieblaLejos: 120, sombras: true, exposicion: 1, resolucion: 1, near: 0.1, far: 1000 },
   reflejos: { espejo: false, entorno: 0.4, reflejoSuelo: 0.35, ssr: false, ssrFuerza: 0.45, ssrMaxDist: 30, ssrGrosor: 0.1, ssrDesenfoque: true },
   raytracing: { habilitado: true, backend: 'Vulkan KHR', sombras: true, reflejos: true, iluminacionGlobal: false,
+    escalador:'Nativa',
     muestras: 1, rebotes: 1, distancia: 80, denoiser: true, historial: 16, alphaTemporal: 0.0625,
     clamp: 10, escalaResolucion: 1, actualizarTLAS: 'dinamico', presupuestoVRAM: 4600, previewSSR: false },
   efectos: { bloom: false, fuerza: 0.6, hora: 14, cicloDia: false, velocidadDia: 0.5,
@@ -379,6 +380,7 @@ export async function crearMotor(contenedor) {
   ssao.enabled = false; dof.enabled = false; brillo.enabled = false; vineta.enabled = true; granoPass.enabled = false; fxaa.enabled = true; aberracionPass.enabled = false; colorPass.enabled = false; ssr.enabled = false;
 
   const objetos = [];
+  const presentes = new Set();
   const ajustes = ajustesPorDefecto();
   const teclas = new Set();
   const pulsadas = new Set(), soltadas = new Set(), botones = new Set();
@@ -419,6 +421,7 @@ export async function crearMotor(contenedor) {
   let giro = 0, inclinacion = 0.35, sonando = [], audioCtx = null;
 
   const motor = {
+    contiene: o=>presentes.has(o),
     THREE, escena, renderer, camara, sol, suelo, rejilla, personaje, objetos, ajustes, teclas, fisicas, fondo,
     registrar: (tipo, texto) => (tipo === 'error' ? console.error : console.log)(texto),
     alEstado: () => {}, alCrearse: () => {}, alModelo: () => {}, alCarga: () => {}, alInteraccion: () => {},
@@ -590,22 +593,29 @@ export async function crearMotor(contenedor) {
     }
     if (!datos.length) return;
     const total = datos.length / 9, lim = new THREE.Box3().setFromArray(datos), tam = lim.getSize(new THREE.Vector3());
-    const codigos = new Float64Array(total), orden = new Uint32Array(total);
-    for (let t = 0; t < total; t++) {
-      let codigo = 0;
-      const q = ['x', 'y', 'z'].map((e, k) => Math.min(31, Math.floor(((datos[t * 9 + k] + datos[t * 9 + 3 + k] + datos[t * 9 + 6 + k]) / 3 - lim.min[e]) / (tam[e] || 1) * 32)));
-      for (let bit = 4; bit >= 0; bit--) for (const v of q) codigo = codigo * 2 + (v >> bit & 1);
-      codigos[t] = codigo; orden[t] = t;
-    }
-    orden.sort((a, b) => codigos[a] - codigos[b]);
-    const relleno = Math.ceil(total / 64) * 64, ordenados = new Float32Array(relleno * 9);
-    for (let t = 0; t < relleno; t++) { const s = orden[Math.min(t, total - 1)] * 9; for (let k = 0; k < 9; k++) ordenados[t * 9 + k] = datos[s + k]; }
+    const relleno = Math.ceil(total / 64) * 64;
     const id = fisicas.crear();
     if (id < 0) return;
     fisicas.config(id, 0, 0, 0, 0, 0, 0, false, true, 0, 0, 0, 1);
     const ptr = fisicas.mallaIni(id, relleno);
     if (!ptr) { fisicas.quitar(id); return motor.registrar('aviso', 'Demasiados triángulos: simplifica ' + o.nombre + ' en Blender (Decimate)'); }
-    new Float32Array(fisicas.memory.buffer, ptr, ordenados.length).set(ordenados);
+    const ordenados=new Float32Array(fisicas.memory.buffer,ptr,relleno*9);
+    // Orden Morton de 15 bits. Contar y escribir directamente en WASM evita la copia completa.
+    const codigos = new Uint16Array(total), cuentas = new Uint32Array(total>64?32768:1);
+    const sx=32/(tam.x||1), sy=32/(tam.y||1), sz=32/(tam.z||1);
+    const celda=(i,min,escala)=>Math.min(31,Math.max(0,Math.floor(((datos[i]+datos[i+3]+datos[i+6])/3-min)*escala)));
+    const expandir=v=>(v&1)|((v&2)<<2)|((v&4)<<4)|((v&8)<<6)|((v&16)<<8);
+    for (let t = 0; t < total; t++) {
+      const i=t*9;
+      const codigo=total<=64?0:(expandir(celda(i,lim.min.x,sx))<<2)|(expandir(celda(i+1,lim.min.y,sy))<<1)|expandir(celda(i+2,lim.min.z,sz));
+      codigos[t]=codigo; cuentas[codigo]++;
+    }
+    for(let i=0,base=0;i<cuentas.length;i++){ const n=cuentas[i]; cuentas[i]=base; base+=n; }
+    for(let t=0;t<total;t++) {
+      const d=9*cuentas[codigos[t]]++;
+      for(let k=0;k<9;k++) ordenados[d+k]=datos[t*9+k];
+    }
+    for(let t=total;t<relleno;t++) ordenados.copyWithin(t*9,(total-1)*9,total*9);
     fisicas.mallaFin(id);
     o.malla.userData.cajas.push(id);
   }
@@ -807,6 +817,7 @@ export async function crearMotor(contenedor) {
     o.malla.userData.objeto = o;
     escena.add(o.malla);
     objetos.push(o);
+    presentes.add(o);
     delete o.listo;
     if (esFijo(o)) colocarMarcadores();
     aplicarFisica(o); o.listo = true; aplicarAspecto(o); montarParticulas(o); montarRotulo(o); moverRotulo(o);
@@ -816,8 +827,9 @@ export async function crearMotor(contenedor) {
   }
 
   function quitar(o) {
-    const i = objetos.indexOf(o);
+    const i = objetos.at(-1)===o ? objetos.length-1 : objetos.indexOf(o);
     if (i < 0) return;
+    presentes.delete(o);
     soltarCajas(o);
     quitarHijo(o, 'particulas'); quitarHijo(o, 'rotulo');
     o.malla.userData.luz?.removeFromParent();
@@ -918,11 +930,11 @@ export async function crearMotor(contenedor) {
     if (!archivos[o.modelo]) return motor.registrar('aviso', 'Falta el modelo ' + o.modelo);
     try {
       const entero = await abrirModelo(o.modelo);
-      if (!objetos.includes(o)) return;
+      if (!presentes.has(o)) return;
       const h = o.pieza >= 0 ? (entero.userData.mallas ??= mallasDe(entero))[o.pieza] : null;
       if (o.pieza >= 0 && !h) return motor.registrar('aviso', 'El modelo ya no tiene la pieza de ' + o.nombre);
       const m = h ? suelta(h) : clonarEsqueleto(entero);
-      if (!objetos.includes(o)) return;
+      if (!presentes.has(o)) return;
       const limites = new THREE.Box3().setFromObject(m), t = limites.getSize(new THREE.Vector3()), c = limites.getCenter(new THREE.Vector3());
       const g = new THREE.Group();
       g.name = '__modelo';
@@ -1428,7 +1440,7 @@ export async function crearMotor(contenedor) {
         const g = o.generador, c2 = cronometros.get(o) ?? { t: 0, hijos: [] };
         cronometros.set(o, c2);
         c2.t += dt;
-        c2.hijos = c2.hijos.filter(h => objetos.includes(h) && !h.destruido);
+        c2.hijos = c2.hijos.filter(h => presentes.has(h) && !h.destruido);
         if (c2.t >= Math.max(0.1, g.intervalo) && c2.hijos.length < g.maximo) {
           c2.t = 0;
           const h = crear({ nombre: o.nombre + ' (copia)', forma: 'esfera', x: o.x, y: o.y + o.alto / 2 + 0.3, z: o.z,

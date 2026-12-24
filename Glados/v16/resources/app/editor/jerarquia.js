@@ -117,16 +117,34 @@ export function montarJerarquia(ed) {
   }
 
   let conHijos = new Set(), marcados = new Set();
+  const alto = 19, margen = 12;
+  let niveles=[], primero=-1, ultimo=-1;
+  function pintarTramo() {
+    const largo=visibles.length;
+    const inicio=largo<250?0:Math.max(0,Math.floor(Math.min(zona.scrollTop,Math.max(0,largo*alto-zona.clientHeight))/alto)-margen);
+    const fin=largo<250?largo:Math.min(largo,inicio+2*margen+Math.ceil(zona.clientHeight/alto)+1);
+    if(primero===inicio && ultimo===fin) return;
+    primero=inicio; ultimo=fin;
+    const espacio=n=>el('div',{style:`height:${n*alto}px;pointer-events:none`});
+    const filas=[];
+    if(inicio) filas.push(espacio(inicio));
+    for(let i=inicio;i<fin;i++) {
+      const o=visibles[i];
+      filas.push(fila(o,niveles[i],!buscar.value.trim() && conHijos.has(o.uid)));
+    }
+    if(fin<largo) filas.push(espacio(largo-fin));
+    zona.replaceChildren(...filas);
+  }
   function pintar() {
     conHijos = new Set(motor.objetos.map(o => o.padre));
     marcados = new Set(ed.sel);
     const q = buscar.value.trim().toLowerCase();
-    const filas = [];
+    niveles=[]; primero=ultimo=-1;
     visibles = [];
     if (q) {
       for (const o of motor.objetos) {
         if (!(q.startsWith('t:') ? o.etiqueta.toLowerCase().includes(q.slice(2)) : o.nombre.toLowerCase().includes(q))) continue;
-        visibles.push(o); filas.push(fila(o, 0, false));
+        visibles.push(o); niveles.push(0);
       }
     } else {
       const uids = new Set(motor.objetos.map(o => o.uid)), hijos = new Map();
@@ -136,21 +154,27 @@ export function montarJerarquia(ed) {
         hijos.get(p).push(o);
       }
       const vistos = new Set();
-      const recorrer = (p, nivel) => {
-        for (const o of hijos.get(p) ?? []) {
-          if (vistos.has(o)) continue;
-          vistos.add(o); visibles.push(o);
-          filas.push(fila(o, nivel, hijos.has(o.uid)));
-          if (!plegados.has(o.uid)) recorrer(o.uid, nivel + 1);
-        }
+      const pila=[];
+      const apilar=(p,nivel)=>{
+        const lista=hijos.get(p);
+        if(lista) for(let i=lista.length-1;i>=0;i--) pila.push([lista[i],nivel]);
       };
-      recorrer('', 0);
+      apilar('',0);
+      while(pila.length){
+        const [o,nivel]=pila.pop();
+        if(vistos.has(o)) continue;
+        vistos.add(o); visibles.push(o); niveles.push(nivel);
+        if(!plegados.has(o.uid)) apilar(o.uid,nivel+1);
+      }
     }
-    $('jerarquia').replaceChildren(...filas);
+    pintarTramo();
     $('p-info').textContent = `${motor.objetos.length} objetos, ${ed.sel.length} seleccionado(s)`;
   }
 
   const zona = $('jerarquia');
+  zona.style.overflowAnchor='none';
+  zona.addEventListener('scroll',pintarTramo,{passive:true});
+  new ResizeObserver(pintarTramo).observe(zona);
   zona.ondragover = e => { if (e.dataTransfer.types.includes('glados/objetos')) e.preventDefault(); };
   zona.ondrop = e => { e.preventDefault(); const d = e.dataTransfer.getData('glados/objetos'); if (d) emparentar(null, JSON.parse(d)); };
   zona.onclick = e => { if (e.target === zona) ed.seleccionar([]); };
