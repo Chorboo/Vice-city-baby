@@ -166,7 +166,10 @@ public:
         for(int i=0;i<numeroCuerpos();i++){
             auto &b=cuerpoVista(i);
             if(!b.activo)continue;
-            out<<QVariantMap{{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},
+            int objectIndex=-1;
+            for(auto it=colliders.cbegin();it!=colliders.cend();++it)
+                if(it.value()==i){objectIndex=it.key();break;}
+            out<<QVariantMap{{"id",objectIndex},{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},
                 {"ox",b.ox},{"oy",b.oy},{"oz",b.oz},{"rx",b.rx},{"ry",b.ry},{"rz",b.rz},{"forma",b.forma},
                 {"dinamico",b.dinamico},{"trigger",b.trigger},{"capa",b.capa},{"mascara",b.mascara}};
         }

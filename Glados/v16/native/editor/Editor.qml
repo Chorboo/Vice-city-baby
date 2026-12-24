@@ -147,12 +147,19 @@ ApplicationWindow {
         setProp("colision",c)
     }
     property var dragStart:null
-    function collisionDrag(axis,delta,push){
+    // Arrastrar una cara redimensiona manteniendo fija la cara opuesta,
+    // igual que el BoxCollider de Unity. Mayús mueve el volumen completo.
+    function collisionDrag(axis,delta,push,faceSign){
         if(!dragStart)return
-        const base=push?(dragStart.pos[axis]||0):(dragStart.size[axis]||1)
-        const v=base+(push?delta:delta*2)
-        if(push)collisionOffset(axis,v)
-        else setCollider(["ancho","alto","fondo"][axis],Math.max(.01,v))
+        const baseSize=dragStart.size[axis]||1
+        const basePos=dragStart.pos[axis]||0
+        if(push)collisionOffset(axis,basePos+delta)
+        else {
+            let c=Object.assign({},colData(obj)||{})
+            c[["ancho","alto","fondo"][axis]]=Math.max(.01,baseSize+delta*2)
+            let p=(c.pos||[0,0,0]).slice();p[axis]=basePos+delta;c.pos=p
+            setProp("colision",c)
+        }
     }
     function collisionDragStart(){
         if(!obj)return
@@ -917,7 +924,7 @@ ApplicationWindow {
                                     let dx=pt.x-dragHandle.startX, dy=pt.y-dragHandle.startY
                                     let dir=dragHandle.faceDir(handle.axis)
                                     let along=(dx*dir.x+dy*dir.y)*handle.faceSign*distance*.004
-                                    collisionDrag(handle.axis,along,dragHandle.push)
+                                    collisionDrag(handle.axis,along,dragHandle.push,handle.faceSign)
                                 }
                                 onReleased:dragStart=null
                             }
