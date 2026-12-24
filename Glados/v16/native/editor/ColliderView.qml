@@ -31,7 +31,7 @@ Node {
         scale:Qt.vector3d(root.shown.w,root.shown.h,root.shown.d).times(100)
         materials:DefaultMaterial{
             diffuseColor:root.wireColor
-            opacity:root.colliderSelected?.11:.045
+            opacity:root.colliderSelected?.08:.01
             lighting:DefaultMaterial.NoLighting
             cullMode:Material.NoCulling
         }
@@ -59,7 +59,7 @@ Node {
                         rotation:axis.zAxis?Qt.vector3d(0,0,0):axis.yAxis?Qt.vector3d(90,0,0):Qt.vector3d(0,0,90)
                         Model {
                             source:"#Cube";scale:Qt.vector3d(root.thickness,len,root.thickness)
-                            materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.55;lighting:DefaultMaterial.NoLighting}
+                            materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.24;lighting:DefaultMaterial.NoLighting}
                         }
                     }
                 }

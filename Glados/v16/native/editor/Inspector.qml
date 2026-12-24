@@ -89,7 +89,7 @@ ScrollView {
         property real maximum:1000000
         property real minValue:0
         Layout.fillWidth:true
-        property var raw:obj?.colision?.[colKey]??obj?.[objKey]??fallback
+        property var raw:colData(obj)?.[colKey]??obj?.[objKey]??fallback
         Label{text:nf.caption;Layout.preferredWidth:80;color:"#abbaD0"}
         Entry {
             Layout.fillWidth:true;text:String(+Number(nf.raw).toFixed(4))
@@ -193,14 +193,15 @@ ScrollView {
             Section {
                 title:"Colisiones";symbol:"cube"
                 RowLayout {
-                    BarButton {text:"Activa";lit:obj?.colision?.activa!==false;onClicked:win.collisionToggle(obj?.colision?.activa===false)}
-                    BarButton {text:"Sólida";lit:obj?.colision?.solido??obj?.solido??true
-                        onClicked:obj?.colision?.solido===undefined?setProp("solido",!obj?.solido):win.collision("solido",!obj.colision.solido)}
-                    BarButton {text:"Dinámica";lit:obj?.colision?.dinamico??obj?.dinamico??false
-                        onClicked:obj?.colision?.dinamico===undefined?setProp("dinamico",!obj?.dinamico):win.collision("dinamico",!obj.colision.dinamico)}
+                    BarButton {text:"Activa";lit:colData(obj)?.activa!==false;
+                        onClicked:collisionToggle(colData(obj)?.activa===false)}
+                    BarButton {text:"Sólida";lit:colData(obj)?.solido??obj?.solido??true
+                        onClicked:colData(obj)?.solido===undefined?setProp("solido",!obj?.solido):setCollider("solido",!colData(obj).solido)}
+                    BarButton {text:"Dinámica";lit:colData(obj)?.dinamico??obj?.dinamico??false
+                        onClicked:colData(obj)?.dinamico===undefined?setProp("dinamico",!obj?.dinamico):setCollider("dinamico",!colData(obj).dinamico)}
                 }
                 RowLayout {
-                    BarButton {text:"Trigger";symbol:"trigger";lit:!!obj?.colision?.trigger;onClicked:win.collision("trigger",!obj?.colision?.trigger)}
+                    BarButton {text:"Trigger";symbol:"trigger";lit:!!colData(obj)?.trigger;onClicked:win.collision("trigger",!colData(obj)?.trigger)}
                     BarButton {text:"Ver colisiones";lit:win.collisions;onClicked:win.collisions=!win.collisions}
                     BarButton {text:"Modelar colisión";symbol:"cube";lit:colliderEdit;onClicked:colliderEdit=!colliderEdit}
                 }
@@ -208,7 +209,7 @@ ScrollView {
                     Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
                     BarButton {
                         property var shapes:["caja","esfera","cilindro","cono","malla"]
-                        text:(obj?.colision?.forma||(obj?.modelo?"malla":"caja"))+"    ▾";Layout.preferredWidth:145
+                        text:(colData(obj)?.forma||(obj?.colision==="malla"||obj?.modelo?"malla":"caja"))+"    ▾";Layout.preferredWidth:145
                         onClicked:toolbar.show(this,shapes,k=>setCollider("forma",k))
                     }
                 }
@@ -223,11 +224,11 @@ ScrollView {
                         Entry {
                             required property string modelData
                             Layout.fillWidth:true;placeholderText:modelData
-                            text:String(obj?.colision?.[modelData]??obj?.[modelData]??1)
+                            text:String(colData(obj)?.[modelData]??obj?.[modelData]??1)
                             onEditingFinished:{
                                 let v=Number(text.replace(",","."))
                                 if(obj&&isFinite(v)&&text.trim())setCollider(modelData,Math.max(.001,v))
-                                text=Qt.binding(()=>String(obj?.colision?.[modelData]??obj?.[modelData]??1))
+                                text=Qt.binding(()=>String(colData(obj)?.[modelData]??obj?.[modelData]??1))
                             }
                         }
                     }
@@ -242,11 +243,11 @@ ScrollView {
                         Entry {
                             required property int index
                             Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                            text:String(obj?.colision?.pos?.[index]??0)
+                            text:String(colData(obj)?.pos?.[index]??0)
                             onEditingFinished:{
                                 let v=Number(text.replace(",","."))
                                 if(obj&&isFinite(v)&&text.trim())collisionOffset(index,v)
-                                text=Qt.binding(()=>String(obj?.colision?.pos?.[index]??0))
+                                text=Qt.binding(()=>String(colData(obj)?.pos?.[index]??0))
                             }
                         }
                     }
@@ -261,11 +262,11 @@ ScrollView {
                         Entry {
                             required property int index
                             Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                            text:String(+((obj?.colision?.rot?.[index]||0)*180/Math.PI).toFixed(2))
+                            text:String(+((colData(obj)?.rot?.[index]||0)*180/Math.PI).toFixed(2))
                             onEditingFinished:{
                                 let v=Number(text.replace(",","."))
                                 if(obj&&isFinite(v)&&text.trim())collisionRot(index,v)
-                                text=Qt.binding(()=>String(+((obj?.colision?.rot?.[index]||0)*180/Math.PI).toFixed(2)))
+                                text=Qt.binding(()=>String(+((colData(obj)?.rot?.[index]||0)*180/Math.PI).toFixed(2)))
                             }
                         }
                     }
@@ -283,14 +284,14 @@ ScrollView {
                             Entry {
                                 required property int index
                                 Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                                text:String(obj?.colision?.velocidad?.[index]??0)
+                                text:String(colData(obj)?.velocidad?.[index]??0)
                                 onEditingFinished:{
-                                    let vec=(obj?.colision?.velocidad||[0,0,0]).slice()
+                                    let vec=(colData(obj)?.velocidad||[0,0,0]).slice()
                                     let v=Number(text.replace(",","."))
                                     vec[index]=isFinite(v)?v:0
                                     if(vec.some(n=>n))win.collision("velocidad",vec)
                                     else win.collision("velocidad",undefined)
-                                    text=Qt.binding(()=>String(obj?.colision?.velocidad?.[index]??0))
+                                    text=Qt.binding(()=>String(colData(obj)?.velocidad?.[index]??0))
                                 }
                             }
                         }
@@ -300,9 +301,9 @@ ScrollView {
                     title:"Capas y máscaras";symbol:"layers";expanded:false
                     RowLayout {
                         Label{text:"Capa";Layout.fillWidth:true;color:"#9fadc4"}
-                        Entry{id:layerMask;Layout.preferredWidth:56;text:String(obj?.colision?.capa??1)}
+                        Entry{id:layerMask;Layout.preferredWidth:56;text:String(colData(obj)?.capa??1)}
                         Label{text:"Máscara";color:"#9fadc4"}
-                        Entry{id:maskBits;Layout.preferredWidth:80;text:String(obj?.colision?.mascara??65535)}
+                        Entry{id:maskBits;Layout.preferredWidth:80;text:String(colData(obj)?.mascara??65535)}
                         BarButton{symbol:"focus";hint:"Aplicar capa y máscara";onClicked:{
                             let l=Number(layerMask.text),m=Number(maskBits.text)
                             win.collision("capa",isFinite(l)&&l?Math.max(1,Math.min(16,Math.floor(l))):1)

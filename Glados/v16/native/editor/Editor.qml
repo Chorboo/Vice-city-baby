@@ -63,17 +63,25 @@ ApplicationWindow {
     property bool gizmos: true
     property bool collisions: false
     property bool colliderEdit: false
+    function colData(o){
+        return typeof o?.colision==="object"&&o.colision?o.colision:null
+    }
     function collisionShape(o){
-        return o?.colision?.forma||(o?.modelo?"malla":"caja")
+        let c=colData(o)
+        if(c)return c.forma||(o?.modelo&&o.pieza===undefined?"malla":"caja")
+        return o?.colision==="malla"?"malla":"caja"
     }
     function collisionHas(o){
-        return !!o&&o.activo!==false&&o.tipo!=="camara"&&o.forma!=="vacio"
-            &&(o.colision?.activa!==false)&&(o.solido||o.dinamico||o.colision?.activa||o.colision?.trigger)
+        if(!o||o.activo===false||o.tipo==="camara"||o.forma==="vacio")return false
+        let c=colData(o)
+        if(c)return c.activa!==false&&(c.solido??o.solido??true)&&!c.trigger
+        return !!o.solido
     }
     function colliderBox(o){
-        let c=o.colision||{}
+        let c=colData(o)||{}
         return {w:c.ancho??o.ancho??1,h:c.alto??o.alto??1,d:c.fondo??o.fondo??1,
-                x:c.x??0,y:c.y??0,z:c.z??0,rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
+                x:c.pos?.[0]??0,y:c.pos?.[1]??0,z:c.pos?.[2]??0,
+                rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
     }
     function setCollider(k,v){
         if(!obj||playing)return
@@ -126,10 +134,11 @@ ApplicationWindow {
         setProp("colision",c)
     }
     function collisionToggle(enabled){
+        if(!obj)return
         if(enabled){
-            setCollider("activa",true);setProp("solido",true)
+            collision("activa",true);setProp("solido",true)
         }else{
-            let current=Object.assign({},obj.colision||{},{activa:false,solido:false})
+            let current=Object.assign({},colData(obj)||{},{activa:false,solido:false})
             setProp("colision",current)
         }
     }
@@ -695,7 +704,7 @@ ApplicationWindow {
                             Component.onCompleted:reset()
                             Model {
                                 motionVectorEnabled:quality===3
-                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
+                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"&&!colliderEdit
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
                                 geometry:entity.part?.geometry||null
@@ -739,7 +748,7 @@ ApplicationWindow {
                             }
                             ColliderView {
                                 spec:entity.spec;index:entity.index
-                                visible:!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
+                                visible:!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))&&(win.layers.length===0||!win.layers.includes(spec.capa))
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){
@@ -757,7 +766,7 @@ ApplicationWindow {
                                 return fullModel?motor.modelUrl(fullModel):""
                             }
                             Loader3D {
-                                active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
+                                active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible&&!colliderEdit
                                 sourceComponent:Component {
                                     RuntimeLoader {
                                         source:entity.optimizedSource

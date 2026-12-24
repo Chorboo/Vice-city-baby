@@ -482,7 +482,7 @@ public:
             if(type=="jugador"){playerIndex=i;colocar(x,y-1,z);}
             else if(type!="camara" && (o.value("solido",true).toBool()||o["dinamico"].toBool()
                 || o["colision"].toMap().value("activa",true).toBool())){
-                auto col=o["colision"].toMap();
+                auto col=o["colision"].typeId()==QMetaType::QVariantMap?o["colision"].toMap():QVariantMap{};
                 bool solido=col.value("solido",o.value("solido",true).toBool()).toBool();
                 bool dyn=col.value("dinamico",o["dinamico"].toBool()).toBool();
                 int id=crear();
