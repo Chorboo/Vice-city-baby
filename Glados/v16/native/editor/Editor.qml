@@ -86,6 +86,7 @@ ApplicationWindow {
     Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
     property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
+    property int cameraCount: items.filter(o=>o.tipo==="camara"&&o.activo!==false).length
     property var playerObject: items.find(o=>o.tipo==="jugador")
     onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
     onSelectedChanged:{extra=[];if(selected>=0)side=0}
@@ -313,14 +314,14 @@ ApplicationWindow {
             motor.stop();playing=false;paused=false;keys={};previous={};message=""
             yaw=beforePlay[0];pitch=beforePlay[1];distance=beforePlay[2];focusPoint=beforePlay[3]
             for(let i=0;i<items.length;i++)nodes.objectAt(i).reset()
-            status="Simulación detenida";return
+            status="Simulación detenida";return true
         }
-        if(codeChanged&&!applyCode())return
-        if(!motor.ready(project))return
+        if(codeChanged&&!applyCode())return false
+        if(!motor.ready(project))return false
         player=items.findIndex(o=>o.tipo==="jugador"&&o.activo!==false)
-        cameraIndex=items.findIndex(o=>o.tipo==="camara"&&o.activo!==false)
-        if(cameraIndex<0){status="Añade una cámara antes de jugar";return}
-        if(!motor.begin(project))return
+        cameraIndex=cameraCount?items.findIndex(o=>o.tipo==="camara"&&o.activo!==false):-1
+        if(cameraIndex<0){status="Añade una cámara antes de jugar";return false}
+        if(!motor.begin(project))return false
         beforePlay=[yaw,pitch,distance,focusPoint]
         const c=items[cameraIndex],p=items[player]
         yaw=(c.rot?.[1]||0)*57.29578;pitch=(c.rot?.[0]||0)*57.29578
@@ -342,7 +343,7 @@ ApplicationWindow {
         })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
-        switchActor(controlled)
+        switchActor(controlled);return true
     }
     function switchActor(n){
         if(!playing||!actors.length)return
@@ -507,7 +508,7 @@ ApplicationWindow {
                         Repeater {
                             model:["Escena","Juego","Código"]
                             Tool {required property int index;required property string modelData;text:arena.width<350?"":modelData;hint:modelData;symbol:arena.width>580||arena.width<350?["cube","play","code"][index]:"";tab:true;lit:page===index
-                                onClicked:if(index===2)codePage("");else if(index===1&&!cameraObject)status="Añade una cámara para previsualizar";else page=index}
+                                onClicked:if(index===2)codePage("");else if(index===1&&!cameraCount)status="Añade una cámara para previsualizar";else page=index}
                         }
                     }
                     Row {
@@ -601,7 +602,7 @@ ApplicationWindow {
                         materials:DefaultMaterial {lighting:DefaultMaterial.NoLighting;diffuseColor:"#a5a5a5";opacity:.32}
                     }
                     Node {
-                        property bool preview:page===1&&!playing&&!!cameraObject
+                        property bool preview:page===1&&!playing&&cameraCount>0
                         position:preview?Qt.vector3d(cameraObject.x,cameraObject.y,cameraObject.z).times(100):focusPoint.times(100)
                         eulerRotation:preview?Qt.vector3d((cameraObject.rot?.[0]||0)*57.29578,(cameraObject.rot?.[1]||0)*57.29578,0):Qt.vector3d(pitch,yaw,0)
                         OrthographicCamera {id:ortho;z:distance*100;horizontalMagnification:6/distance;verticalMagnification:6/distance;clipFar:500000}
@@ -896,7 +897,18 @@ ApplicationWindow {
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
         onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
-            if(Qt.application.arguments.includes("--play")){run();switchActor(controlled+1);switchActor(controlled-1);console.log("Control activo:",items[player].nombre,"actores",actors.length);run()}
+            if(Qt.application.arguments.includes("--play")){
+                if(!run()){Qt.exit(15);return}
+                if(actors.length<3){Qt.exit(16);return}
+                switchActor(controlled+1)
+                if(items[player].tipo!=="enemigo"){Qt.exit(17);return}
+                switchActor(controlled+1)
+                if(items[player].tipo!=="npc"){Qt.exit(18);return}
+                switchActor(controlled+1)
+                if(items[player].tipo!=="jugador"){Qt.exit(19);return}
+                console.log("Cambio de personaje correcto:",actors.length,"actores")
+                run()
+            }
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
