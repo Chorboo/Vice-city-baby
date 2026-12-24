@@ -7,7 +7,9 @@ Node {
     required property int index
     property bool editor:!playing&&colliderEdit&&page===0
     property bool debug:playing&&collisions
-    property bool active:editor||debug
+    // En modo edición Unity muestra únicamente el collider del objeto
+    // seleccionado; en modo depuración sí muestra todos los cuerpos.
+    property bool active:(editor&&colliderSelected)||debug
     property bool trig:!!spec.colision?.trigger
     property bool dyn:!!spec.colision?.dinamico||!!spec.dinamico
     property bool colliderSelected:editor&&selection.includes(index)

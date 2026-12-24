@@ -767,7 +767,9 @@ ApplicationWindow {
                             Component.onCompleted:reset()
                             Model {
                                 motionVectorEnabled:quality===3
-                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"&&!colliderEdit
+                                // Modelar colisión no oculta el objeto: el collider se
+                                // edita superpuesto, como en Unity.
+                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
                                 geometry:entity.part?.geometry||null
@@ -829,7 +831,7 @@ ApplicationWindow {
                                 return fullModel?motor.modelUrl(fullModel):""
                             }
                             Loader3D {
-                                active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible&&!colliderEdit
+                                active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
                                 sourceComponent:Component {
                                     RuntimeLoader {
                                         source:entity.optimizedSource
