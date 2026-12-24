@@ -233,7 +233,8 @@ ScrollView {
                 }
                 RowLayout {
                     BarButton {
-                        text:"Aplicar Box Collider a hijos";symbol:"folder"
+                        visible:win.hasChildren(selected)
+                        text:"Aplicar Box Colliders a los hijos";symbol:"folder"
                         onClicked:win.organize("Box Collider a hijos")
                     }
                 }

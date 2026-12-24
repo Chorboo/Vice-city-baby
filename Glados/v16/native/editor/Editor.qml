@@ -152,24 +152,46 @@ ApplicationWindow {
         setProp("colision",c)
     }
     property var dragStart:null
+    property string dragOriginal:""
+    property bool dragChanged:false
     // Arrastrar una cara redimensiona manteniendo fija la cara opuesta,
     // igual que el BoxCollider de Unity. Mayús mueve el volumen completo.
+    function setColliderDraft(c){
+        if(!obj||playing)return
+        let copy=items.slice()
+        copy[selected]=Object.assign({},obj,{colision:c})
+        project=Object.assign({},project,{objetos:copy})
+        dragChanged=true
+    }
+    function finishCollisionDrag(){
+        if(dragStart&&dragChanged){
+            history.push(dragOriginal)
+            if(history.length>30)history.shift()
+            dirty=true
+        }
+        dragStart=null;dragChanged=false;dragOriginal=""
+    }
     function collisionDrag(axis,delta,push,faceSign){
         if(!dragStart)return
         const baseSize=dragStart.size[axis]||1
         const basePos=dragStart.pos[axis]||0
-        if(push)collisionOffset(axis,basePos+delta)
+        let c=Object.assign({},colData(obj)||{})
+        let p=(c.pos||[0,0,0]).slice()
+        if(push){
+            p[axis]=basePos+delta;c.pos=p
+            setColliderDraft(c)
+        }
         else {
-            let c=Object.assign({},colData(obj)||{})
             c[["ancho","alto","fondo"][axis]]=Math.max(.01,baseSize+delta*2)
-            let p=(c.pos||[0,0,0]).slice();p[axis]=basePos+delta;c.pos=p
-            setProp("colision",c)
+            p[axis]=basePos+delta;c.pos=p
+            setColliderDraft(c)
         }
     }
     function collisionDragStart(){
         if(!obj)return
         let b=colliderBox(obj)
         dragStart={pos:[b.x,b.y,b.z],size:[b.w,b.h,b.d],y:dragHandle.y}
+        dragOriginal=JSON.stringify(project);dragChanged=false
     }
     function collisionOffset(axis,value){
         let c=Object.assign({},obj?.colision||{})
@@ -943,7 +965,7 @@ ApplicationWindow {
                                     let along=(dx*dir.x+dy*dir.y)*handle.faceSign*distance*.004
                                     collisionDrag(handle.axis,along,dragHandle.push,handle.faceSign)
                                 }
-                                onReleased:dragStart=null
+                                onReleased:finishCollisionDrag()
                             }
                         }
                     }
@@ -973,7 +995,7 @@ ApplicationWindow {
                                 let dy=p.y-dragHandle.startY
                                 collisionDrag(1,-dy*distance*.004,true)
                             }
-                            onReleased:dragStart=null
+                            onReleased:finishCollisionDrag()
                         }
                     }
                 }
