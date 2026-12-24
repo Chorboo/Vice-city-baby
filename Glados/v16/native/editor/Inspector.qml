@@ -230,7 +230,6 @@ ScrollView {
                         onClicked:win.organize("Box Collider a hijos")
                     }
                 }
-                }
                 RowLayout {
                     Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
                     BarButton {
