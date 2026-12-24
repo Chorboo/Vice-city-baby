@@ -200,7 +200,7 @@ ScrollView {
                         onClicked:obj?.colision?.dinamico===undefined?setProp("dinamico",!obj?.dinamico):win.collision("dinamico",!obj.colision.dinamico)}
                 }
                 RowLayout {
-                    BarButton {text:"Trigger";lit:!!obj?.colision?.trigger;onClicked:win.collision("trigger",!obj?.colision?.trigger)}
+                    BarButton {text:"Trigger";symbol:"trigger";lit:!!obj?.colision?.trigger;onClicked:win.collision("trigger",!obj?.colision?.trigger)}
                     BarButton {text:"Ver colisiones";lit:win.collisions;onClicked:win.collisions=!win.collisions}
                 }
                 RowLayout {
@@ -211,44 +211,67 @@ ScrollView {
                         onClicked:toolbar.show(this,shapes,k=>win.collision("forma",k))
                     }
                 }
-                NumField {caption:"Ancho col.";colKey:"ancho";objKey:"ancho";fallback:1;minValue:.001}
-                NumField {caption:"Alto col.";colKey:"alto";objKey:"alto";fallback:1;minValue:.001}
-                NumField {caption:"Fondo col.";colKey:"fondo";objKey:"fondo";fallback:1;minValue:.001}
-                NumField {caption:"Gravedad";colKey:"gravedad";objKey:"gravedad";fallback:1}
-                NumField {caption:"Masa";colKey:"masa";objKey:"masa";fallback:1;minValue:.001}
-                NumField {caption:"Rebote";colKey:"rebote";objKey:"rebote";maximum:1}
-                NumField {caption:"Fricción";colKey:"friccion";objKey:"friccion";fallback:4}
                 RowLayout {
-                    Label{text:"Velocidad inicial";Layout.fillWidth:true;color:"#9fadc4"}
+                    Label{text:"Dimensiones";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
+                    BarButton{symbol:"focus";flat:true;hint:"Igualar colisión al tamaño visual"
+                        onClicked:win.collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)}
+                }
+                RowLayout {
                     Repeater {
-                        model:3
+                        model:["ancho","alto","fondo"]
                         Entry {
-                            required property int index
-                            Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                            text:String(obj?.colision?.velocidad?.[index]??0)
+                            required property string modelData
+                            Layout.fillWidth:true;placeholderText:modelData
+                            text:String(obj?.colision?.[modelData]??obj?.[modelData]??1)
                             onEditingFinished:{
-                                let vec=(obj?.colision?.velocidad||[0,0,0]).slice()
                                 let v=Number(text.replace(",","."))
-                                vec[index]=isFinite(v)?v:0
-                                if(vec.some(n=>n))win.collision("velocidad",vec)
-                                else win.collision("velocidad",undefined)
-                                text=Qt.binding(()=>String(obj?.colision?.velocidad?.[index]??0))
+                                if(obj&&isFinite(v)&&text.trim())win.collision(modelData,Math.max(.001,v))
+                                text=Qt.binding(()=>String(obj?.colision?.[modelData]??obj?.[modelData]??1))
                             }
                         }
                     }
                 }
-                RowLayout {
-                    Label{text:"Capa";Layout.fillWidth:true;color:"#9fadc4"}
-                    Entry{id:layerMask;Layout.preferredWidth:56;text:String(obj?.colision?.capa??1)}
-                    Label{text:"Máscara";color:"#9fadc4"}
-                    Entry{id:maskBits;Layout.preferredWidth:80;text:String(obj?.colision?.mascara??65535)}
-                    BarButton{symbol:"focus";hint:"Aplicar capa y máscara";onClicked:{
-                        let l=Number(layerMask.text),m=Number(maskBits.text)
-                        win.collision("capa",isFinite(l)&&l?Math.max(1,Math.min(16,Math.floor(l))):1)
-                        win.collision("mascara",isFinite(m)&&m?Math.max(1,Math.min(65535,Math.floor(m))):65535)
-                    }}
+                Section {
+                    title:"Física del cuerpo";symbol:"pulse";expanded:false
+                    NumField {caption:"Gravedad";colKey:"gravedad";objKey:"gravedad";fallback:1}
+                    NumField {caption:"Masa";colKey:"masa";objKey:"masa";fallback:1;minValue:.001}
+                    NumField {caption:"Rebote";colKey:"rebote";objKey:"rebote";maximum:1}
+                    NumField {caption:"Fricción";colKey:"friccion";objKey:"friccion";fallback:4}
+                    RowLayout {
+                        Label{text:"Velocidad inicial";Layout.fillWidth:true;color:"#9fadc4"}
+                        Repeater {
+                            model:3
+                            Entry {
+                                required property int index
+                                Layout.fillWidth:true;placeholderText:"XYZ"[index]
+                                text:String(obj?.colision?.velocidad?.[index]??0)
+                                onEditingFinished:{
+                                    let vec=(obj?.colision?.velocidad||[0,0,0]).slice()
+                                    let v=Number(text.replace(",","."))
+                                    vec[index]=isFinite(v)?v:0
+                                    if(vec.some(n=>n))win.collision("velocidad",vec)
+                                    else win.collision("velocidad",undefined)
+                                    text=Qt.binding(()=>String(obj?.colision?.velocidad?.[index]??0))
+                                }
+                            }
+                        }
+                    }
                 }
-                Label{text:"Capas 1..16 · máscara en bits (65535 = todas)";font.pixelSize:10;color:"#8fa1bd"}
+                Section {
+                    title:"Capas y máscaras";symbol:"layers";expanded:false
+                    RowLayout {
+                        Label{text:"Capa";Layout.fillWidth:true;color:"#9fadc4"}
+                        Entry{id:layerMask;Layout.preferredWidth:56;text:String(obj?.colision?.capa??1)}
+                        Label{text:"Máscara";color:"#9fadc4"}
+                        Entry{id:maskBits;Layout.preferredWidth:80;text:String(obj?.colision?.mascara??65535)}
+                        BarButton{symbol:"focus";hint:"Aplicar capa y máscara";onClicked:{
+                            let l=Number(layerMask.text),m=Number(maskBits.text)
+                            win.collision("capa",isFinite(l)&&l?Math.max(1,Math.min(16,Math.floor(l))):1)
+                            win.collision("mascara",isFinite(m)&&m?Math.max(1,Math.min(65535,Math.floor(m))):65535)
+                        }}
+                    }
+                    Label{text:"Capas 1..16 · máscara en bits (65535 = todas)";font.pixelSize:10;color:"#8fa1bd";wrapMode:Text.Wrap}
+                }
             }
             Section {
                 title:"Visibilidad y datos";symbol:"layers"

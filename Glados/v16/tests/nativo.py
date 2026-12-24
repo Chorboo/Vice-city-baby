@@ -49,6 +49,16 @@ with tempfile.TemporaryDirectory() as tmp:
     log = run(editor, '--inspect', '--play', actors, mode='--ui-test',
               GLADOS_CAPTURE=str(folder / 'actores.png'))
     assert 'Cambio de personaje correcto: 3 actores' in log
+
+    # Colisiones independientes: forma, dimensiones, capas y trigger.
+    cast['mundo'] = dict(cast.get('mundo', {}), capa=1, mascara=0xffff)
+    cast['objetos'][0]['colision'] = {
+        'activa': True, 'forma': 'esfera', 'ancho': 2, 'alto': 2, 'fondo': 2,
+        'dinamico': True, 'masa': 3, 'rebote': .5, 'capa': 2, 'mascara': 1, 'trigger': True
+    }
+    cast['objetos'][1]['colision'] = {'activa': False}
+    (folder / 'colisiones.json').write_text(json.dumps(cast))
+    run(game / 'Juego', '--test', folder / 'colisiones.json')
     assert set(p.name for p in game.iterdir()) == {'proyecto.json', 'Juego', 'native'}
     run(game / 'Juego')
 

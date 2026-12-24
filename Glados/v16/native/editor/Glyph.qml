@@ -46,6 +46,8 @@ Item {
                 focus:"M8 3H3V8M16 3H21V8M3 16V21H8M16 21H21V16M9 9H15V15H9Z",
                 copy:"M9 9H21V21H9ZM5 15H3V3H15V5",
                 delete:"M3 6H21M9 6V3H15V6M6 6L7 21H17L18 6M10 10V17M14 10V17",
+                sphere:"M21 12A9 9 0 1 1 3 12A9 9 0 1 1 21 12M3 12C6 6 18 6 21 12M3 12C6 18 18 18 21 12M12 3C15 6 15 18 12 21M12 3C9 6 9 18 12 21",
+                trigger:"M12 2L20 6V18L12 22 4 18V6ZM8 12H16M12 8V16",
                 more:"M5 12H6M11 12H12M17 12H18"
             })[g.name]||""}
         }

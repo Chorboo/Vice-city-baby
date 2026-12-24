@@ -82,6 +82,16 @@ reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
   **Animator** crea animaciones de posición, giro y escala.
   Mueve el cursor de tiempo, cambia el objeto y pulsa **Guardar clave**. Las
   animaciones se pueden intercambiar desde **Archivo** en JSON.
+- **Inspector → Colisiones** permite activar o desactivar cada colisión,
+  marcarla sólida, dinámica o **Trigger**, elegir forma (**caja**, **esfera**,
+  **cilindro**, **cono** o **malla exacta**), cambiar sus tres dimensiones sin
+  tocar el objeto visual e igualarlas al tamaño del objeto de un clic. En
+  **Física del cuerpo** se ajustan gravedad, masa, rebote, fricción y
+  velocidad inicial en XYZ. En **Capas y máscaras**, cada objeto pertenece a
+  una capa del 1 al 16 y elige qué capas puede tocar mediante una máscara de
+  bits (65535 = todas). **Ver colisiones** las dibuja sobre la escena; las
+  dinámicas salen en rosa, los triggers en ámbar y las estáticas en verde.
+  **Ventana → Mundo** define la capa y máscara del personaje jugador.
 - **Ventana** abre ajustes a la derecha. **Render** incluye brillo, reflejos
   SSR, iluminación SSGI, FXAA, viñeta, contraste y profundidad de campo.
   **IA** requiere conexión, clave y modelo de Anthropic. Solo se envía la

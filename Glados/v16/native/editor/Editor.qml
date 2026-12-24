@@ -91,6 +91,7 @@ ApplicationWindow {
         else current[k]=v
         setProp("colision",current)
     }
+    function collisionDimensions(w,h,d){collision("ancho",w);collision("alto",h);collision("fondo",d)}
     function collisionToggle(enabled){
         if(enabled){
             collision("activa",true);setProp("solido",true)
