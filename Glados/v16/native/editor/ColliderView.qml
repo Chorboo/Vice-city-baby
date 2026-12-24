@@ -16,7 +16,7 @@ Node {
     property var live:debug?win.colliderShapes.find(b=>Math.abs(b.x/100-(spec.x+(b.ox||0)))<.04
                                                      &&Math.abs(b.z/100-(spec.z+(b.oz||0)))<.04):null
     property var shown:live||box
-    property bool huge:(shown.w*shown.h*shown.d)>8000
+    property bool huge:(shown.w*shown.h*shown.d)>500000
     property color wireColor:colliderSelected?"#ffe26b":trig?"#ffb454":dyn?"#ff6e8c":"#4be6b4"
 
     position:Qt.vector3d((spec.x||0)*100+(shown.x||shown.ox||0)*100,

@@ -846,39 +846,86 @@ ApplicationWindow {
                     id:dragHandle;visible:colliderEdit&&editing&&page===0&&!!obj
                     property int axis:0
                     property bool push:false
+                    property real startX:0
                     property real startY:0
-                    property vector3d screenPos:{
+                    property real sign:1
+                    function facePos(axis,sign){
                         let node=obj?nodes.objectAt(selected):null
-                        if(!node)return Qt.vector3d(-100,-100,0)
-                        let b=colliderBox(obj),c=colData(obj)||{}
-                        let p=node.position.plus(Qt.vector3d(b.x,b.y,b.z).times(100))
-                        let r=node.eulerRotation.times(Math.PI/180)
-                        let half=[b.w,b.h,b.d][axis]*50
-                        if(push)p=p.plus([Qt.vector3d(half,0,0),Qt.vector3d(0,half,0),Qt.vector3d(0,0,half)][axis])
-                        p=view.mapFrom3DScene(p)
+                        if(!node)return Qt.vector3d(-9999,-9999,0)
+                        let b=colliderBox(obj)
+                        let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
+                        let off=[Qt.vector3d(b.w*50,0,0),Qt.vector3d(0,b.h*50,0),Qt.vector3d(0,0,b.d*50)][axis].times(sign)
+                        let p=view.mapFrom3DScene(center.plus(off))
                         return Qt.vector3d(p.x,p.y,1)
                     }
+                    function faceDir(axis){
+                        let node=obj?nodes.objectAt(selected):null
+                        if(!node)return Qt.vector2d(0,-1)
+                        let b=colliderBox(obj)
+                        let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
+                        let off=[Qt.vector3d(b.w*50,0,0),Qt.vector3d(0,b.h*50,0),Qt.vector3d(0,0,b.d*50)][axis]
+                        let a=view.mapFrom3DScene(center), c=view.mapFrom3DScene(center.plus(off))
+                        let d=Qt.vector2d(c.x-a.x,c.y-a.y)
+                        let l=Math.sqrt(d.x*d.x+d.y*d.y)||1
+                        return Qt.vector2d(d.x/l,d.y/l)
+                    }
                     Repeater {
-                        model:3
+                        model:6
                         Rectangle {
+                            id:handle
                             required property int index
-                            x:dragHandle.screenPos.x-9+(index-1)*26;y:dragHandle.screenPos.y-9;z:1
-                            width:18;height:18;radius:3;color:["#ff899c","#70dfaf","#81afff"][index]
-                            border.color:dragHandle.axis===index&&dragHandle.containsMouse?"white":"#142234"
-                            Label{anchors.centerIn:parent;text:"XYZ"[index];font.bold:true;color:"white"}
+                            property int axis:Math.floor(index/2)
+                            property real faceSign:index%2===0?1:-1
+                            property vector3d p:dragHandle.facePos(axis,faceSign)
+                            x:p.x-7;y:p.y-7;z:2;width:14;height:14;radius:3
+                            color:["#ff899c","#70dfaf","#81afff"][axis]
+                            border.color:"white";border.width:1;opacity:.95
                             MouseArea{
-                                anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeShiftCursor
+                                anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeAllCursor
                                 onPressed:m=>{
-                                    dragHandle.axis=index;dragHandle.push=!!(m.modifiers&Qt.ShiftModifier)
-                                    dragHandle.startY=mapToItem(arena,m.x,m.y).y
+                                    dragHandle.axis=handle.axis;dragHandle.push=!!(m.modifiers&Qt.ShiftModifier);dragHandle.sign=handle.faceSign
+                                    let pt=mapToItem(arena,m.x,m.y);dragHandle.startX=pt.x;dragHandle.startY=pt.y
                                     collisionDragStart()
                                 }
                                 onPositionChanged:m=>{
                                     if(!pressed)return
-                                    collisionDrag(index,(mapToItem(arena,m.x,m.y).y-dragHandle.startY)*distance*.004,dragHandle.push)
+                                    let pt=mapToItem(arena,m.x,m.y)
+                                    let dx=pt.x-dragHandle.startX, dy=pt.y-dragHandle.startY
+                                    let dir=dragHandle.faceDir(handle.axis)
+                                    let along=(dx*dir.x+dy*dir.y)*handle.faceSign*distance*.004
+                                    collisionDrag(handle.axis,along,dragHandle.push)
                                 }
                                 onReleased:dragStart=null
                             }
+                        }
+                    }
+                    // Centro: desplazar colisión.
+                    Rectangle {
+                        property vector3d p:{
+                            let node=obj?nodes.objectAt(selected):null
+                            if(!node)return Qt.vector3d(-9999,-9999,0)
+                            let b=colliderBox(obj)
+                            let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
+                            let sp=view.mapFrom3DScene(center);return Qt.vector3d(sp.x,sp.y,1)
+                        }
+                        x:p.x-6;y:p.y-6;z:3;width:12;height:12;radius:6
+                        color:"#ffe26b";border.color:"white"
+                        visible:!!obj
+                        MouseArea{
+                            anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeAllCursor
+                            onPressed:m=>{
+                                dragHandle.axis=1;dragHandle.push=true;dragHandle.sign=1
+                                let p=mapToItem(arena,m.x,m.y);dragHandle.startX=p.x;dragHandle.startY=p.y
+                                collisionDragStart()
+                            }
+                            onPositionChanged:m=>{
+                                if(!pressed)return
+                                // arrastre vertical mueve Y; con Shift usa eje X/Z no disponible aquí -> usa inspector.
+                                let p=mapToItem(arena,m.x,m.y)
+                                let dy=p.y-dragHandle.startY
+                                collisionDrag(1,-dy*distance*.004,true)
+                            }
+                            onReleased:dragStart=null
                         }
                     }
                 }
