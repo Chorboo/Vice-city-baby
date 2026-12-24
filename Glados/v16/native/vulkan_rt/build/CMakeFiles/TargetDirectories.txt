@@ -1,4 +1,0 @@
-/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/CMakeFiles/glados_shaders.dir
-/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/CMakeFiles/glados_vkrt.dir
-/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/CMakeFiles/edit_cache.dir
-/home/d4lphin/Documentos/Vice city baby/Glados/v16/native/vulkan_rt/build/CMakeFiles/rebuild_cache.dir
