@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick3D
-import QtQuick3D.Helpers
 
 Node {
     id:root
@@ -37,38 +36,30 @@ Node {
             cullMode:Material.NoCulling
         }
     }
-    Model {
-        source:fill.source;scale:fill.scale
-        materials:DefaultMaterial{
-            diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.72
-            lighting:DefaultMaterial.NoLighting;cullMode:Material.NoCulling
-        }
-        debugSettings:DebugSettings{wireframeEnabled:true}
-    }
-
-    // Bordes de la caja de modelado: doce aristas visibles sin teñir la escena.
-    Node {visible:root.editor&&!root.custom&&root.colliderSelected
-        Repeater {
+    // Bordes individuales: doce aristas de la caja, sin afectar al resto de la escena.
+    Node {visible:root.active&&!root.custom
+        Repeater3D {
             model:["x","y","z"]
             delegate:Node {
                 required property string modelData
-                property bool ex:modelData==="x";property bool ey:modelData==="y"
+                property bool ex:modelData==="x"
+                property bool ey:modelData==="y"
                 property real len:(ex?root.shown.w:ey?root.shown.h:root.shown.d)*100
                 property vector3d axis:Qt.vector3d(ex?1:0,ey?1:0,ex||ey?0:1)
-                Repeater {
+                Repeater3D {
                     model:4
                     Node {
                         required property int index
-                        property real a:(index&1)?1:-1
-                        property real b:(index&2)?1:-1
-                        position:Qt.vector3d(
-                            (ey?a*root.shown.w:ex?0:a*root.shown.w)*50,
-                            (ex?b*root.shown.h:ey?0:-b*root.shown.h)*50,
-                            (ey?b*root.shown.d:ex?a*root.shown.d)*50)
+                        property int ca:(index&1)?1:-1
+                        property int cb:(index&2)?1:-1
+                        property real px:(ey?ca*root.shown.w:ex?0:ca*root.shown.w)*50
+                        property real py:(ex?cb*root.shown.h:ey?0:-cb*root.shown.h)*50
+                        property real pz:((ey ? cb * root.shown.d : (ex ? ca * root.shown.d : cb * root.shown.d))) * 50
+                        position:Qt.vector3d(px,py,pz)
                         rotation:axis.zAxis?Qt.vector3d(0,0,0):axis.yAxis?Qt.vector3d(90,0,0):Qt.vector3d(0,0,90)
                         Model {
                             source:"#Cube";scale:Qt.vector3d(root.thickness,len,root.thickness)
-                            materials:DefaultMaterial{diffuseColor:"#ffe26b";lighting:DefaultMaterial.NoLighting}
+                            materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.55;lighting:DefaultMaterial.NoLighting}
                         }
                     }
                 }
@@ -78,7 +69,7 @@ Node {
 
     // Tiradores 3D para escalar o desplazar la colisión seleccionada arrastrando.
     Node {visible:root.editor&&root.colliderSelected
-        Repeater {
+        Repeater3D {
             model:3
             Node {
                 required property int index

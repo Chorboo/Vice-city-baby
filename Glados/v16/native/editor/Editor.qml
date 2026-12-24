@@ -739,7 +739,7 @@ ApplicationWindow {
                             }
                             ColliderView {
                                 spec:entity.spec;index:entity.index
-                                visible:collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
+                                visible:!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){
@@ -959,6 +959,7 @@ ApplicationWindow {
                 console.log("Cambio de personaje correcto:",actors.length,"actores")
                 run()
             }
+            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=0}
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
