@@ -209,6 +209,13 @@ ScrollView {
                     BarButton {
                         text:"Poner Box Collider";symbol:"cube";lit:(colData(obj)?.forma||"")=="caja"
                         onClicked:{
+                            // Un grupo no recibe una caja envolvente: Unity añade
+                            // colliders a sus objetos hijos, nunca bloquea el
+                            // interior completo con un collider del padre.
+                            if(obj?.forma==="vacio"||win.hasChildren(selected)){
+                                win.organize("Box Collider a hijos")
+                                return
+                            }
                             win.collision("activa",true)
                             win.collision("solido",true)
                             win.collision("forma","caja")

@@ -71,6 +71,11 @@ ApplicationWindow {
         if(c)return c.forma||(o?.modelo&&o.pieza===undefined?"malla":"caja")
         return o?.colision==="malla"?"malla":"caja"
     }
+    function hasChildren(index){
+        if(index<0||!items[index])return false
+        const uid=items[index].uid
+        return items.some(o=>o.padre===uid)
+    }
     function collisionHas(o){
         if(!o||o.activo===false||o.tipo==="camara"||o.forma==="vacio")return false
         let c=colData(o)
@@ -233,7 +238,7 @@ ApplicationWindow {
                     if(roots.has(p)){hit=true;break}
                     let parentObj=a.find(o=>o.uid===p); p=parentObj?.padre||""
                 }
-                if(!hit)continue
+                if(!hit||o.forma==="vacio"||o.tipo==="camara"||o.tipo==="jugador")continue
                 let o=Object.assign({},a[i])
                 let col=(o.colision&&typeof o.colision==="object")?Object.assign({},o.colision):{}
                 col.activa=true; col.solido=true; col.forma="caja"
