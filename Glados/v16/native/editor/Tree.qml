@@ -68,10 +68,19 @@ Rectangle {
                     text:entry.nombre||"Objeto"
                     color:entry.oculto?"#728299":selection.includes(idx)?"#a0ffeb":"#d2dded"
                 }
-                MouseArea{
-                    anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton
-                    onClicked:m=>{
-                        if(modelData[2]&&m.x<24+14*modelData[1]){folded=Object.assign({},folded,{[entry.uid]:!folded[entry.uid]});return}
+                    MouseArea{
+                        anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton
+                        onClicked:m=>{
+                        if(modelData[2]&&m.x<24+14*modelData[1]){
+                            // El triángulo también selecciona el grupo. Antes solo
+                            // lo expandía, por eso el Inspector seguía mostrando
+                            // el objeto anterior y “Box Colliders a los hijos”
+                            // parecía no hacer nada.
+                            win.select(idx,m.modifiers&Qt.ControlModifier)
+                            folded=Object.assign({},folded,{[entry.uid]:!folded[entry.uid]})
+                            arena.forceActiveFocus()
+                            return
+                        }
                         win.select(idx,m.modifiers&Qt.ControlModifier);arena.forceActiveFocus()
                         if(m.button===Qt.RightButton){
                             let menu=["Duplicar","Borrar","Agrupar","Desagrupar","Añadir script"]
