@@ -448,6 +448,59 @@ EXPORTAR float cx(int i) { return c[i].x; }
 EXPORTAR float cy(int i) { return c[i].y; }
 EXPORTAR float cz(int i) { return c[i].z; }
 #ifndef __wasm__
+// Barrido continuo de la caja de cámara. Cada eje separador acota el
+// intervalo de tiempo en que se solapan las dos proyecciones.
+struct Barrido {
+    V origen, delta, mitad;
+    float limite=1;
+    void probar(V a,V b,V d,bool triangulo) {
+        float entrada=0,salida=limite;
+        auto eje=[&](V n){
+            float r=__builtin_fabsf(n.x)*mitad.x+__builtin_fabsf(n.y)*mitad.y+__builtin_fabsf(n.z)*mitad.z;
+            float x=dot(a-origen,n),y=dot(b-origen,n),z=dot(d-origen,n);
+            float lo=menor(x,menor(y,z))-r,hi=mayor(x,mayor(y,z))+r;
+            float v=dot(delta,n);
+            if(__builtin_fabsf(v)<1e-8f)return lo<=0&&hi>=0;
+            entrada=mayor(entrada,menor(lo/v,hi/v));
+            salida=menor(salida,mayor(lo/v,hi/v));
+            return entrada<=salida;
+        };
+        V e[]={b-a,d-b,a-d};
+        if(!eje({1,0,0})||!eje({0,1,0})||!eje({0,0,1}))return;
+        if(triangulo){
+            if(!eje(cruz(e[0],e[1])))return;
+            for(V v:e)if(!eje({0,v.z,-v.y})||!eje({-v.z,0,v.x})||!eje({v.y,-v.x,0}))return;
+        }
+        limite=entrada;
+    }
+};
+extern "C" float barrerCamara(float x,float y,float z,float dx,float dy,float dz,
+                                float w,float h,float f,int capa,int mascara){
+    Barrido s{{x,y,z},{dx,dy,dz},{w,h,f}};
+    V mi{x+menor(0,dx)-w,y+menor(0,dy)-h,z+menor(0,dz)-f};
+    V ma{x+mayor(0,dx)+w,y+mayor(0,dy)+h,z+mayor(0,dz)+f};
+    for(int i=0;i<tope;++i){
+        const auto &o=c[i];
+        if(!o.activo||!o.visible||!o.solido||o.trigger||!(capa&o.mascara)||!(mascara&o.capa))continue;
+        if(!o.n){
+            // Proyección conservadora de primitivas giradas en los ejes mundiales.
+            float cs=__builtin_fabsf(__builtin_cosf(o.ry)),sn=__builtin_fabsf(__builtin_sinf(o.ry));
+            V r{(cs*o.w+sn*o.d)/2,o.h/2,(cs*o.d+sn*o.w)/2},p{o.x,o.y,o.z};
+            s.probar(p-r,p+r,p,false);
+            continue;
+        }
+        if(mi.x>o.x+o.w/2||ma.x<o.x-o.w/2||mi.y>o.y+o.h/2||ma.y<o.y-o.h/2||mi.z>o.z+o.d/2||ma.z<o.z-o.d/2)continue;
+        for(int t=o.ini;t<o.ini+o.n;++t){
+            if(!(t&63)){
+                const float *k=B[t/64];
+                if(k[0]>ma.x||k[3]<mi.x||k[1]>ma.y||k[4]<mi.y||k[2]>ma.z||k[5]<mi.z){t+=63;continue;}
+            }
+            const float *q=T[t];
+            s.probar({q[0],q[1],q[2]},{q[3],q[4],q[5]},{q[6],q[7],q[8]},true);
+        }
+    }
+    return s.limite;
+}
 EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
     c[i].x=x; c[i].y=y; c[i].z=z;
     sectores[i/L].sucio=true;

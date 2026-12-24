@@ -12,7 +12,7 @@ Item {
         "Jugabilidad":[["Velocidad del tiempo","mundo","escalaTiempo",1],["Límite de caída","mundo","caidaLimite",-20]],
         "Iluminación":[["Brillo solar","","solNativo",1.5],["Luz ambiente","vista","ambiente",.47],["Elevación sol","vista","elevacion",48],["Azimut sol","vista","azimut",-34],
             ["Emisión global","vista","emisionGlobal",.52],["Luces de neón","vista","lucesEmisivas",0],
-            ["Sombras","vista","sombras",true],["Cascadas · Alto / TAA","vista","cascadas",true],["Alcance sombras (m)","vista","distanciaSombras",120],
+            ["Sombras","vista","sombras",true],["Cascadas · Alto","vista","cascadas",true],["Alcance sombras (m)","vista","distanciaSombras",120],
             ["Sesgo sombra","vista","sesgoSombra",12],["Suavidad sombra","vista","suavidadSombra",2],
             ["Oclusión ambiental","vista","ao",28],["Radio AO (m)","vista","radioAO",2],
             ["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],

@@ -112,6 +112,11 @@ export function montarInspector(ed) {
   const anadibles = o => [
     ['Script: acción de teclado y mando',()=>adjuntarPlantilla(o,'accion',`// Configura "usar" en Acciones del objeto.\nif (api.pulsada('usar', objeto)) {\n  api.mensaje(objeto.nombre, 2);\n  api.vibrar(100, 0.3);\n}\nif (api.accion('usar', objeto)) objeto.rot[1] += dt;\n`)],
     ['Cuerpo físico dinámico', () => { o.dinamico = true; o.solido = true; }],
+    ['Box Collider', () => {
+      o.boxCollider ??= { activo: true };
+      o.colision = 'caja';
+      if (o.tipo !== 'camara') o.solido = true;
+    }],
     ['Luz', () => { o.luz = 15; }],
     ['Partículas', () => { o.particulas ??= componentesNuevos.particulas(); motor.montarParticulas(o); }],
     ['Fuente de audio', () => { o.audio ??= componentesNuevos.audio(); }],
@@ -214,6 +219,14 @@ export function montarInspector(ed) {
 
     partes.push(comp('Cuerpo físico', [b('Dinámico', 'dinamico'), n('Gravedad', 'gravedad', -3, 5), r('Rebote', 'rebote', 0, 0.95), n('Fricción', 'friccion', 0, 40, 0.5), n('Masa', 'masa', 0.1, 100, 0.5)], 'cubo',
       null, { activo: o.solido, alActivar: v => { lista.forEach(x => { x.solido = v; aplicar(x); }); redibujar('Colisión')(); } }));
+    if (o.boxCollider) partes.push(comp('Box Collider', [
+      campo('Activo', 'booleano', () => o.boxCollider.activo !== false, v => {
+        lista.forEach(x => { x.boxCollider ??= { activo: true }; x.boxCollider.activo = v; aplicar(x); });
+      }, cambiado('Box Collider')),
+      el('div', { class: 'aviso' }, o.tipo === 'camara'
+        ? 'Colisión de cámara: se acerca al jugador al detectar paredes y objetos sólidos.'
+        : 'Usa la caja del objeto como volumen de colisión.')
+    ], 'cubo', () => { lista.forEach(x => { x.boxCollider = null; aplicar(x); }); }));
 
     const extras = { enemigo: ['velocidad', 'alcance', 'dano'], peligro: ['dano'], curacion: ['dano'], girar: ['velocidad'], flotar: ['velocidad'], moneda: ['velocidad', 'puntos'],
       trampolin: ['fuerza'], acelerador: ['fuerza'], teletransporte: ['destino'], puerta: ['requisito', 'velocidad'], mensaje: ['mensaje'] };
@@ -296,7 +309,7 @@ export function montarInspector(ed) {
     A.graficos.colorAmbiente ??= '#9ec7ff'; A.graficos.rejillaColor ??= '#6a7a8a'; A.graficos.rejillaOpacidad ??= 0.45;
     A.graficos.brillo ??= 0; A.graficos.contraste ??= 0; A.graficos.saturacion ??= 0;
     A.jugador.sensibilidad ??= 0.005; A.jugador.invertirY ??= false; A.jugador.zoomMin ??= 2; A.jugador.zoomMax ??= 30; A.jugador.fovPrimera ??= 80; A.jugador.bob ??= 1;
-    A.jugador.inercia ??= 0.1; A.jugador.alturaOjos ??= 1.75; A.jugador.velocidadAgachado ??= 1.8;
+    A.jugador.inercia ??= 0.1; A.jugador.alturaOjos ??= 1.75; A.jugador.alturaMira ??= 0.9; A.jugador.velocidadAgachado ??= 1.8;
 
     const imagenes = ['', ...Object.keys(motor.archivos).filter(esImagen)];
     const clonar = v => JSON.parse(JSON.stringify(v));
@@ -433,7 +446,7 @@ export function montarInspector(ed) {
         ])),
         tarjeta('Cámara y controles', 'Sensibilidad, FOV, zoom y vista.', 'camara', () => abrirVentana('Jugador · Cámara y controles', ({num,ran,si}) => [
           grupo('Control', 'mover', [ran('jugador','Sensibilidad ratón','sensibilidad',0.001,0.02,0.001), si('jugador','Invertir eje Y','invertirY'), si('jugador','Primera persona','primera'), ran('jugador','FOV primera persona','fovPrimera',40,120,1), ran('jugador','Balanceo cámara','bob',0,2,0.05)]),
-          grupo('Distancia/zoom', 'camara', [num('jugador','Distancia cámara','distancia',1,60,0.5), num('jugador','Zoom mínimo','zoomMin',1,20,0.5), num('jugador','Zoom máximo','zoomMax',5,80,0.5), num('jugador','Hombro','hombro',-3,3,0.05), ran('jugador','Altura ojos','alturaOjos',0.5,3,0.05)]),
+          grupo('Distancia/zoom', 'camara', [num('jugador','Distancia cámara','distancia',1,60,0.5), num('jugador','Zoom mínimo','zoomMin',1,20,0.5), num('jugador','Zoom máximo','zoomMax',5,80,0.5), num('jugador','Hombro','hombro',-3,3,0.05), ran('jugador','Altura objetivo cámara (% de altura jugador)','alturaMira',0.5,1,0.01), ran('jugador','Altura ojos','alturaOjos',0.5,3,0.05)]),
         ])),
         tarjeta('Punto de inicio y apariencia', 'Spawn, colores y apariencia base.', 'escena', () => abrirVentana('Jugador · Inicio y apariencia', ({num,col,ran}) => [
           grupo('Punto de inicio', 'escena', [num('jugador','Inicio X','inicioX',-9999,9999,0.5), num('jugador','Inicio Y','inicioY',-9999,9999,0.5), num('jugador','Inicio Z','inicioZ',-9999,9999,0.5), boton('Usar posición de la vista', () => { const c = ed.escena3d.centro(); const b=window.__gladosBorrador; if(b){ b.jugador.inicioX=+c.x.toFixed(2); b.jugador.inicioZ=+c.z.toFixed(2); ed.avisar('Posición copiada al borrador.'); } })]),

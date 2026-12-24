@@ -181,6 +181,20 @@ ScrollView {
                 }
             }
             Section {
+                visible:obj?.tipo==="camara";title:"Encuadre de juego";symbol:"camera"
+                CheckBox {text:"Acompañar al personaje";checked:obj?.seguir!==false;onClicked:setProp("seguir",checked)}
+                CheckBox {text:"Apuntar al personaje";visible:obj?.seguir!==false;checked:obj?.apuntarJugador===true;onClicked:setProp("apuntarJugador",checked)}
+                RowLayout {
+                    visible:obj?.seguir!==false&&obj?.apuntarJugador===true
+                    Label {text:"Altura de mira (%)";Layout.fillWidth:true}
+                    Value {field:"alturaMira";fallback:90}
+                }
+                Label {Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#9fadc4"
+                    text:obj?.seguir!==false&&obj?.apuntarJugador===true
+                        ?"La mira automática sustituye el giro X/Y. Usa 90 % para la cabeza u 80 % para los hombros."
+                        :"Juego usa la posición y el giro de la cámara. La flecha indica hacia dónde mira."}
+            }
+            Section {
                 id:colliderSection
                 symbol:"cube";visible:grouped||eligible(obj)
                 title:grouped?"Colisiones · "+batch.parts.length+" piezas":boxSelected?"Box Collider":"Colisión"
@@ -206,7 +220,7 @@ ScrollView {
                         text:boxSelected?"Al controlar este personaje se usa su caja.":"Sin caja propia, el personaje usa las medidas de Mundo al controlarlo."
                     }
                     RowLayout {
-                        visible:!isActor(obj)
+                        visible:!isActor(obj)&&obj?.tipo!=="camara"
                         Label {text:"Forma";color:"#9fadc4";Layout.fillWidth:true}
                         BarButton {text:(collisionHas(obj)?collisionShape(obj):"Ninguna")+"   ▾";Layout.preferredWidth:135
                             onClicked:toolbar.show(this,["caja","esfera","cilindro","cono","malla"],k=>{
@@ -216,8 +230,8 @@ ScrollView {
                     }
                     RowLayout {
                         BarButton {text:"Activa";lit:collisionHas(obj);onClicked:{if(isActor(obj))applyColliders(lit?"none":"caja");else {colliderEdit=false;updateCollision({activa:!lit,solido:!lit})}}}
-                        BarButton {visible:!isActor(obj);text:"Trigger";lit:!!colData(obj)?.trigger;onClicked:collision("trigger",!lit)}
-                        BarButton {visible:!isActor(obj);text:"Dinámica";lit:colData(obj)?.dinamico??obj?.dinamico??false;onClicked:collision("dinamico",!lit)}
+                        BarButton {visible:!isActor(obj)&&obj?.tipo!=="camara";text:"Trigger";lit:!!colData(obj)?.trigger;onClicked:collision("trigger",!lit)}
+                        BarButton {visible:!isActor(obj)&&obj?.tipo!=="camara";text:"Dinámica";lit:colData(obj)?.dinamico??obj?.dinamico??false;onClicked:collision("dinamico",!lit)}
                     }
                     Repeater {
                         model:collisionHas(obj)&&collisionShape(obj)!=="malla"?3:0
@@ -252,7 +266,7 @@ ScrollView {
                 }
                 BarButton {text:"Ver todas las cajas";lit:collisions;onClicked:collisionMode();Layout.fillWidth:true}
                 Section {
-                    visible:!grouped&&!isActor(obj);title:"Física del cuerpo";symbol:"pulse";expanded:false
+                    visible:!grouped&&!isActor(obj)&&obj?.tipo!=="camara";title:"Física del cuerpo";symbol:"pulse";expanded:false
                     NumField {caption:"Gravedad";colKey:"gravedad";objKey:"gravedad";fallback:1}
                     NumField {caption:"Masa";colKey:"masa";objKey:"masa";fallback:1;minValue:.001}
                     NumField {caption:"Rebote";colKey:"rebote";objKey:"rebote";maximum:1}

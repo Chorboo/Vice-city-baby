@@ -188,7 +188,7 @@ export const ajustesPorDefecto = () => ({
     fxaa: true, vineta: true, vinetaOscuridad: 1.1, vinetaOffset: 0.1,
     grano: 0, aberracion: 0, brilloImg: 0, contraste: 1, saturacion: 1,
     nitidez: 0, scanlines: 0, posterizar: 0, tinte: '#ffffff', tinteFuerza: 0 },
-  jugador: { altura: 1.2, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
+  jugador: { altura: 1.2, alturaMira: 0.9, hombro: 0, primera: false, vida: 100, andar: 3.5, correr: 7, distancia: 6, escala: 1,
     camisa: '#7c5cff', pantalon: '#232136', piel: '#f1c27d', inicioX: 0, inicioY: 0, inicioZ: 0, visible: true, disparo: true, empuje: true,
     sensibilidad: 0.005, invertirY: false, zoomMin: 2, zoomMax: 30, fovPrimera: 80, bob: 1, inercia: 0.1, alturaOjos: 1.75, velocidadAgachado: 1.8 },
   graficos: { tono: 'ACES', colorSol: '#ffdca8', ambiente: 0.55, colorAmbiente: '#9ea7ff', suelo: '#4d6a58', tamanoSuelo: 60, rejilla: true, sombraSuave: 2,
@@ -780,7 +780,12 @@ export async function crearMotor(contenedor) {
     const j = ajustes.jugador;
     for (const o of objetos.filter(esFijo)) {
       if (o.tipo === 'jugador') Object.assign(o, { x: j.inicioX, y: j.inicioY + 1, z: j.inicioZ, ancho: 0.8, alto: 2, fondo: 0.8 });
-      else Object.assign(o, { x: j.inicioX + j.hombro, y: j.inicioY + j.altura + Math.sin(0.35) * j.distancia, z: j.inicioZ + Math.cos(0.35) * j.distancia, ancho: 0.5, alto: 0.5, fondo: 0.8 });
+      else {
+        // La transformación del marcador de cámara es configuración del usuario;
+        // no recalcularla al iniciar/mover el marcador del jugador.
+        o.malla.position.set(o.x, o.y, o.z); o.malla.rotation.set(...(o.rot ?? [0, 0, 0])); o.malla.scale.set(o.ancho, o.alto, o.fondo);
+        continue;
+      }
       o.malla.position.set(o.x, o.y, o.z); o.malla.scale.set(o.ancho, o.alto, o.fondo);
     }
   }
@@ -1532,12 +1537,35 @@ export async function crearMotor(contenedor) {
   // Coloca la cámara de juego detrás del personaje
   function camaraDeJuego() {
     const j = ajustes.jugador, d = j.distancia, p = personaje.position;
-    camara.position.set(p.x + Math.sin(giro) * Math.cos(inclinacion) * d, p.y + j.altura + Math.sin(inclinacion) * d,
-      p.z + Math.cos(giro) * Math.cos(inclinacion) * d);
+    const marcador = objetos.find(o => o.tipo === 'camara');
+    const jugadorObjeto = objetos.find(o => o.tipo === 'jugador');
+    const altoJugador = (jugadorObjeto?.alto ?? 2) * (j.escala ?? 1);
+    const objetivoY = p.y + altoJugador * THREE.MathUtils.clamp(j.alturaMira ?? 0.9, 0.5, 1);
+    const destino = new THREE.Vector3(p.x, objetivoY, p.z);
+    // Los cambios de posición del marcador actualizan distancia/altura/hombro en
+    // aplicarFisica; el seguimiento usa esos valores, no una posición fija.
+    const deseada = new THREE.Vector3(p.x + Math.sin(giro) * Math.cos(inclinacion) * d,
+      objetivoY + Math.sin(inclinacion) * d, p.z + Math.cos(giro) * Math.cos(inclinacion) * d);
+    camara.position.copy(deseada);
     const farDeseado = Math.max(50, +(ajustes.vista?.far ?? 1000));
     if (camara.far !== farDeseado) { camara.far = farDeseado; camara.updateProjectionMatrix(); }
-    camara.lookAt(p.x, p.y + j.altura, p.z);
+    camara.lookAt(destino);
     camara.translateX(j.hombro);
+    // Acerca la cámara a lo largo del segmento de visión ante paredes/objetos sólidos.
+    if (!j.primera && marcador?.boxCollider?.activo && marcador.boxCollider.activo !== false) {
+      escena.updateMatrixWorld(true);
+      const direccion = camara.position.clone().sub(destino);
+      const distancia = direccion.length();
+      if (distancia > 0.001) {
+        direccion.normalize();
+        const ray = new THREE.Raycaster(destino, direccion, 0, distancia);
+        const solidos = objetos.filter(o => o !== marcador && o.tipo !== 'jugador' && o.solido && o.activo && !o.oculto)
+          .map(o => o.malla).filter(Boolean);
+        const golpe = ray.intersectObjects(solidos, true).find(h => h.object.visible);
+        if (golpe) camara.position.copy(destino).addScaledVector(direccion, Math.max(0.35, golpe.distance - 0.25));
+        camara.lookAt(destino);
+      }
+    }
     if (j.primera) {
       camara.fov = j.fovPrimera ?? ajustes.fov; camara.updateProjectionMatrix();
       camara.position.set(p.x, p.y + (j.alturaOjos ?? 1.75) * j.escala, p.z);

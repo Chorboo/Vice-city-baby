@@ -70,7 +70,7 @@ ApplicationWindow {
         return colData(o)?.forma||(o?.colision==="malla"||(o?.modelo&&!(o.pieza>=0))?"malla":"caja")
     }
     function isActor(o){return ["jugador","enemigo","npc"].includes(o?.tipo)}
-    function eligible(o){return !!o&&o.tipo!=="camara"&&(isActor(o)||o.forma!=="vacio")}
+    function eligible(o){return !!o&&(o.tipo==="camara"||isActor(o)||o.forma!=="vacio")}
     property var childMap:{
         let map=new Map()
         items.forEach((o,i)=>{if(o.padre){if(!map.has(o.padre))map.set(o.padre,[]);map.get(o.padre).push(i)}})
@@ -79,6 +79,7 @@ ApplicationWindow {
     function hasChildren(i){return childMap.has(items[i]?.uid)}
     function collisionHas(o){
         let c=colData(o)
+        if(o?.tipo==="camara")return c?.forma==="caja"&&c.activa!==false&&c.solido!==false
         return eligible(o)&&o.activo!==false&&c?.activa!==false&&!!(c?.trigger||(c?.solido??o.solido??!isActor(o))||(c?.dinamico??o.dinamico))
     }
     function targets(indices){
@@ -88,7 +89,7 @@ ApplicationWindow {
             if(!o||seen.has(i))continue
             seen.add(i)
             // Una selección explícita afecta al actor, nunca a su esqueleto.
-            if(isActor(o)){if(indices.includes(i))parts.push(i);continue}
+            if(isActor(o)||o.tipo==="camara"){if(indices.includes(i))parts.push(i);continue}
             if(hasChildren(i))queue.push(...childMap.get(o.uid))
             if(o.forma==="vacio")groups.push(i)
             else if(eligible(o))parts.push(i)
@@ -96,12 +97,12 @@ ApplicationWindow {
         return {parts,groups}
     }
     property var batch:targets(selection)
-    property bool grouped:selection.length>1||(obj?.forma==="vacio"&&!isActor(obj))
+    property bool grouped:selection.length>1||(obj?.forma==="vacio"&&!isActor(obj)&&obj.tipo!=="camara")
     property bool boxSelected:!grouped&&collisionHas(obj)&&collisionShape(obj)==="caja"
     property var boxDraft:null
     function colliderBox(o){
         const c=colData(o)||{}
-        return {size:["ancho","alto","fondo"].map(k=>Math.max(.001,c[k]??o?.[k]??1)),
+        return {size:["ancho","alto","fondo"].map(k=>Math.max(.001,c[k]??(o?.tipo==="camara"?.25:o?.[k]??1))),
                 pos:c.pos||[0,0,0],rot:c.rot||[0,0,0]}
     }
     function boxValues(b){return {ancho:b.size[0],alto:b.size[1],fondo:b.size[2],pos:b.pos,rot:b.rot}}
@@ -118,13 +119,13 @@ ApplicationWindow {
         let boxes=0,meshes=0
         for(let i of set.parts){
             const o=items[i],prev=colData(o)||{},remove=kind==="none"
-            const mesh=kind==="malla"&&!isActor(o)&&!!o.modelo&&!(prev.dinamico??o.dinamico)
+            const mesh=kind==="malla"&&o.tipo!=="camara"&&!isActor(o)&&!!o.modelo&&!(prev.dinamico??o.dinamico)
             const c=Object.assign({},prev,{activa:!remove,solido:!remove,forma:mesh?"malla":"caja"})
             if(remove){c.trigger=false;c.dinamico=false}
             else if(mesh){meshes++;for(let k of ["ancho","alto","fondo","pos","rot"])delete c[k]}
             else {
                 boxes++;Object.assign(c,boxValues(colliderBox(o)))
-                if(isActor(o)){c.trigger=false;c.dinamico=false}
+                if(isActor(o)||o.tipo==="camara"){c.trigger=false;c.dinamico=false}
             }
             list[i]=Object.assign({},o,{solido:!remove,colision:c})
         }
@@ -366,8 +367,9 @@ ApplicationWindow {
     property var bindings: ({avanzar:["KeyW",12],retroceder:["KeyS",13],izquierda:["KeyA",14],derecha:["KeyD",15],saltar:["Space",0],correr:["ShiftLeft",1],usar:["KeyE",2]})
     property bool startHeld: false
     property string status: "Proyecto vacío · Añade objetos desde Crear"
-    property int quality: project.calidadNativa ?? 2
-    property real factor: project.escalaNativa ?? 1
+    property int quality: Math.max(0,Math.min(2,project.calidadNativa ?? 2))
+    property int gameFps: playing&&!paused?Math.max(0,project.limiteFPS??0):0
+    property real factor: Math.max(.5,Math.min(1.5,project.escalaNativa ?? 1))
     property real adaptive: 1
     property bool fsr: !!project.fsrNativo && factor*(playing?adaptive:1)<.999
     property var beforePlay
@@ -443,6 +445,10 @@ ApplicationWindow {
             "Plataforma":{ancho:6,alto:.4,fondo:6},"Muro":{ancho:6,alto:3,fondo:.4,y:1.5},
             "Cartel":{mensaje:"Bienvenido",ancho:2,fondo:.2,y:1.4}}
         if(actor){v.tipo=type;v.comportamiento=kind==="Enemigo"?"enemigo":"ninguno"}
+        if(cam){
+            const p=items.find(o=>o.tipo==="jugador")
+            v.x=(p?.x??0)+.45;v.y=(p?.y??1)+1.15;v.z=(p?.z??0)+2.6
+        }
         insert(Object.assign(v,presets[kind]||{}))
         if(actor)status=kind+" creado · selecciónalo y pulsa Asignar modelo"
     }
@@ -505,14 +511,9 @@ ApplicationWindow {
         if(cameraIndex<0){status="Añade una cámara antes de jugar";return false}
         if(!motor.begin(project))return false
         beforePlay=[yaw,pitch,distance,focusPoint]
-        const c=items[cameraIndex],p=items[player]
-        yaw=(c.rot?.[1]||0)*57.29578;pitch=(c.rot?.[0]||0)*57.29578
-        if(p){
-            const dx=c.x-p.x,dy=c.y-p.y,dz=c.z-p.z
-            distance=Math.max(1,Math.hypot(dx,dy,dz))
-            yaw=Math.atan2(dx,dz)*57.29578;pitch=-Math.asin(Math.max(-1,Math.min(1,dy/distance)))*57.29578
-            focusPoint=Qt.vector3d(p.x,p.y,p.z)
-        }else{focusPoint=Qt.vector3d(c.x,c.y,c.z);distance=0}
+        const c=items[cameraIndex]
+        yaw=0;pitch=0
+        focusPoint=Qt.vector3d(c.x,c.y,c.z)
         locals=[];for(let i=0;i<items.length;i++)if(items[i].acciones)locals.push(i)
         actors=items.map((o,i)=>({index:i,type:o.tipo||""})).filter(a=>isActor(items[a.index])&&items[a.index].activo!==false)
         controlled=Math.max(0,actors.findIndex(a=>a.type==="jugador"))
@@ -525,7 +526,7 @@ ApplicationWindow {
         })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
-        switchActor(controlled);return true
+        switchActor(controlled);updateCameraBox();return true
     }
     function switchActor(n){
         if(!playing||!actors.length)return
@@ -534,10 +535,7 @@ ApplicationWindow {
         const o=items[player],node=nodes.objectAt(player)
         motor.setPlayer(player,node?node.position.times(.01):Qt.vector3d(o.x,o.y,o.z))
         checkpoint=o
-        if(node){
-            focusPoint=node.position.times(.01)
-            yaw=node.eulerRotation.y;pitch=Math.max(-85,Math.min(85,node.eulerRotation.x))
-        }
+        focusPoint=node?node.position.times(.01):Qt.vector3d(o.x,o.y,o.z)
         status="Controlando: "+(o.nombre||"Personaje")
     }
     function code(k){
@@ -595,7 +593,7 @@ ApplicationWindow {
         const a=control.acciones||{}
         for(let i of locals)for(let n in items[i].acciones)a[i+":"+n]=i===player?!!a[n]:pressed(items[i].acciones[n])
         const x=Number.isFinite(control.x)?control.x:0,z=Number.isFinite(control.z)?control.z:0
-        const r=yaw*Math.PI/180,s=player<0?0:playTime<boost?2:1
+        const r=Math.atan2(-cam.forward.x,-cam.forward.z),s=player<0?0:playTime<boost?2:1
         const changes=motor.tick(Math.min(.05,dt),s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),!!control.salto,a,previous)
         for(let row of changes){
             if(row[0]<0&&player<0)continue
@@ -631,6 +629,13 @@ ApplicationWindow {
             }
         }
         previous=a
+        updateCameraBox()
+    }
+    property real safeDistance: -1
+    function updateCameraBox(){
+        // Distancia solicitada y distancia libre son independientes.
+        safeDistance=playing&&rig.follow&&collisionHas(cameraObject)
+            ?motor.cameraDistance(rig.position.times(.01),rig.mapDirectionToScene(rig.arm),cam.sceneRotation,colData(cameraObject)):-1
     }
     FrameAnimation {
         running: playing
@@ -800,10 +805,8 @@ ApplicationWindow {
                         }
                         backgroundMode:win.useProbe&&win.skyVisible?SceneEnvironment.SkyBox:SceneEnvironment.Color
                         clearColor:project.vista?.fondo||"#232b39"
-                        antialiasingMode:quality===0||quality===3?SceneEnvironment.NoAA:SceneEnvironment.MSAA
+                        antialiasingMode:quality===0?SceneEnvironment.NoAA:SceneEnvironment.MSAA
                         antialiasingQuality:quality===1?SceneEnvironment.Medium:SceneEnvironment.High
-                        temporalAAEnabled:quality===3
-                        temporalAAMode:SceneEnvironment.TAAMotionVector
                         tonemapMode:[SceneEnvironment.TonemapModeAces,SceneEnvironment.TonemapModeFilmic,SceneEnvironment.TonemapModeHejlDawson,SceneEnvironment.TonemapModeLinear][project.tono??0]??SceneEnvironment.TonemapModeAces
                         aoStrength:win.effects&&quality>=2&&!ssgiEnabled?Math.max(0,Math.min(100,project.vista?.ao??28)):0
                         aoDistance:Math.max(1,(project.vista?.radioAO??2)*100);aoDither:true
@@ -816,12 +819,41 @@ ApplicationWindow {
                         materials:DefaultMaterial {lighting:DefaultMaterial.NoLighting;diffuseColor:"#a5a5a5";opacity:.32}
                     }
                     Node {
-                        property bool preview:page===1&&!playing&&cameraCount>0
-                        position:preview?Qt.vector3d(cameraObject.x,cameraObject.y,cameraObject.z).times(100):focusPoint.times(100)
-                        eulerRotation:preview?Qt.vector3d((cameraObject.rot?.[0]||0)*57.29578,(cameraObject.rot?.[1]||0)*57.29578,0):Qt.vector3d(pitch,yaw,0)
+                        id:rig
+                        property bool game:(playing||page===1)&&cameraCount>0
+                        property int initial:items.findIndex(o=>o.tipo==="jugador"&&o.activo!==false)
+                        property int subject:playing?player:initial
+                        property bool follow:game&&subject>=0&&!!items[subject]&&cameraObject.seguir!==false
+                        function point(o){return Qt.vector3d(o.x,o.y,o.z)}
+                        function aim(i){
+                            const o=items[i],node=i<nodes.count?nodes.objectAt(i):null
+                            const k=(cameraObject.alturaMira??90)/100
+                            const h=o.alto||1,b=node?.modelBounds
+                            // Los GLB pueden tener el pivote en los pies o en el centro.
+                            const y=b&&b.y>b.x?(b.x+(b.y-b.x)*k)*h:(k-.5)*h
+                            return Qt.vector3d(0,y,0)
+                        }
+                        property int base:initial>=0?initial:subject
+                        property vector3d arm:follow?point(cameraObject).minus(point(items[base])).minus(aim(base)):Qt.vector3d(0,0,0)
+                        property real radius:follow?arm.length():0
+                        position:!game?focusPoint.times(100):!follow?point(cameraObject).times(100):
+                            (playing?focusPoint:point(items[subject])).plus(aim(subject)).times(100)
+                        // La órbita solo aporta el movimiento del ratón/mando.
+                        // El brazo determina la posición, nunca el giro manual.
+                        eulerRotation:game&&!playing?Qt.vector3d(0,0,0):Qt.vector3d(pitch,yaw,0)
                         OrthographicCamera {id:ortho;z:distance*100;horizontalMagnification:6/distance;verticalMagnification:6/distance;clipFar:500000}
                         PerspectiveCamera {
-                            id:cam;z:parent.preview?0:distance*100;clipNear:5;clipFar:Math.max(10000,(project.vista?.far||1000)*100)
+                            id:cam
+                            position:!rig.game?Qt.vector3d(0,0,distance*100):
+                                rig.arm.times(100*(playing&&safeDistance>=0&&rig.radius>0?safeDistance/rig.radius:1))
+                            eulerRotation:{
+                                if(!rig.game)return Qt.vector3d(0,0,0)
+                                const r=cameraObject.rot||[0,0,0],a=rig.arm
+                                if(rig.follow&&cameraObject.apuntarJugador===true&&rig.radius>0)
+                                    return Qt.vector3d(-Math.atan2(a.y,Math.hypot(a.x,a.z)),Math.atan2(a.x,a.z),r[2]).times(180/Math.PI)
+                                return Qt.vector3d(r[0],r[1],r[2]).times(180/Math.PI)
+                            }
+                            clipNear:5;clipFar:Math.max(10000,(project.vista?.far||1000)*100)
                             fieldOfView:project.fov||60;frustumCullingEnabled:true
                         }
                     }
@@ -863,6 +895,25 @@ ApplicationWindow {
                             onLayerOffChanged:reset()
                             property int objectIndex:index
                             property bool marker:spec.tipo==="camara"
+                            Loader3D {
+                                active:entity.marker&&editing&&page===0&&gizmos&&entity.objectIndex===selected&&
+                                    !(entity.spec.apuntarJugador&&entity.spec.seguir!==false&&rig.initial>=0)
+                                sourceComponent:Component {
+                                    Node {
+                                        // La cámara de Qt mira hacia su eje local -Z.
+                                        Model {
+                                            source:"#Cube";z:-75;scale:Qt.vector3d(.018,.018,.9)
+                                            castsShadows:false
+                                            materials:DefaultMaterial {lighting:DefaultMaterial.NoLighting;diffuseColor:"#58ffda"}
+                                        }
+                                        Model {
+                                            source:"#Cone";z:-130;eulerRotation.x:-90;scale:Qt.vector3d(.13,.22,.13)
+                                            castsShadows:false
+                                            materials:DefaultMaterial {lighting:DefaultMaterial.NoLighting;diffuseColor:"#58ffda"}
+                                        }
+                                    }
+                                }
+                            }
                             function turn(r){eulerRotation=Qt.vector3d(r[0]*57.29578,r[1]*57.29578,r[2]*57.29578)}
                             function reset(){
                                 position=Qt.vector3d((spec.x||0)*100,(spec.y||0)*100,(spec.z||0)*100)
@@ -875,7 +926,6 @@ ApplicationWindow {
                             property alias surface:surfaceMaterial
                             Model {
                                 castsShadows:entity.spec.sombra!==false&&!entity.marker
-                                motionVectorEnabled:quality===3
                                 visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
@@ -949,6 +999,7 @@ ApplicationWindow {
                                 return fullModel?motor.modelUrl(fullModel):""
                             }
                             property var motion:modelLoader.item?.controller||null
+                            property vector2d modelBounds:win.isActor(spec)&&fullModel?motor.actorBounds(optimizedSource):Qt.vector2d(0,0)
                             Loader3D {
                                 id:modelLoader
                                 active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
@@ -1089,7 +1140,13 @@ ApplicationWindow {
                 ComboBox {Layout.preferredHeight:26;model:win.looks;currentIndex:win.look;onActivated:setting("perfilLuz",currentIndex)}
             }
             Label {text:"Antialiasing y sombras"}
-            ComboBox {Layout.preferredHeight:26;Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO","Temporal · TAA + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
+            ComboBox {Layout.preferredHeight:26;Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
+            RowLayout {
+                Label {text:"Límite de FPS";Layout.fillWidth:true}
+                ComboBox {model:["Sin límite","30","45","60","75","90","120","144","165","240"]
+                    currentIndex:project.limiteFPS?model.indexOf(String(project.limiteFPS)):0
+                    onActivated:setting("limiteFPS",Number(currentText)||0)}
+            }
             Label {text:"Resolución interna   "+Math.round(factor*100)+" %"}
             Slider {Layout.fillWidth:true;from:.5;to:1.5;stepSize:.05;value:factor;onPressedChanged:if(!pressed)setting("escalaNativa",value)}
             CheckBox {text:"Adaptar resolución durante el juego";checked:!!project.adaptativa;onClicked:setting("adaptativa",checked)}
@@ -1221,6 +1278,43 @@ ApplicationWindow {
                 if(Math.abs(row[1]-3)>.02||Math.abs(row[2]-1)>.01){console.error(row);Qt.exit(33);return}
                 run()
                 console.log("Cajas de personajes comprobadas")
+            }
+            if(Qt.application.arguments.includes("--camera-test")){
+                select(items.findIndex(o=>o.tipo==="camara"),false)
+                // Una cámara lateral con giro propio no debe recentrarse al controlar al actor.
+                const original={x:obj.x,y:obj.y,z:obj.z,rot:obj.rot}
+                inspector.applyTransform({x:3,y:4,z:5,rot:[-.3,.2,.1]})
+                const marker=nodes.objectAt(selected),expected=marker.scenePosition
+                const forward=marker.forward,up=marker.up
+                function matches(offset){
+                    return cam.scenePosition.minus(expected.plus(offset)).length()<.02&&
+                        cam.forward.dotProduct(forward)>.99999&&cam.up.dotProduct(up)>.99999
+                }
+                page=1
+                if(!matches(Qt.vector3d(0,0,0))||!run()||!matches(Qt.vector3d(0,0,0))){Qt.exit(65);return}
+                const origin=focusPoint.times(1)
+                keys={KeyW:true}
+                for(let i=0;i<8;i++)updateGame(1/60)
+                if(!matches(focusPoint.minus(origin).times(100))){
+                    console.error("Seguimiento",expected,cam.scenePosition,origin,focusPoint,cam.forward,forward,cam.up,up,yaw,pitch)
+                    Qt.exit(66);return
+                }
+                run()
+                inspector.applyTransform(original)
+                setProp("apuntarJugador",true)
+                toolbar.execute("Componente","Box Collider")
+                if(!boxSelected||!run()){console.error(selected,boxSelected,status,JSON.stringify(obj));Qt.exit(61);return}
+                const start=rig.point(cameraObject),target=rig.position.times(.01)
+                console.log("Cámara",start,target,cam.scenePosition.times(.01),safeDistance,rig.radius)
+                if(Math.abs(target.y-1.8)>.002||cam.scenePosition.times(.01).minus(start).length()>.002||
+                   cam.forward.dotProduct(target.minus(start).normalized())<.999){Qt.exit(62);return}
+                run()
+                setProp("z",-6)
+                if(!run()||safeDistance<5||safeDistance>=5.5){Qt.exit(63);return}
+                run()
+                applyColliders("none")
+                if(!run()||Math.abs(cam.scenePosition.z+600)>.02){Qt.exit(64);return}
+                console.log("Encuadre y colisión de cámara comprobados")
             }
             if(Qt.application.arguments.includes("--door")){
                 select(1,false);select(2,true)

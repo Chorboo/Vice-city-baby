@@ -61,6 +61,9 @@ with tempfile.TemporaryDirectory() as tmp:
                dict(block('camara', 0, 6, 1, 1), padre='', tipo='camara', solido=False)]
     door = folder / 'puerta.json'
     door.write_text(json.dumps(dict(scene, objetos=objects)))
+    assert 'Encuadre y colisión de cámara comprobados' in run(
+        editor, '--inspect', '--camera-test', door, mode='--ui-test',
+        GLADOS_CAPTURE=str(folder / 'camara.png'))
     assert 'Puerta comprobada' in run(editor, '--inspect', '--door', door, mode='--ui-test',
                                      GLADOS_CAPTURE=str(folder / 'puerta.png'))
     assert 'Arrastre comprobado' in run(editor, '--inspect', '--colliders', '--index=1',

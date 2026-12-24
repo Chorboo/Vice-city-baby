@@ -8,15 +8,30 @@ Esta compilación x86-64 se probó en CachyOS con Qt 6.12.1, SDL3 y el controlad
 NVIDIA. Necesita las bibliotecas de Qt 6 (Base, Declarative, Quick Controls,
 Quick 3D, Helpers, Particles3D, Multimedia y sus módulos QML), SDL3,
 el cargador Vulkan y un controlador Vulkan.
+En distribuciones basadas en Arch, instala también el paquete `qt6-quick3d`:
+el ejecutable depende de `libQt6Quick3D.so.6` y no arrancará si falta. Por
+ejemplo, en CachyOS o Arch Linux:
+
+```bash
+sudo pacman -S qt6-quick3d
+```
+
+Si el paquete no aparece, actualiza primero el sistema y las bases de datos de
+paquetes con `sudo pacman -Syu` y vuelve a instalarlo.
 Se incluye Assimp 6.0.6 de Arch Linux con su licencia. El juego exportado
 requiere las mismas bibliotecas de sistema que el editor.
 
 ## Primer proyecto
 
 1. **Archivo → Nuevo proyecto**. Guarda en una carpeta nueva con Ctrl+S.
-2. En **Crear**, añade Suelo, Jugador y Cámara. La posición de la cámara
-   define su distancia y ángulo respecto al jugador. Una cámara sin jugador
-   permite recorrer la simulación desde un punto fijo.
+2. En **Crear**, añade Suelo, Jugador y Cámara. Ajusta **Posición** y **Giro**:
+   la flecha de la cámara seleccionada indica su dirección (−Z local). Comprueba
+   el encuadre en **Juego**. En **Encuadre de juego**, **Acompañar al personaje**
+   sigue su desplazamiento sin cambiar la orientación. Desactívalo para dejar
+   la cámara fija. **Apuntar al personaje** es opcional: sustituye el giro X/Y
+   por una mira automática (90 % para la cabeza, 80 % para los hombros).
+   Con la cámara seleccionada, **Componente → Box Collider** añade una caja
+   editable que acerca la cámara al personaje ante obstáculos sólidos.
 3. Selecciona en la vista o en la jerarquía. Doble clic en la lista encuadra
    el objeto. Usa el botón derecho para girar, el central para desplazar y
    la rueda para acercar. El inspector acepta metros y grados.
@@ -137,8 +152,8 @@ Cielo), exposición, dirección del sol y rebote ambiental. El modo Clásico
 mantiene el aspecto anterior.
 
 En **Iluminación** puedes ajustar sol, ambiente, emisión global, luces de
-neón, alcance y suavidad de sombras, cascadas y oclusión ambiental. En Alto y
-TAA, las sombras usan más resolución cerca de la cámara.
+neón, alcance y suavidad de sombras, cascadas y oclusión ambiental. En Alto,
+las sombras usan más resolución cerca de la cámara.
 
 En **Render** hay bloom, umbral, tono ACES/Filmic/Hejl-Dawson/Lineal,
 nitidez, SSR, SSGI, viñeta, contraste, saturación y profundidad de campo.
@@ -148,8 +163,9 @@ Los materiales de piezas GLB importadas conservan mapas de color, normales,
 ORM, emisión, transparencia y factores PBR. En el Inspector puedes asignar
 mapas propios, ajustar metal/rugosidad, barniz, transmisión y focos con sombra.
 
-**Ventana → Gráficos** ofrece MSAA/TAA, resolución interna y FSR 1 (EASU y
-RCAS). Los ajustes del juego exportado duran una sesión.
+**Ventana → Gráficos** o **Esc → Gráficos** ofrece MSAA, límite de FPS,
+resolución interna (50–150 %) y FSR 1 (EASU y RCAS). Los ajustes del juego
+exportado duran una sesión.
 
 **Gráficos → Abrir vista RTX** requiere Vulkan KHR ray tracing. Usa cámara
 en perspectiva, iluminación fija y colores base sin texturas ni animación.

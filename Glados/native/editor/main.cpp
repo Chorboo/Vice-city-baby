@@ -21,6 +21,8 @@
 #include <QProcess>
 #include <QTimer>
 #include <QThread>
+#include <chrono>
+#include <thread>
 #include <QUuid>
 #include <QMatrix4x4>
 #include <QQuick3DGeometry>
@@ -42,6 +44,7 @@ QString appendMotions(const QString &model,const QString &motion,const QString &
 int prepareCharacter(const QString &path);
 extern "C" {
 int crear();
+float barrerCamara(float,float,float,float,float,float,float,float,float,int,int);
 void quitar(int);
 void config(int,float,float,float,float,float,float,int,int,float,float,float,float);
 void cuerpoOpciones(int,int,int,int,int,float,float,float,float,float,float,int);
@@ -305,6 +308,23 @@ public:
     }
     Q_INVOKABLE QString path(){return current;}
     Q_INVOKABLE bool character(QString name){return heavy(asset(name));}
+    // Límites en reposo, independientes de la animación y del pivote del GLB.
+    // RuntimeLoader puede devolver una caja vacía en modelos con esqueleto.
+    Q_INVOKABLE QVector2D actorBounds(QUrl source){
+        const QString path=source.toLocalFile();
+        if(path.isEmpty())return {};
+        static QHash<QString,QVector2D> cache;
+        const auto key=path+":"+QString::number(QFileInfo(path).lastModified().toMSecsSinceEpoch());
+        if(!cache.contains(key)){
+            float low=1e30f,high=-1e30f;
+            geometry({{"modelo",path}},path,[&](auto a,auto b,auto c,QColor){
+                low=std::min({low,a.y(),b.y(),c.y()});
+                high=std::max({high,a.y(),b.y(),c.y()});
+            });
+            cache.insert(key,high>low?QVector2D(low,high):QVector2D());
+        }
+        return cache.value(key);
+    }
     Q_INVOKABLE QUrl modelUrl(QString name){
         auto path=asset(name);
         if(!heavy(path))return QUrl::fromLocalFile(path);
@@ -580,6 +600,26 @@ public:
         personajeCapas(playerBody.layer,playerBody.mask);
         placeActor(position);
     }
+    Q_INVOKABLE float cameraDistance(QVector3D target,QVector3D delta,QQuaternion rotation,QVariantMap box){
+        auto vec=[](QVariant v){
+            auto a=v.toList();
+            return QVector3D(a.value(0).toFloat(),a.value(1).toFloat(),a.value(2).toFloat());
+        };
+        const float distance=delta.length();
+        auto center=target+rotation.rotatedVector(vec(box["pos"]));
+        auto axes=rotation*QQuaternion::fromEulerAngles(vec(box["rot"])*57.29578f);
+        QVector3D half;
+        int i=0;
+        for(auto key:{"ancho","alto","fondo"}){
+            QVector3D axis;
+            axis[i++]=std::max(.001f,box.value(key,.25).toFloat())*.5f;
+            axis=axes.rotatedVector(axis);
+            for(int j=0;j<3;j++)half[j]+=std::abs(axis[j]);
+        }
+        float t=barrerCamara(center.x(),center.y(),center.z(),delta.x(),delta.y(),delta.z(),
+            half.x(),half.y(),half.z(),1<<(std::clamp(box.value("capa",1).toInt(),1,16)-1),box.value("mascara",65535).toInt());
+        return t>=1?distance:std::max(.001f,distance*t-.025f);
+    }
     Q_INVOKABLE void jump(float power){impulso(power);}
     Q_INVOKABLE void moveCollider(int index,QVector3D p){
         if(!colliders.contains(index))return;
@@ -849,6 +889,17 @@ int main(int argc,char **argv){
     engine.load(QUrl("qrc:/Editor.qml"));
     if(engine.rootObjects().isEmpty())return 2;
     auto window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    // Sincronización de Qt Quick: el hilo GUI está bloqueado durante la lectura.
+    QObject::connect(window,&QQuickWindow::beforeSynchronizing,window,[window]{
+        using namespace std::chrono;
+        static steady_clock::time_point next;
+        int fps=window->property("gameFps").toInt();
+        if(fps<=0){next={};return;}
+        auto period=nanoseconds(1000000000/std::clamp(fps,15,240));
+        auto now=steady_clock::now();
+        if(next>now)std::this_thread::sleep_until(next);
+        next=(now>next+period?now:next)+period;
+    },Qt::DirectConnection);
     QObject::connect(&motor,&Motor::notice,window,[window](QString text){
         QMetaObject::invokeMethod(window,[window,text]{window->setProperty("status",text);},Qt::QueuedConnection);
     });
