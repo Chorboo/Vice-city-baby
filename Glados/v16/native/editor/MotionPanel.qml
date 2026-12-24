@@ -102,7 +102,7 @@ ColumnLayout {
             model:panel.tracks.map((c,i)=>(i+1)+" · "+c.name+"  ("+c.duration.toFixed(2)+" s)")
             currentIndex:panel.tracks.length?panel.clip:-1
             displayText:panel.tracks.length?currentText:"Sin clips · importa una animación"
-            onActivated:i=>panel.assign(i)
+            onActivated:i=>{if(panel.assigned?.clip!==i)panel.assign(i)}
         }
         BarButton {text:panel.assigned?"Quitar":"Asignar";primary:!panel.assigned;enabled:panel.duration>0||!!panel.assigned;onClicked:panel.assigned?panel.clearSlot():panel.assign(panel.clip)}
         Repeater {

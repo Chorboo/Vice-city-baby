@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSet>
+#include <QQuaternion>
 #include <QStandardPaths>
 #include <QtEndian>
 #include "meshoptimizer/meshoptimizer.h"
@@ -407,6 +408,7 @@ QString appendMotions(const QString &model,const QString &motion,const QString &
         require(target.file.size()-target.base<384*MB,"Espera a que termine la optimización del personaje");
         require(root.value("buffers").toArray().size()==1&&!root.value("buffers").toArray().at(0).toObject().contains("uri"));
         QHash<QString,int> bones;
+        QSet<int> roots;
         const auto nodes=root.value("nodes").toArray(),src=source.root.value("nodes").toArray();
         for(auto skin:root.value("skins").toArray())for(auto j:skin.toObject().value("joints").toArray()){
             int id=j.toInt(-1);
@@ -414,7 +416,9 @@ QString appendMotions(const QString &model,const QString &motion,const QString &
             if(name.isEmpty())continue;
             if(bones.contains(name)&&bones[name]!=id)bones[name]=-1;
             else bones[name]=id;
+            roots.insert(id);
         }
+        for(int id:bones)for(auto child:nodes.at(id)["children"].toArray())roots.remove(child.toInt());
         require(!bones.isEmpty(),"El modelo seleccionado no tiene esqueleto");
         source.bindMotion();
         target.views=target.oldViews;target.access=target.oldAccess;
@@ -444,13 +448,46 @@ QString appendMotions(const QString &model,const QString &motion,const QString &
                 if(id<0||used.contains(name+":"+path))continue;
                 used.insert(name+":"+path);
                 auto sampler=clip.value("samplers").toArray().at(ch["sampler"].toInt(-1)).toObject();
-                for(auto key:{"input","output"})sampler[key]=copy(sampler[key].toInt(-1));
+                sampler["input"]=copy(sampler.value("input").toInt(-1));
+                int output=sampler.value("output").toInt(-1);
+                // Blender y FBX pueden usar ejes verticales distintos en la raíz.
+                // Convertir sólo el espacio de la raíz, sin girar los hijos.
+                auto orientation=[](QJsonValue node){
+                    const auto q=node["rotation"].toArray();
+                    return QQuaternion(q.at(3).toDouble(1),q.at(0).toDouble(),q.at(1).toDouble(),q.at(2).toDouble()).normalized();
+                };
+                QQuaternion basis;
+                if(roots.contains(id)&&path!="scale")
+                    basis=orientation(nodes.at(id))*orientation(src.at(t["node"].toInt())).conjugated();
+                if(std::abs(basis.scalar())>.999999f)sampler["output"]=copy(output);
+                else{
+                    auto a=source.oldAccess.at(output).toObject();
+                    const bool rotation=path=="rotation";
+                    require(a["componentType"]==5126&&a["type"]==(rotation?"VEC4":"VEC3"));
+                    auto data=source.unpack(output);
+                    for(int i=0;i<data.size();i+=rotation?16:12){
+                        float v[4];memcpy(v,data.constData()+i,rotation?16:12);
+                        if(rotation){
+                            auto q=basis*QQuaternion(v[3],v[0],v[1],v[2]);
+                            v[0]=q.x();v[1]=q.y();v[2]=q.z();v[3]=q.scalar();
+                        }else{
+                            auto p=basis.rotatedVector({v[0],v[1],v[2]});
+                            v[0]=p.x();v[1]=p.y();v[2]=p.z();
+                        }
+                        memcpy(data.data()+i,v,rotation?16:12);
+                    }
+                    a.remove("min");a.remove("max");
+                    sampler["output"]=target.store(a,data);
+                }
                 t["node"]=id;ch["target"]=t;ch["sampler"]=samplers.size();
                 channels.append(ch);samplers.append(sampler);
             }
             if(channels.isEmpty())continue;
             auto name=clip.value("name").toString();
             if(name.isEmpty()||name=="Default")name=label;
+            for(QJsonValue existing:animations)if(existing["name"]==name){
+                name=label+" · "+name+" #"+QString::number(animations.size()+1);break;
+            }
             animations.append(Obj{{"name",name},{"channels",channels},{"samplers",samplers}});
         }
         require(animations.size()>initial,"Sin pistas compatibles. Usa animaciones con los mismos nombres de huesos.");

@@ -1069,6 +1069,19 @@ ApplicationWindow {
                     m.step(panel.duration+1,false,false,{usar:true},{usar:true})
                     m.step(.1,false,false,{usar:true},{usar:true})
                     if(m.state!=="idle"||m.tracks[0].timeline.currentFrame!==100){Qt.exit(38);return}
+                    if(Qt.application.arguments.includes("--test-input")){
+                        panel.slotKey="run";panel.assign(0)
+                        if(!run()){Qt.exit(39);return}
+                        keys={KeyW:true}
+                        for(let i=0;i<6;i++)updateGame(.016)
+                        if(m.state!=="walk"){console.error("Walk",m.state);Qt.exit(40);return}
+                        keys={KeyW:true,ShiftLeft:true};updateGame(.016)
+                        if(m.state!=="run"){Qt.exit(41);return}
+                        keys={KeyE:true};updateGame(.016)
+                        if(m.state!=="action:usar"){Qt.exit(42);return}
+                        console.log("Entrada Animator comprobada")
+                        run()
+                    }
                     panel.slotKey="idle";panel.preview=true
                 })
             }

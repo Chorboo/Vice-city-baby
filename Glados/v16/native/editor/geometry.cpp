@@ -21,10 +21,21 @@
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
 
-QString convertModel(const QString &source,const QString &target){
+QString convertModel(const QString &source,const QString &target,bool motionOnly){
     Assimp::Importer loader;
     auto scene=loader.ReadFile(QFile::encodeName(source).constData(),
-        aiProcess_Triangulate|aiProcess_EmbedTextures|aiProcess_ValidateDataStructure);
+        aiProcess_Triangulate|(motionOnly?0:aiProcess_EmbedTextures));
+    if(scene&&motionOnly){
+        // Las pistas faciales del FBX pueden durar más que la toma corporal.
+        // El importador de clips sólo utiliza los canales de los huesos.
+        for(unsigned i=0;i<scene->mNumAnimations;i++){
+            auto a=scene->mAnimations[i];
+            for(unsigned j=0;j<a->mNumMorphMeshChannels;j++)delete a->mMorphMeshChannels[j];
+            delete[] a->mMorphMeshChannels;
+            a->mMorphMeshChannels=nullptr;a->mNumMorphMeshChannels=0;
+        }
+    }
+    if(scene)scene=loader.ApplyPostProcessing(aiProcess_ValidateDataStructure);
     if(!scene)return QString::fromUtf8(loader.GetErrorString());
     Assimp::Exporter exporter;
     if(exporter.Export(scene,"glb2",QFile::encodeName(target).constData())!=AI_SUCCESS)

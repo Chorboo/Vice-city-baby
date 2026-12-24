@@ -31,7 +31,7 @@
 #include <SDL3/SDL.h>
 
 bool geometry(const QVariantMap&,const QString&,const std::function<void(QVector3D,QVector3D,QVector3D,QColor)>&);
-QString convertModel(const QString&,const QString&);
+QString convertModel(const QString&,const QString&,bool motionOnly=false);
 QVariantMap partInfo(const QString&,int);
 void clearParts();
 bool largeCharacter(const QString &path);
@@ -209,7 +209,7 @@ public:
         if(src.endsWith(".fbx",Qt::CaseInsensitive)){
             if(!tmp.isValid())return {};
             auto converted=tmp.filePath("clip.glb");
-            auto error=convertModel(src,converted);
+            auto error=convertModel(src,converted,true);
             if(!error.isEmpty()){emit notice(error);return {};}
             src=converted;
         }
