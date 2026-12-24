@@ -775,6 +775,7 @@ ApplicationWindow {
                                 active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
                                 sourceComponent:Component {
                                     RuntimeLoader {
+                                        Component.onCompleted:if(uiTest)Qt.callLater(()=>motor.probe(this))
                                         source:entity.optimizedSource
                                         scale:Qt.vector3d(100*(entity.spec.ancho||1),100*(entity.spec.alto||1),100*(entity.spec.fondo||1))
                                         onStatusChanged:if(status===RuntimeLoader.Error)Qt.callLater(()=>{

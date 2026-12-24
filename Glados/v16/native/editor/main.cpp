@@ -169,6 +169,15 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+    Q_INVOKABLE void probe(QObject *loader){
+        QHash<QString,int> counts;
+        for(auto o:loader->findChildren<QObject*>()){
+            auto k=QString(o->metaObject()->className());counts[k]++;
+            if(k.contains("Timeline")||o->objectName().contains("Hip"))
+                qInfo()<<o<<o->parent()<<o->property("enabled")<<o->property("endFrame")<<o->property("currentFrame")<<o->property("running")<<o->property("duration");
+        }
+        qInfo()<<counts;
+    }
     QPointer<QQuick3DGeometry> unitWire;
     Q_INVOKABLE int bodyCount() const {return bodies.size();}
     Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *root){
