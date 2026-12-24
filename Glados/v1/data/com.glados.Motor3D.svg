@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect x="4" y="4" width="120" height="120" rx="26" fill="#20203a"/>
-  <g stroke-linejoin="round" stroke-width="5">
-    <polygon points="64,22 102,42 64,62 26,42" fill="#7c6cf0" stroke="#b3a8ff"/>
-    <polygon points="26,42 64,62 64,106 26,86" fill="#4e42b8" stroke="#8d80ff"/>
-    <polygon points="102,42 64,62 64,106 102,86" fill="#3a3190" stroke="#8d80ff"/>
-  </g>
-</svg>
