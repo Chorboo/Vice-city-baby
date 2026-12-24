@@ -134,6 +134,68 @@ ApplicationWindow {
     }
     property bool stats: false
     property bool lights: true
+    readonly property var looks:["Clásico","Estudio","Día","Atardecer","Neón"]
+    readonly property int look:Math.max(0,Math.min(4,project.perfilLuz??1))
+    readonly property real sunPower:project.solNativo??[1.5,1.25,1.7,1.35,.46][look]
+    readonly property real sunAngle:Math.max(0,Math.min(90,project.vista?.elevacion??[48,48,55,14,32][look]))
+    readonly property real ambientPower:Math.max(0,project.vista?.ambiente??[.6,.47,.68,.52,.4][look])
+    readonly property bool skyVisible:project.vista?.mostrarCielo??(look>=2||!!project.entornoHDR)
+    readonly property real emissionGain:Math.max(0,project.vista?.emisionGlobal??[1,.52,.45,.5,.38][look])
+    readonly property bool useProbe:lights&&quality>0&&(look!==0||!!project.entornoHDR)
+    readonly property var skyTop:["#526586","#577097","#3869aa","#54487e","#121634"]
+    readonly property var horizon:["#dce4ef","#e4e9f4","#badcf9","#ffad78","#764991"]
+    readonly property var sunlight:["#ffffff","#fff2df","#fff5e0","#ffae70","#97b7ff"]
+    property var textureCache:({})
+    Component {id:mapTexture;Texture {generateMipmaps:true;mipFilter:Texture.Linear}}
+    function textureFor(url){
+        if(!url||!String(url))return null
+        let key=String(url)
+        if(!textureCache[key])textureCache[key]=mapTexture.createObject(meshRoot,{source:url})
+        return textureCache[key]
+    }
+    function importMap(key){
+        if(!file&&!save(false))return
+        let hdr=key==="entornoHDR",name=motor.importTexture(hdr)
+        if(!name)return
+        if(hdr)setting(key,name)
+        else{
+            let change={[key]:name}
+            if(key==="mapaORM")Object.assign(change,{metalico:1,rugosidad:1,pbrEditado:true})
+            if(key==="mapaEmision"&&(!obj.emision||obj.emision==="#000000"))change.emision="#ffffff"
+            let a=items.slice();a[selected]=Object.assign({},obj,change);editCopy(a)
+        }
+        refresh()
+    }
+    // Aproximación de luz indirecta para emisores estáticos. Limitar el
+    // número de luces y evitar que piezas del mismo rótulo ocupen todas.
+    property var accents:[]
+    function updateAccents(){
+        const limit=Math.min(4,Math.max(0,Math.floor(project.vista?.lucesEmisivas??(look===4?4:0))))
+        let pool=[],chosen=[],userLights=0
+        if(lights&&limit&&quality>=2){
+            for(let i=0;i<items.length;i++){
+                const o=items[i],n=nodes.objectAt(i)
+                if(!n||!n.visible)continue
+                if(o.luz>0)userLights++
+                if(o.dinamico||o.forma==="vacio"||isActor(o))continue
+                const c=n.surface.emission,peak=Math.max(c.x,c.y,c.z)
+                if(peak<.8)continue
+                const area=Math.max(.01,o.ancho*o.alto,o.ancho*o.fondo,o.alto*o.fondo)
+                const rank=Math.min(30,peak)*Math.sqrt(Math.min(16,area))*(1.1-Math.min(c.x,c.y,c.z)/peak)
+                pool.push({i,rank,color:Qt.rgba(Math.sqrt(c.x/peak),Math.sqrt(c.y/peak),Math.sqrt(c.z/peak),1),pos:n.position})
+            }
+            pool.sort((a,b)=>b.rank-a.rank)
+            for(let e of pool){
+                if(chosen.length>=Math.min(limit,7-userLights))break
+                if(chosen.every(a=>a.pos.minus(e.pos).length()>220))chosen.push(e)
+            }
+        }
+        accents=chosen
+    }
+    onProjectChanged:Qt.callLater(updateAccents)
+    onLightsChanged:Qt.callLater(updateAccents)
+    onLayersChanged:Qt.callLater(updateAccents)
+    onPlayingChanged: {colliderEdit=false;page=playing?1:0;Qt.callLater(updateAccents)}
     property bool effects: true
     property bool sound: true
     property bool flat: false
@@ -146,6 +208,8 @@ ApplicationWindow {
     property string originalCode:""
     property bool codeChanged:sourceText.text!==originalCode
     function clearEditor(){
+        for(let texture of Object.values(textureCache))texture.destroy()
+        textureCache={}
         page=0;scriptFile="";scriptUid="";originalCode="";sourceText.text=""
         layers=[];folded={};locked=false;clipboard=[]
     }
@@ -647,6 +711,7 @@ ApplicationWindow {
                         }
                         Tool {text:arena.width>470?sceneTools.modes[shade]+"  ▾":"";symbol:"material";hint:"Sombreado";onClicked:toolbar.show(this,sceneTools.modes,(_,i)=>shade=i)}
                         Tool {text:"Vista  ▾";flat:true;onClicked:toolbar.views(this)}
+                        Tool {visible:arena.width>685;text:win.looks[win.look]+"  ▾";hint:"Perfil de iluminación";onClicked:toolbar.show(this,win.looks,(_,i)=>setting("perfilLuz",i))}
                         Repeater {
                             model:sceneTools.small?0:9
                             Tool {required property int index;symbol:["","sun","audio","star","grid","move","cube","pulse","camera"][index];text:index===0?"2D":"";flat:true;lit:sceneTools.toggles[index];hint:sceneTools.names[index];onClicked:sceneTools.toggle(index)}
@@ -678,15 +743,43 @@ ApplicationWindow {
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
+                        id:world
+                        lightProbe:!win.useProbe?null:project.entornoHDR?panorama:sky
+                        property Texture panorama:Texture {
+                            mappingMode:Texture.LightProbe
+                            source:project.entornoHDR?motor.url(project.entornoHDR):""
+                        }
+                        property Texture sky:Texture {
+                            mappingMode:Texture.LightProbe
+                            textureData:ProceduralSkyTextureData {
+                                textureQuality:ProceduralSkyTextureData.SkyTextureQualityMedium
+                                skyTopColor:win.skyTop[win.look];skyHorizonColor:win.horizon[win.look]
+                                groundHorizonColor:skyHorizonColor
+                                groundBottomColor:win.look===4?"#100e21":"#414052"
+                                sunColor:win.sunlight[win.look];sunEnergy:win.look===4?0:3
+                                sunLatitude:Math.max(0,Math.min(90,project.vista?.elevacion??[48,48,55,14,32][win.look]))
+                                sunLongitude:project.vista?.azimut??-34
+                            }
+                        }
+                        probeExposure:Math.max(0,project.vista?.ambiente??[.6,.47,.68,.52,.4][win.look])
+                        probeOrientation:Qt.vector3d(0,project.vista?.giroHDR??0,0)
+                        specularAAEnabled:quality>=2
+                        ditheringEnabled:win.effects&&quality>0
+                        sharpnessAmount:win.effects&&!win.fsr?Math.max(0,Math.min(1,project.efectos?.nitidez??.12)):0
                         glowEnabled:win.effects&&!!project.efectos?.bloom
                         glowStrength:Math.min(2,(project.efectos?.fuerza??.25)*2.8)
                         glowBlendMode:ExtendedSceneEnvironment.Additive
                         glowLevel:31;glowIntensity:.28
+                        glowHDRMinimumValue:Math.max(.05,project.efectos?.umbralBloom??1.25)
+                        glowQualityHigh:quality>=2
+                        glowUseBicubicUpscale:quality>=2
                         exposure:project.vista?.exposicion??1
                         fxaaEnabled:win.effects&&!!project.efectos?.fxaa
                         vignetteEnabled:win.effects&&!!project.efectos?.vineta
                         ssrEnabled:win.effects&&!!project.efectos?.ssr
+                        ssrMaxSteps:Math.max(8,Math.min(128,project.efectos?.pasosSSR??48))
                         ssgiEnabled:win.effects&&!!project.efectos?.ssgi
+                        ssgiIndirectLightBoost:Math.max(1,Math.min(20,project.efectos?.reboteGI??4))
                         depthOfFieldEnabled:win.effects&&!!project.efectos?.dof
                         depthOfFieldFocusDistance:(project.efectos?.dofFoco??18)*100
                         colorAdjustmentsEnabled:win.effects
@@ -701,14 +794,14 @@ ApplicationWindow {
                             wireframeEnabled:shade===1&&page===0
                             materialOverride:page!==0?DebugSettings.None:[DebugSettings.None,DebugSettings.None,DebugSettings.BaseColor,DebugSettings.Normals,DebugSettings.Metalness,DebugSettings.Roughness][shade]
                         }
-                        backgroundMode:SceneEnvironment.Color
+                        backgroundMode:win.useProbe&&(project.vista?.mostrarCielo??(win.look>=2||!!project.entornoHDR))?SceneEnvironment.SkyBox:SceneEnvironment.Color
                         clearColor:project.vista?.fondo||"#232b39"
                         antialiasingMode:quality===0||quality===3?SceneEnvironment.NoAA:SceneEnvironment.MSAA
                         antialiasingQuality:quality===1?SceneEnvironment.Medium:SceneEnvironment.High
                         temporalAAEnabled:quality===3
                         temporalAAMode:SceneEnvironment.TAAMotionVector
-                        tonemapMode:SceneEnvironment.TonemapModeAces
-                        aoStrength:win.effects&&quality>=2?Math.max(0,Math.min(100,project.vista?.ao??28)):0
+                        tonemapMode:[SceneEnvironment.TonemapModeAces,SceneEnvironment.TonemapModeFilmic,SceneEnvironment.TonemapModeHejlDawson,SceneEnvironment.TonemapModeLinear][project.tono??0]??SceneEnvironment.TonemapModeAces
+                        aoStrength:win.effects&&quality>=2&&!ssgiEnabled?Math.max(0,Math.min(100,project.vista?.ao??28)):0
                         aoDistance:Math.max(1,(project.vista?.radioAO??2)*100);aoDither:true
                     }
                     Model {
@@ -729,7 +822,10 @@ ApplicationWindow {
                         }
                     }
                     DirectionalLight {
-                        eulerRotation:Qt.vector3d(-48,-34,0);brightness:lights?(project.solNativo??1.5):0;ambientColor:lights?"#656c7a":"white"
+                        eulerRotation:Qt.vector3d(-Math.max(0,Math.min(90,project.vista?.elevacion??[48,48,55,14,32][win.look])),project.vista?.azimut??-34,0)
+                        color:win.sunlight[win.look]
+                        brightness:lights?(project.solNativo??[1.5,1.25,1.7,1.35,.46][win.look]):0
+                        ambientColor:!lights?"white":win.useProbe?"#171a22":"#656c7a"
                         castsShadow:lights&&quality>0&&project.vista?.sombras!==false
                         shadowMapFar:Math.max(5,Math.min(1000,project.vista?.distanciaSombras??120))*100
                         lockShadowmapTexels:true
@@ -739,6 +835,15 @@ ApplicationWindow {
                         shadowMapQuality:quality>1?Light.ShadowMapQualityHigh:Light.ShadowMapQualityMedium
                     }
                     Node {id:meshRoot}
+                    Repeater3D {
+                        model:win.accents
+                        delegate:PointLight {
+                            required property var modelData
+                            position:modelData.pos;color:modelData.color
+                            brightness:Math.min(7,1.8+Math.sqrt(modelData.rank))
+                            quadraticFade:.7;linearFade:.15
+                        }
+                    }
                     Repeater3D {
                         id:nodes;model:items.length
                         delegate:Node {
@@ -761,21 +866,16 @@ ApplicationWindow {
                             }
                             onSpecChanged:reset()
                             Component.onCompleted:reset()
+                            property alias surface:surfaceMaterial
                             Model {
+                                castsShadows:entity.spec.sombra!==false&&!entity.marker
                                 motionVectorEnabled:quality===3
                                 visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
                                 geometry:entity.part?.geometry||null
                                 scale:entity.marker?Qt.vector3d(.45,.32,.6):Qt.vector3d(entity.spec.ancho||1,entity.spec.alto||1,entity.spec.fondo||1).times(entity.split||entity.custom?100:1)
-                                materials:PrincipledMaterial {
-                                    baseColor:entity.spec.colorNativo||entity.part?.color||entity.spec.color||"#829adc"
-                                    cullMode:Material.NoCulling
-                                    baseColorMap:image.source.toString()?image:null
-                                    property Texture image:Texture {source:entity.spec.imagenNativa?motor.url(entity.spec.imagenNativa):(entity.part?.texture||"")}
-                                    metalness:entity.spec.metalico||0;roughness:entity.spec.rugosidad??.65
-                                    emissiveFactor:(entity.part?.emissive||Qt.vector3d(0,0,0)).plus(editing&&selection.includes(entity.index)?Qt.vector3d(.08,.15,.25):Qt.vector3d(0,0,0))
-                                }
+                                materials:Surface {id:surfaceMaterial;ownerNode:entity}
                             }
                             Loader3D {
                                 active:entity.spec.luz>0&&lights

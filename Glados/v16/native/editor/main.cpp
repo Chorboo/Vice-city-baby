@@ -154,10 +154,14 @@ class Motor : public QObject {
     }
     bool copyAssets(const QVariantMap &scene,QString folder,bool runtime=false) {
         QSet<QString> files;
+        const auto hdr=scene.value("entornoHDR").toString();
+        if(!hdr.isEmpty())files.insert(hdr);
         for(auto v:scene["objetos"].toList()){
             auto o=v.toMap();
             if(!o["modelo"].toString().isEmpty()) files.insert(o["modelo"].toString());
             if(!o["imagenNativa"].toString().isEmpty())files.insert(o["imagenNativa"].toString());
+            for(auto key:{"mapaNormal","mapaORM","mapaEmision"})
+                if(!o.value(key).toString().isEmpty())files.insert(o.value(key).toString());
             auto clip=o["audio"].toMap()["clip"].toString();
             if(!asset(clip).isEmpty())files.insert(clip);
             for(auto s:o["scripts"].toStringList()) if(s!="scripts/controlador-jugador.js") files.insert(s);
@@ -483,6 +487,21 @@ public:
         return name;
     }
     Q_INVOKABLE QUrl url(QString name){return QUrl::fromLocalFile(asset(name));}
+    Q_INVOKABLE QString importTexture(bool hdr){
+        if(current.isEmpty())return {};
+        auto base=QFileInfo(current).canonicalPath();
+        auto src=QFileDialog::getOpenFileName(nullptr,hdr?"Entorno panorámico HDR":"Mapa de material",base,
+            hdr?"Radiance (*.hdr *.HDR)":"Texturas (*.png *.jpg *.jpeg *.webp)");
+        if(src.isEmpty())return {};
+        auto relative=QDir(base).relativeFilePath(src);
+        if(!relative.startsWith("../")&&!asset(relative).isEmpty())return relative;
+        auto dir=base+"/texturas";
+        const auto name="texturas/"+uid()+"."+QFileInfo(src).suffix().toLower();
+        if(QFileInfo(dir).isSymLink()||!QDir().mkpath(dir)||!QFile::copy(src,base+"/"+name)){
+            emit notice("No se pudo copiar la textura");return {};
+        }
+        return name;
+    }
     Q_INVOKABLE QString localPath(QString name){return asset(name);}
     Q_INVOKABLE QVariantList workspace(){
         return QSettings("Glados","Editor16").value("workspace").toList();

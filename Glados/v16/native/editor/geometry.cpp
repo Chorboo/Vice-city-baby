@@ -20,6 +20,7 @@
 #include <assimp/Exporter.hpp>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
+#include <assimp/GltfMaterial.h>
 
 QString convertModel(const QString &source,const QString &target,bool motionOnly){
     Assimp::Importer loader;
@@ -148,16 +149,34 @@ ModelData &readParts(const QString &path){
                {"ancho",size.x()},{"alto",size.y()},{"fondo",size.z()},{"x",center.x()},{"y",center.y()},{"z",center.z()},
                {"color",QColor::fromRgbF(sqrtf(diffuse.r),sqrtf(diffuse.g),sqrtf(diffuse.b)).name()},
                {"emissive",Point(emission.r,emission.g,emission.b)*strength}};
-            aiString texture;
-            if(material->GetTexture(aiTextureType_DIFFUSE,0,&texture)==AI_SUCCESS){
+            float metal=0,rough=.65f,opacity=1,cutoff=.5f,normal=1;
+            aiString alpha;
+            material->Get(AI_MATKEY_METALLIC_FACTOR,metal);
+            material->Get(AI_MATKEY_ROUGHNESS_FACTOR,rough);
+            material->Get(AI_MATKEY_OPACITY,opacity);
+            material->Get(AI_MATKEY_GLTF_ALPHAMODE,alpha);
+            material->Get(AI_MATKEY_GLTF_ALPHACUTOFF,cutoff);
+            material->Get(AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS,0),normal);
+            f["metal"]=metal;f["rough"]=rough;f["opacity"]=opacity;
+            f["alphaMode"]=QString::fromUtf8(alpha.C_Str());f["cutoff"]=cutoff;f["normalStrength"]=normal;
+            auto textureFor=[&](aiTextureType type,const char *key){
+                aiString texture;
+                if(material->GetTexture(type,0,&texture)!=AI_SUCCESS)return;
                 auto image=scene->GetEmbeddedTexture(texture.C_Str());
                 if(image&&image->mHeight==0&&out.images.isValid()){
                     auto file=out.images.filePath(QString::number(quintptr(image))+"."+QString::fromLatin1(image->achFormatHint).remove(QRegularExpression("[^a-zA-Z0-9]")));
                     QFile dst(file);
                     if(image->pcData&&!dst.exists()&&dst.open(QIODevice::WriteOnly))dst.write(reinterpret_cast<const char*>(image->pcData),image->mWidth);
-                    f["texture"]=QUrl::fromLocalFile(file);
+                    if(dst.exists())f[key]=QUrl::fromLocalFile(file);
                 }
-            }
+            };
+            textureFor(aiTextureType_DIFFUSE,"texture");
+            textureFor(aiTextureType_NORMALS,"normalMap");
+            textureFor(aiTextureType_EMISSIVE,"emissionMap");
+            textureFor(aiTextureType_METALNESS,"metalMap");
+            textureFor(aiTextureType_DIFFUSE_ROUGHNESS,"roughMap");
+            textureFor(aiTextureType_LIGHTMAP,"aoMap");
+            if(!f.contains("aoMap"))textureFor(aiTextureType_AMBIENT_OCCLUSION,"aoMap");
         }
         for(unsigned k=0;k<node->mNumChildren;k++)visit(node->mChildren[k],transform);
     };
