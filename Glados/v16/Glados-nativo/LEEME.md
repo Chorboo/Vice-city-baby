@@ -52,6 +52,24 @@ el optimizador puede vincular el movimiento al personaje completo.
 Selecciona el GLB desde **Asignar modelo**. Si ya está dentro del proyecto,
 se reutiliza el archivo. Al exportar el juego se incluye la copia ligera.
 
+### Animator del personaje
+
+Selecciona un jugador, enemigo o NPC con modelo y abre **Animator** abajo.
+En **Idle**, **Walk** o **Run**, elige una pista del desplegable para asignarla.
+Si ya aparece la que quieres, pulsa **Asignar**. Usa **Probar**, la barra de
+tiempo e **Inicio / Fin** (segundos) para recortar cada estado por separado.
+**Completo** recupera toda la pista. Guarda el proyecto con Ctrl+S.
+
+En **Acción** elige, por ejemplo, `usar` (E por defecto) o `saltar` (Espacio).
+Con **Bucle** desactivado se reproduce una vez por pulsación; activado, mientras
+mantienes la tecla o el botón. **Teclas** permite configurar más acciones.
+En juego, Walk depende del desplazamiento y Run de correr mientras te mueves.
+
+**Importar GLB / FBX** añade pistas corporales de otro archivo con los mismos
+nombres de huesos, orientación y escala. Crea una copia en `modelos/` y conserva
+el original. Selecciona después la pista nueva. No convierte entre esqueletos
+distintos. **Transformación** abre el editor de claves de posición, giro y escala.
+
 ## Espacio de trabajo
 
 - **Proyectos** muestra las carpetas con `proyecto.json` en `~/Documentos/MiMotor`.

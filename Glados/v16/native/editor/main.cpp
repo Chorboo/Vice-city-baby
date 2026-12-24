@@ -1,4 +1,5 @@
 #include <QPointer>
+#include <QTemporaryDir>
 #include <QQuaternion>
 #include <QQuickItem>
 #include <QMouseEvent>
@@ -35,6 +36,7 @@ QVariantMap partInfo(const QString&,int);
 void clearParts();
 bool largeCharacter(const QString &path);
 QString characterCache(const QString &path);
+QString appendMotions(const QString &model,const QString &motion,const QString &destination,const QString &label);
 int prepareCharacter(const QString &path);
 extern "C" {
 int crear();
@@ -169,14 +171,54 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-    Q_INVOKABLE void probe(QObject *loader){
-        QHash<QString,int> counts;
-        for(auto o:loader->findChildren<QObject*>()){
-            auto k=QString(o->metaObject()->className());counts[k]++;
-            if(k.contains("Timeline")||o->objectName().contains("Hip"))
-                qInfo()<<o<<o->parent()<<o->property("enabled")<<o->property("endFrame")<<o->property("currentFrame")<<o->property("running")<<o->property("duration");
+    // RuntimeLoader crea un Timeline por clip. Parar el reloj automático
+    // permite previsualizar y jugar con el mismo esqueleto ya cargado.
+    Q_INVOKABLE QVariantList motionTracks(QObject *loader){
+        QVariantList result;
+        if(!loader)return result;
+        std::function<void(QObject*)> visit=[&](QObject *parent){
+            for(auto child:parent->children()){
+                if(child->inherits("QQuickTimeline")){
+                    QString name;
+                    for(auto clock:child->children())if(clock->inherits("QQuickTimelineAnimation")){
+                        name=clock->objectName();
+                        clock->setProperty("running",false);
+                    }
+                    child->setProperty("enabled",false);
+                    double duration=child->property("endFrame").toDouble()/1000.;
+                    if(name.isEmpty())name=QString("Clip %1").arg(result.size()+1);
+                    result<<QVariantMap{{"name",name},{"duration",duration},{"timeline",QVariant::fromValue(child)}};
+                }else if(child->inherits("QQuick3DNode"))visit(child);
+            }
+        };
+        visit(loader);
+        return result;
+    }
+    Q_INVOKABLE QString importMotion(QString model){
+        const auto src=QFileDialog::getOpenFileName(nullptr,"Añadir animaciones del mismo esqueleto",
+            QFileInfo(current).absolutePath(),"Animación (*.glb *.GLB *.fbx *.FBX *.Fbx)");
+        if(src.isEmpty())return {};
+        return addMotion(model,src);
+    }
+    QString addMotion(QString model,QString src){
+        auto base=asset(model);
+        if(base.isEmpty())return {};
+        if(heavy(base))base=characterCache(base);
+        QTemporaryDir tmp;
+        QString label=QFileInfo(src).completeBaseName();
+        if(src.endsWith(".fbx",Qt::CaseInsensitive)){
+            if(!tmp.isValid())return {};
+            auto converted=tmp.filePath("clip.glb");
+            auto error=convertModel(src,converted);
+            if(!error.isEmpty()){emit notice(error);return {};}
+            src=converted;
         }
-        qInfo()<<counts;
+        auto folder=QFileInfo(current).canonicalPath()+"/modelos";
+        if(QFileInfo(folder).isSymLink()||!QDir().mkpath(folder)){emit notice("No se pudo crear modelos/");return {};}
+        auto name=uid()+".glb";
+        auto error=appendMotions(base,src,folder+"/"+name,label);
+        if(!error.isEmpty()){emit notice(error);return {};}
+        return "modelos/"+name;
     }
     QPointer<QQuick3DGeometry> unitWire;
     Q_INVOKABLE int bodyCount() const {return bodies.size();}
@@ -691,6 +733,14 @@ int main(int argc,char **argv){
     motor.test=args.contains("--test");
     if(motor.game)motor.startFile=app.applicationDirPath()+"/proyecto.json";
     for(int i=1;i<args.size();++i)if(args[i].endsWith(".json"))motor.startFile=args[i];
+    if(args.size()==5&&args[1]=="--test-motion"){
+        QObject::connect(&motor,&Motor::notice,[](QString text){qWarning()<<text;});
+        motor.open(args[2]);
+        const auto result=motor.addMotion(args[3],args[4]);
+        if(result.isEmpty())return 33;
+        qInfo().noquote()<<result;
+        return 0;
+    }
     QQmlApplicationEngine engine;
     auto context=engine.rootContext();
     context->setContextProperty("motor",&motor);

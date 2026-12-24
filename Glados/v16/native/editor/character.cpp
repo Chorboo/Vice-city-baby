@@ -384,6 +384,9 @@ struct Builder {
         root["meshes"]=meshes;root["skins"]=skins;
         root["bufferViews"]=views;root["accessors"]=access;root["buffers"]=Arr{Obj{{"byteLength",bin.size()}}};
         auto info=root["asset"].toObject();info["generator"]="Glados16 LOD1";root["asset"]=info;
+        save(dest);
+    }
+    void save(const QString &dest){
         auto json=QJsonDocument(root).toJson(QJsonDocument::Compact);
         while(json.size()%4)json.append(' ');
         QSaveFile out(dest);require(out.open(QIODevice::WriteOnly),"No se pudo abrir la caché");
@@ -393,6 +396,69 @@ struct Builder {
         require(out.write(bin)==bin.size()&&out.commit(),"No se pudo guardar la copia ligera");
     }
 };
+}
+
+// Añadir sólo las curvas de huesos compatibles. La nueva copia es autónoma:
+// no necesita el FBX, sus texturas ni una segunda instancia del personaje.
+QString appendMotions(const QString &model,const QString &motion,const QString &destination,const QString &label){
+    try{
+        Builder target(model),source(motion);
+        auto &root=target.root;
+        require(target.file.size()-target.base<384*MB,"Espera a que termine la optimización del personaje");
+        require(root.value("buffers").toArray().size()==1&&!root.value("buffers").toArray().at(0).toObject().contains("uri"));
+        QHash<QString,int> bones;
+        const auto nodes=root.value("nodes").toArray(),src=source.root.value("nodes").toArray();
+        for(auto skin:root.value("skins").toArray())for(auto j:skin.toObject().value("joints").toArray()){
+            int id=j.toInt(-1);
+            auto name=nodes.at(id)["name"].toString();
+            if(name.isEmpty())continue;
+            if(bones.contains(name)&&bones[name]!=id)bones[name]=-1;
+            else bones[name]=id;
+        }
+        require(!bones.isEmpty(),"El modelo seleccionado no tiene esqueleto");
+        source.bindMotion();
+        target.views=target.oldViews;target.access=target.oldAccess;
+        target.bin=target.file.readAll();
+        while(target.bin.size()%4)target.bin.append('\0');
+        QHash<int,int> copied;
+        auto copy=[&](int id){
+            if(!copied.contains(id)){
+                auto a=source.oldAccess.at(id).toObject();
+                require(a["componentType"]==5126,"Curva de animación no compatible");
+                copied[id]=target.store(a,source.unpack(id));
+            }
+            return copied.value(id);
+        };
+        auto animations=root.value("animations").toArray();
+        auto initial=animations.size();
+        for(auto value:source.root.value("animations").toArray()){
+            auto clip=value.toObject();
+            Arr channels,samplers;
+            QSet<QString> used;
+            for(auto v:clip.value("channels").toArray()){
+                auto ch=v.toObject(),t=ch["target"].toObject();
+                auto path=t["path"].toString();
+                if(path!="translation"&&path!="rotation"&&path!="scale")continue;
+                auto name=src.at(t["node"].toInt(-1))["name"].toString();
+                int id=bones.value(name,-1);
+                if(id<0||used.contains(name+":"+path))continue;
+                used.insert(name+":"+path);
+                auto sampler=clip.value("samplers").toArray().at(ch["sampler"].toInt(-1)).toObject();
+                for(auto key:{"input","output"})sampler[key]=copy(sampler[key].toInt(-1));
+                t["node"]=id;ch["target"]=t;ch["sampler"]=samplers.size();
+                channels.append(ch);samplers.append(sampler);
+            }
+            if(channels.isEmpty())continue;
+            auto name=clip.value("name").toString();
+            if(name.isEmpty()||name=="Default")name=label;
+            animations.append(Obj{{"name",name},{"channels",channels},{"samplers",samplers}});
+        }
+        require(animations.size()>initial,"Sin pistas compatibles. Usa animaciones con los mismos nombres de huesos.");
+        root["animations"]=animations;root["accessors"]=target.access;root["bufferViews"]=target.views;
+        root["buffers"]=Arr{Obj{{"byteLength",target.bin.size()}}};
+        target.save(destination);
+        return {};
+    }catch(const QString &why){return why;}
 }
 
 bool largeCharacter(const QString &path){

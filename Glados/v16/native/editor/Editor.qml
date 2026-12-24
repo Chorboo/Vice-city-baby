@@ -345,7 +345,11 @@ ApplicationWindow {
         if(!source)return
         if(!file&&!save(false))return
         let name=motor.importCharacterModel(source)
-        if(name){setProp("modelo",name);status="Modelo asignado a "+(obj.nombre||"Personaje")}
+        if(name&&name!==obj.modelo){
+            let list=items.slice()
+            list[selected]=Object.assign({},obj,{modelo:name,pieza:-1,movimientos:{}})
+            editCopy(list);status="Modelo asignado a "+(obj.nombre||"Personaje")
+        }
     }
     function insert(v){
         remember();project=Object.assign({},project,{objetos:items.concat([v])});selected=items.length-1
@@ -510,6 +514,15 @@ ApplicationWindow {
             assets.sample(pair[0],c,c.modo==="una"?Math.min(playTime,d):c.modo==="vaiven"?d-Math.abs(playTime%(2*d)-d):playTime%d)
         }
         behaviors(dt)
+        for(let actor of actors){
+            const node=nodes.objectAt(actor.index),motion=node?.motion
+            if(!motion||!node.visible)continue
+            const p=node.position,last=motion.lastPosition
+            const moving=last&&Math.hypot(p.x-last.x,p.z-last.z)>.001
+            const controlledHere=actor.index===player
+            motion.step(dt,moving,controlledHere&&a.correr,controlledHere?a:{},controlledHere?previous:{})
+            motion.lastPosition=p
+        }
         if((health<=0||focusPoint.y<(project.mundo?.caidaLimite??-20))&&player>=0){motor.respawn(checkpoint);health=project.jugador?.vida??100}
         for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
             message=items[i].mensaje;paused=true;break
@@ -771,14 +784,22 @@ ApplicationWindow {
                                 let revision=win.modelRevision,projectFile=win.file
                                 return fullModel?motor.modelUrl(fullModel):""
                             }
+                            property var motion:modelLoader.item?.controller||null
                             Loader3D {
+                                id:modelLoader
                                 active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
                                 sourceComponent:Component {
                                     RuntimeLoader {
-                                        Component.onCompleted:if(uiTest)Qt.callLater(()=>motor.probe(this))
+                                        id:runtimeModel
+                                        property MotionPlayer controller:MotionPlayer {entityNode:entity}
+                                        function setupTracks(){
+                                            if(status===RuntimeLoader.Success&&win.isActor(entity.spec))controller.initialize(runtimeModel)
+                                        }
+                                        Component.onCompleted:Qt.callLater(setupTracks)
+                                        onSourceChanged:{controller.tracks=[];Qt.callLater(setupTracks)}
                                         source:entity.optimizedSource
                                         scale:Qt.vector3d(100*(entity.spec.ancho||1),100*(entity.spec.alto||1),100*(entity.spec.fondo||1))
-                                        onStatusChanged:if(status===RuntimeLoader.Error)Qt.callLater(()=>{
+                                        onStatusChanged:if(status===RuntimeLoader.Success)Qt.callLater(setupTracks);else if(status===RuntimeLoader.Error)Qt.callLater(()=>{
                                             if(status===RuntimeLoader.Error){
                                                 win.status=entity.fullModel+": "+errorString
                                                 if(uiTest)console.error("Error GLB",errorString)
@@ -1029,6 +1050,28 @@ ApplicationWindow {
                 run()
             }
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
+            if(Qt.application.arguments.includes("--animator")){
+                bottom=3;assets.collapsed=false
+                Qt.callLater(()=>{
+                    const panel=assets.motionPanel
+                    if(!panel.tracks.length){console.error("Sin pistas");Qt.exit(34);return}
+                    panel.assign(0);panel.change({start:0,end:Math.min(1,panel.duration)})
+                    panel.slotKey="walk";panel.assign(panel.tracks.length-1)
+                    panel.slotKey="action:usar";panel.assign(0)
+                    const m=panel.controller
+                    m.reset();m.step(.1,false,false,{},{})
+                    if(m.state!=="idle"){Qt.exit(35);return}
+                    m.step(.2,true,false,{},{})
+                    if(m.state!=="walk"||m.activeClip!==panel.tracks.length-1){Qt.exit(36);return}
+                    m.step(.1,true,false,{usar:true},{})
+                    if(m.state!=="action:usar"||m.activeClip!==0){Qt.exit(37);return}
+                    console.log("Animator comprobado",panel.tracks.length,m.tracks[0].timeline.currentFrame)
+                    m.step(panel.duration+1,false,false,{usar:true},{usar:true})
+                    m.step(.1,false,false,{usar:true},{usar:true})
+                    if(m.state!=="idle"||m.tracks[0].timeline.currentFrame!==100){Qt.exit(38);return}
+                    panel.slotKey="idle";panel.preview=true
+                })
+            }
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
     }

@@ -6,13 +6,16 @@ Rectangle {
     id:dock;color:"#121d2d";clip:true
     property int clipIndex:0
     property bool collapsed:false
+    property bool characterMode:win.isActor(obj)&&!!obj?.modelo
+    property bool transformMode:false
+    property alias motionPanel:motions
     onCollapsedChanged:if(collapsed)restore()
     Connections {target:win;function onBottomChanged(){dock.collapsed=false}}
     property var track:obj?.anims?.[clipIndex]||null
     property real time:0
     property bool preview:false
     property int targetIndex:selected
-    onTargetIndexChanged:{preview=false;time=0;clipIndex=0}
+    onTargetIndexChanged:{preview=false;time=0;clipIndex=0;transformMode=false}
     property int lastSample:-1
     function restore(){
         preview=false
@@ -75,7 +78,7 @@ Rectangle {
         n.scale=Qt.vector3d(mix(a.ancho,b.ancho)/(o.ancho||1),mix(a.alto,b.alto)/(o.alto||1),mix(a.fondo,b.fondo)/(o.fondo||1))
     }
     FrameAnimation {
-        running:dock.preview&&editing&&win.bottom===3&&!!dock.track
+        running:dock.preview&&editing&&win.bottom===3&&!!dock.track&&!motions.visible
         onTriggered:{dock.time=(dock.time+frameTime)%Math.max(.01,dock.track.duracion);dock.sample(selected,dock.track,dock.time)}
     }
     ColumnLayout {
@@ -200,9 +203,17 @@ Rectangle {
                 }
             }
         }
+        MotionPanel {
+            id:motions;visible:win.bottom===3&&!dock.collapsed&&dock.characterMode&&!dock.transformMode
+            Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:6
+            onTransformRequested:dock.transformMode=true
+        }
         ColumnLayout {
-            visible:win.bottom===3&&!dock.collapsed;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:8
-            Label{text:obj?"Animación de transformación · "+obj.nombre:"Selecciona un objeto para animar"}
+            visible:win.bottom===3&&!dock.collapsed&&!motions.visible;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:8
+            RowLayout {
+                BarButton {visible:dock.characterMode;text:"Personaje";symbol:"play";onClicked:{dock.restore();dock.transformMode=false}}
+                Label{text:obj?"Animación de transformación · "+obj.nombre:"Selecciona un objeto para animar"}
+            }
             RowLayout {
                 enabled:!!obj
                 BarButton{text:"＋ Animación";onClicked:{
