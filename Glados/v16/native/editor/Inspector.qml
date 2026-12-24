@@ -8,7 +8,7 @@ ScrollView {
     property var savedTransform:null
     property string objectId:obj?.uid||""
     onObjectIdChanged:contentItem.contentY=0
-    function transform(values){
+    function applyTransform(values){
         if(!obj)return
         let a=items.slice()
         a[selected]=Object.assign({},obj,values)
@@ -43,10 +43,10 @@ ScrollView {
             Row {
                 visible:s.tools;anchors.right:parent.right;anchors.rightMargin:4;anchors.verticalCenter:parent.verticalCenter
                 BarButton {symbol:"rotate";flat:true;hint:"Restablecer posición, giro y dimensiones"
-                    onClicked:ins.transform({x:0,y:0,z:0,rot:[0,0,0],ancho:1,alto:1,fondo:1})}
+                    onClicked:ins.applyTransform({x:0,y:0,z:0,rot:[0,0,0],ancho:1,alto:1,fondo:1})}
                 BarButton {symbol:"more";flat:true;hint:"Copiar o pegar transformación"
                     onClicked:toolbar.show(this,ins.savedTransform?["Copiar transformación","Pegar transformación"]:["Copiar transformación"],(_,i)=>{
-                        if(i)ins.transform(ins.savedTransform)
+                        if(i)ins.applyTransform(ins.savedTransform)
                         else ins.savedTransform={x:obj.x,y:obj.y,z:obj.z,rot:(obj.rot||[0,0,0]).slice(),ancho:obj.ancho||1,alto:obj.alto||1,fondo:obj.fondo||1}
                     })}
             }
@@ -180,12 +180,13 @@ ScrollView {
                     onClicked:toolbar.show(this,kinds,k=>setProp("comportamiento",k))
                 }
                 Field {caption:"Mensaje";field:"mensaje";numeric:false}
-                Field {caption:"Velocidad";field:"velocidad"}
-                Field {caption:"Daño";field:"dano"}
-                Field {caption:"Fuerza";field:"fuerza"}
-                Field {caption:"Puntos";field:"puntos"}
-                Field {caption:"Requisito";field:"requisito"}
-                Field {caption:"Destino";field:"destino";numeric:false}
+                Field {caption:"Velocidad";field:"velocidad";visible:["girar","flotar","enemigo","puerta","moneda"].includes(obj?.comportamiento)}
+                Field {caption:"Alcance";field:"alcance";visible:obj?.comportamiento==="enemigo"}
+                Field {caption:obj?.comportamiento==="curacion"?"Curación":"Daño";field:"dano";visible:["enemigo","peligro","curacion"].includes(obj?.comportamiento)}
+                Field {caption:"Fuerza";field:"fuerza";visible:obj?.comportamiento==="trampolin"}
+                Field {caption:"Puntos";field:"puntos";visible:obj?.comportamiento==="moneda"}
+                Field {caption:"Requisito";field:"requisito";visible:obj?.comportamiento==="puerta"}
+                Field {caption:"Destino";field:"destino";numeric:false;visible:obj?.comportamiento==="teletransporte"}
                 BarButton {visible:!!obj?.rotulo;text:"Texto del rótulo";onClicked:setProp("rotulo",Object.assign({},obj.rotulo,{texto:motor.input("Texto",obj.rotulo.texto)}))}
             }
             Section {

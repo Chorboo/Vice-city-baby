@@ -8,6 +8,20 @@ Rectangle {
         Rectangle {
             Layout.fillWidth:true;height:29;color:"#101b2b"
             BarButton {symbol:"tree";text:"Jerarquía";lit:true;tab:true}
+            Row {
+                anchors.right:parent.right;anchors.rightMargin:5;anchors.verticalCenter:parent.verticalCenter
+                Label {text:tree.count;anchors.verticalCenter:parent.verticalCenter;color:"#8599b6";font.pixelSize:11}
+                BarButton {symbol:"more";flat:true;hint:"Organizar jerarquía"
+                    onClicked:toolbar.show(this,["Contraer todo","Expandir todo","Mostrar selección"],(_,i)=>{
+                        let f={}
+                        if(i===0)for(let o of items)if(o.padre)f[o.padre]=true
+                        folded=f
+                        if(i===2&&obj){
+                            filter.text=""
+                            Qt.callLater(()=>tree.positionViewAtIndex(tree.model.findIndex(row=>row[0]===selected),ListView.Center))
+                        }
+                    })}
+            }
         }
         RowLayout {
             Layout.fillWidth:true;Layout.leftMargin:4;Layout.rightMargin:4
@@ -43,11 +57,16 @@ Rectangle {
                 width:tree.width;height:19
                 color:selection.includes(idx)?"#1d4b4c":hover.hovered?"#25364c":"transparent"
                 HoverHandler{id:hover}
+                property int indent:4+modelData[1]*13
+                Glyph {visible:modelData[2];x:parent.indent;anchors.verticalCenter:parent.verticalCenter;width:13;name:folded[entry.uid]?"right":"down"}
+                Glyph {x:parent.indent+16;anchors.verticalCenter:parent.verticalCenter;width:13
+                    name:modelData[2]?"folder":entry.tipo==="camara"?"camera":entry.luz?"sun":entry.particulas?"star":"cube"
+                    ink:selection.includes(idx)?"#69f0d1":modelData[2]?"#b5a3ff":"#829bbb"}
                 Label {
-                    anchors.fill:parent;leftPadding:4+modelData[1]*14;rightPadding:10
+                    anchors.fill:parent;leftPadding:parent.indent+34;rightPadding:10
                     verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight
-                    text:(modelData[2]?(folded[entry.uid]?"▸  ▱  ":"▾  ▱  "):"    ⬡  ")+(entry.nombre||"Objeto")
-                    color:entry.oculto?"#888":"#d2dded"
+                    text:entry.nombre||"Objeto"
+                    color:entry.oculto?"#728299":selection.includes(idx)?"#a0ffeb":"#d2dded"
                 }
                 MouseArea{
                     anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton

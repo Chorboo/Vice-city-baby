@@ -1,6 +1,7 @@
 #include <QApplication>
 #include <QFileDialog>
 #include <QColorDialog>
+#include <QSettings>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QJsonDocument>
@@ -231,6 +232,16 @@ public:
     }
     Q_INVOKABLE QUrl url(QString name){return QUrl::fromLocalFile(asset(name));}
     Q_INVOKABLE QString localPath(QString name){return asset(name);}
+    Q_INVOKABLE QVariantList workspace(){
+        return QSettings("Glados","Editor16").value("workspace").toList();
+    }
+    Q_INVOKABLE bool storeWorkspace(QVariantList values){
+        QSettings prefs("Glados","Editor16");
+        if(values.isEmpty())prefs.remove("workspace");
+        else prefs.setValue("workspace",values);
+        prefs.sync();
+        return prefs.status()==QSettings::NoError;
+    }
     Q_INVOKABLE QString pickColor(QColor initial){
         const auto color=QColorDialog::getColor(initial,nullptr,"Seleccionar color");
         return color.isValid()?color.name():QString();

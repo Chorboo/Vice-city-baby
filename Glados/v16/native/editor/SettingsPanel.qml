@@ -20,12 +20,20 @@ Item {
     ScrollView {
         visible:side===1;anchors.fill:parent;clip:true;contentWidth:availableWidth
         ColumnLayout {
-            width:parent.width;spacing:6
-            ComboBox {Layout.preferredHeight:25;
-                Layout.fillWidth:true;model:toolbar.sections
-                currentIndex:model.indexOf(section)
-                onActivated:{section=currentText;if(["Entrada","Gráficos"].includes(section))command(section)}
+            width:parent.width;spacing:4
+            GridLayout {
+                Layout.fillWidth:true;columns:settings.width<282?2:3;columnSpacing:3;rowSpacing:3
+                Repeater {
+                    model:toolbar.sections
+                    BarButton {
+                        required property string modelData
+                        Layout.fillWidth:true;Layout.preferredWidth:85;horizontalPadding:2;font.pixelSize:11
+                        text:toolbar.display(modelData);lit:section===modelData
+                        onClicked:command(modelData)
+                    }
+                }
             }
+            Label {text:toolbar.display(section);font.weight:Font.DemiBold;color:"#b6a8ff";padding:6}
             Repeater {
                 model:settings.fields[section]||[]
                 RowLayout {
@@ -36,18 +44,17 @@ Item {
                     function change(v){if(group)setting(group,Object.assign({},project[group],{[key]:v}));else setting(key,v)}
                     Layout.fillWidth:true;Layout.margins:2
                     Label{text:modelData[0];Layout.fillWidth:true}
-                    CheckBox{Layout.preferredHeight:23;visible:typeof modelData[3]==="boolean";checked:!!parent.val;onClicked:parent.change(checked)}
+                    BarButton {visible:typeof modelData[3]==="boolean";lit:!!parent.val;text:lit?"Sí":"No";Layout.preferredWidth:45;onClicked:parent.change(!lit)}
                     Entry{
                         visible:typeof modelData[3]!=="boolean";Layout.preferredWidth:108;text:String(parent.val)
                         onEditingFinished:{
                             let v=typeof modelData[3]==="number"?Number(text.replace(",",".")):text
-                            if(typeof v!=="number"||isFinite(v))parent.change(v)
+                            if(v!==parent.val&&(typeof v!=="number"||isFinite(v)))parent.change(v)
+                            text=Qt.binding(()=>String(parent.val))
                         }
                     }
                 }
             }
-            BarButton {text:"Gráficos y RTX";Layout.fillWidth:true;onClicked:graphics.open()}
-            BarButton {text:"Teclado y mando";Layout.fillWidth:true;onClicked:command("Entrada")}
             ComboBox {Layout.preferredHeight:25;visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutPreset(currentIndex)}
             CheckBox {visible:section==="Depuración";text:"Mostrar estadísticas";checked:stats;onClicked:stats=checked}
             CheckBox {visible:section==="Depuración";text:"Mostrar colisiones";checked:collisions;onClicked:collisions=checked}

@@ -28,6 +28,19 @@ Rectangle {
         menu.open()
     }
     function create(anchor){openGroup(anchor,"Objeto")}
+    function closeMenus(){grouped.close();menu.close()}
+    function workspaceMenu(anchor){
+        let list=layouts.slice()
+        if(layoutIndex!==4)list.push("Guardar al iniciar")
+        if(motor.workspace().length)list.push("Recuperar disposición","Olvidar disposición")
+        show(anchor,list,(k,i)=>{
+            if(i<layouts.length){layoutPreset(i);return}
+            if(k==="Recuperar disposición"){restoreWorkspace();return}
+            let saveLayout=k==="Guardar al iniciar"
+            let values=saveLayout?[leftSize,rightSize,dockSize,side,win.bottom,assets.collapsed]:[]
+            win.status=motor.storeWorkspace(values)?(saveLayout?"Disposición guardada para el próximo inicio":"Disposición de inicio eliminada"):"No se pudo guardar la preferencia"
+        })
+    }
     function make(k){
         if(["Jugador","Cámara","Suelo"].includes(k)){add(k);return}
         let list=library.plantillas[k]
@@ -172,7 +185,7 @@ Rectangle {
                 required property int index;required property string modelData
                 text:bar.width<1190&&index!==2?"":modelData;symbol:["folder","upload","save","layers","layout"][index];hint:modelData;flat:index!==2
                 onClicked:{
-                    if(modelData==="Disposición")bar.show(this,bar.layouts,(_,i)=>layoutPreset(i))
+                    if(modelData==="Disposición")bar.workspaceMenu(this)
                     else if(modelData==="Capas"){
                         let names=Array.from(new Set(["Default","Entorno","Jugabilidad","Luces","Efectos"].concat(items.map(o=>o.capa||"Default"))))
                         bar.show(this,names.map(n=>(layers.includes(n)?"□  ":"✓  ")+n),(_,i)=>layers=layers.includes(names[i])?layers.filter(n=>n!==names[i]):layers.concat([names[i]]))

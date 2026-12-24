@@ -42,6 +42,17 @@ requiere las mismas bibliotecas de sistema que el editor.
   **Imán** ajusta los cambios en pasos de medio metro o 15 grados.
 - Arrastra los bordes interiores de Jerarquía e Inspector o el borde superior
   de Proyecto para redimensionar. **Disposición** restaura el diseño.
+  **Disposición → Guardar al iniciar** recuerda tamaños, pestañas laterales
+  e inferiores y si has plegado el panel inferior. Se guarda localmente,
+  fuera del proyecto. **Olvidar disposición** elimina esa preferencia.
+- En **Inspector**, pulsa el título de una sección para plegarla. Las filas
+  de transformación muestran hasta cuatro decimales; al pasar el puntero
+  aparece el valor completo. El menú **…** copia y pega la transformación.
+  El botón circular restablece posición, giro y tamaño. Ctrl+Z deshace el cambio.
+  Pulsa una muestra de color para abrir el selector.
+- **Jerarquía → …** permite contraer y expandir grupos o localizar la selección.
+  **Rendimiento** grafica los últimos 30 segundos de FPS con el panel abierto
+  si hay espacio. En ventanas estrechas, **…** reúne los controles de la vista.
 - **Proyecto → Importar** copia recursos al directorio del proyecto. Doble clic
   abre carpetas, añade un GLB entero, abre el código o aplica una imagen o
   sonido al objeto seleccionado. Clic derecho sobre GLB permite separarlo en

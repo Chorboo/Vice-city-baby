@@ -47,7 +47,14 @@ ApplicationWindow {
     property real leftSize:sizes[0]
     property real rightSize:sizes[1]
     property real dockSize:sizes[2]
-    function layoutPreset(i){layoutIndex=i;leftSize=sizes[0];rightSize=sizes[1];dockSize=sizes[2]}
+    function layoutPreset(i){layoutIndex=i;leftSize=sizes[0];rightSize=sizes[1];dockSize=sizes[2];assets.collapsed=false}
+    function restoreWorkspace(){
+        let w=motor.workspace()
+        if(w.length!==6)return
+        layoutPreset(0)
+        leftSize=Math.max(165,w[0]);rightSize=Math.max(250,w[1]);dockSize=Math.max(126,w[2])
+        side=w[3];bottom=w[4];assets.collapsed=w[5]
+    }
     property bool snap: false
     property bool globalAxes: true
     property bool centered: true
@@ -170,8 +177,7 @@ ApplicationWindow {
     function command(name){
         if(layoutIndex===4)layoutPreset(0)
         if(name==="Proyecto"||name==="Consola"||name==="Rendimiento panel"||name==="Animator"){
-            if(layoutIndex===4)layoutIndex=0
-            bottom=["Proyecto","Consola","Rendimiento panel","Animator"].indexOf(name)
+            assets.collapsed=false;bottom=["Proyecto","Consola","Rendimiento panel","Animator"].indexOf(name)
         }else if(name==="Entrada"){inputDialog.local=false;inputDialog.open()}
         else if(name==="Gráficos"||name==="Render RTX")graphics.open()
         else if(name==="Inspector"||name==="IA")side=name==="IA"?2:0
@@ -454,7 +460,7 @@ ApplicationWindow {
                         id:pages
                         Repeater {
                             model:["Escena","Juego","Código"]
-                            Tool {required property int index;required property string modelData;text:modelData;symbol:arena.width>580?["cube","play","code"][index]:"";tab:true;lit:page===index
+                            Tool {required property int index;required property string modelData;text:arena.width<350?"":modelData;hint:modelData;symbol:arena.width>580||arena.width<350?["cube","play","code"][index]:"";tab:true;lit:page===index
                                 onClicked:if(index===2)codePage("");else if(index===1&&!cameraObject)status="Añade una cámara para previsualizar";else page=index}
                         }
                     }
@@ -463,7 +469,7 @@ ApplicationWindow {
                         property bool small:arena.width<715
                         property var modes:["Sombreado","Alambre","Color base","Normales","Metal","Rugosidad"]
                         property var names:["2D","Luces","Audio","Efectos","Rejilla","Gizmos","Colisiones","Estadísticas","Captura"]
-                        property var states:[win.flat,lights,sound,win.effects,showGrid,gizmos,collisions,stats,false]
+                        property var toggles:[win.flat,lights,sound,win.effects,showGrid,gizmos,collisions,stats,false]
                         function toggle(i){
                             switch(i){
                             case 0:win.flat=!win.flat;break
@@ -481,13 +487,13 @@ ApplicationWindow {
                         Tool {text:"Vista  ▾";flat:true;onClicked:toolbar.views(this)}
                         Repeater {
                             model:sceneTools.small?0:9
-                            Tool {required property int index;symbol:["","sun","audio","star","grid","move","cube","pulse","camera"][index];text:index===0?"2D":"";flat:true;lit:sceneTools.states[index];hint:sceneTools.names[index];onClicked:sceneTools.toggle(index)}
+                            Tool {required property int index;symbol:["","sun","audio","star","grid","move","cube","pulse","camera"][index];text:index===0?"2D":"";flat:true;lit:sceneTools.toggles[index];hint:sceneTools.names[index];onClicked:sceneTools.toggle(index)}
                         }
-                        Tool {visible:sceneTools.small;symbol:"more";onClicked:toolbar.show(this,sceneTools.names.map((n,i)=>(sceneTools.states[i]?"✓  ":"")+n),(_,i)=>sceneTools.toggle(i))}
+                        Tool {visible:sceneTools.small;symbol:"more";onClicked:toolbar.show(this,sceneTools.names.map((n,i)=>(sceneTools.toggles[i]?"✓  ":"")+n),(_,i)=>sceneTools.toggle(i))}
                     }
                   }
                   Rectangle {
-                    visible:editing&&page===2;Layout.fillWidth:true;Layout.fillHeight:true;color:"#242424"
+                    visible:editing&&page===2;Layout.fillWidth:true;Layout.fillHeight:true;color:"#101b2b"
                     ColumnLayout{
                         anchors.fill:parent;anchors.margins:5
                         RowLayout {
@@ -710,7 +716,7 @@ ApplicationWindow {
                 }
               }
               Assets {
-                  id:assets;Layout.fillWidth:true;Layout.preferredHeight:Math.min(dockSize,win.height*.55);visible:editing&&sizes[2]>0
+                  id:assets;Layout.fillWidth:true;Layout.preferredHeight:collapsed?29:Math.min(dockSize,win.height*.55);Layout.maximumHeight:collapsed?29:win.height*.55;visible:editing&&sizes[2]>0
                   MouseArea {anchors.top:parent.top;height:4;width:parent.width;cursorShape:Qt.SplitVCursor
                       onPositionChanged:m=>{if(pressed)dockSize=Math.max(126,Math.min(win.height*.55,win.height-22-mapToItem(win.contentItem,0,m.y).y))}}
               }
@@ -727,7 +733,7 @@ ApplicationWindow {
                     Tool {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:locked?"lock":"unlock";flat:true;hint:"Bloquear selección";lit:locked;onClicked:locked=!locked}
                 }
                 SettingsPanel {anchors.fill:parent;anchors.topMargin:32;anchors.leftMargin:6;anchors.rightMargin:6;visible:side!==0}
-                Inspector {anchors.fill:parent;anchors.topMargin:30;visible:side===0}
+                Inspector {id:inspector;anchors.fill:parent;anchors.topMargin:30;visible:side===0}
             }
         }
         Rectangle {
@@ -754,26 +760,16 @@ ApplicationWindow {
             anchors.fill:parent
             Label {text:gpu;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#91ced5"}
             Label {text:"Antialiasing y sombras"}
-            ComboBox {Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO","Temporal · TAA + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
+            ComboBox {Layout.preferredHeight:26;Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO","Temporal · TAA + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
             Label {text:"Resolución interna   "+Math.round(factor*100)+" %"}
             Slider {Layout.fillWidth:true;from:.5;to:1.5;stepSize:.05;value:factor;onPressedChanged:if(!pressed)setting("escalaNativa",value)}
             CheckBox {text:"Adaptar resolución durante el juego";checked:!!project.adaptativa;onClicked:setting("adaptativa",checked)}
             CheckBox {text:"FSR 1 · EASU + RCAS por debajo del 100 %";checked:!!project.fsrNativo;onClicked:setting("fsrNativo",checked)}
             Heading {text:"INSTANTÁNEA VULKAN RTX";visible:!playing}
-            ComboBox {id:rtMode;visible:!playing;Layout.fillWidth:true;model:motor.modes()}
+            ComboBox {Layout.preferredHeight:26;id:rtMode;visible:!playing;Layout.fillWidth:true;model:motor.modes()}
             Tool {visible:!playing;text:"Abrir vista RTX";Layout.fillWidth:true;onClicked:{
                 graphics.close();motor.raytrace(project,cam.sceneTransform,cam.fieldOfView,rtMode.currentIndex)
             }}
-        }
-    }
-    Dialog {
-        id:scriptDialog;title:"Script por objeto · JavaScript";modal:true;anchors.centerIn:parent;width:620;height:420
-        standardButtons:Dialog.Save|Dialog.Cancel
-        onAccepted:setProp("codigoNativo",script.text)
-        ColumnLayout {
-            anchors.fill:parent
-            Label {text:"Ejemplo: if (api.accion('usar')) objeto.rot[1] += dt"}
-            ScrollView {Layout.fillWidth:true;Layout.fillHeight:true;TextArea {id:script;font.family:"monospace";selectByMouse:true}}
         }
     }
     Dialog {
@@ -795,9 +791,9 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill:parent
             Label {text:"Acción existente o nueva"}
-            ComboBox {id:action;Layout.fillWidth:true;editable:true;model:Object.keys(Object.assign({},bindings,project.entrada?.acciones,inputDialog.local?obj?.acciones:{}));onActivated:inputDialog.refresh()}
+            ComboBox {Layout.preferredHeight:26;id:action;Layout.fillWidth:true;editable:true;model:Object.keys(Object.assign({},bindings,project.entrada?.acciones,inputDialog.local?obj?.acciones:{}));onActivated:inputDialog.refresh()}
             Label {text:"Pulsa una tecla (A–Z, 0–9, espacio, Mayús o flechas)"}
-            TextField {id:key;Layout.fillWidth:true;readOnly:true;Keys.onPressed:e=>{text=code(e.key);e.accepted=true}}
+            Entry {id:key;Layout.fillWidth:true;readOnly:true;Keys.onPressed:e=>{text=code(e.key);e.accepted=true}}
             Label {text:"Botón del mando · −1 desactiva"}
             SpinBox {id:button;from:-1;to:15}
         }
@@ -825,17 +821,26 @@ ApplicationWindow {
             if(step===6){page=0;side=1;section="Iluminación"}
             if(step===7){section="Render";tool=2}
             if(step===8){side=0;tool=3;flat=true}
-            if(step===9){flat=false;tool=1;selected=-1;extra=[];dirty=false;console.log("Paneles comprobados",items.length);stop()}
+            if(step===9&&obj){
+                const x=obj.x
+                inspector.applyTransform({x:x+1,y:obj.y,z:obj.z})
+                if(obj.x!==x+1){Qt.exit(14);return}
+                undo();assets.collapsed=true
+            }
+            if(step===10){assets.collapsed=false;toolbar.openGroup(toolbar,"Ventana")}
+            if(step===11){toolbar.closeMenus();flat=false;tool=1;selected=-1;extra=[];dirty=false;console.log("Paneles comprobados",items.length);stop()}
             step++
         }
     }
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
-        onTriggered:{selected=items.findIndex(o=>o.nombre==="Cube029_7");if(selected<0)selected=0;bottom=2
+        onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
+            if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
     }
     Component.onCompleted: {
         if(rutaInicial)load(rutaInicial)
+        if(editing&&!prueba&&!uiTest)restoreWorkspace()
         if(soloJuego) {run();if(!playing)Qt.exit(4)}
         else if(prueba){
             add("Suelo");add("Jugador");add("Cámara");add("Esfera");setProp("x",3)

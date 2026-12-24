@@ -5,6 +5,9 @@ import QtQuick.Layouts
 Rectangle {
     id:dock;color:"#121d2d";clip:true
     property int clipIndex:0
+    property bool collapsed:false
+    onCollapsedChanged:if(collapsed)restore()
+    Connections {target:win;function onBottomChanged(){dock.collapsed=false}}
     property var track:obj?.anims?.[clipIndex]||null
     property real time:0
     property bool preview:false
@@ -81,18 +84,19 @@ Rectangle {
             Layout.fillWidth:true;height:29;color:"#101b2b"
             Row {Repeater {
                 model:["Proyecto","Consola","Rendimiento","Animator"]
-                BarButton {required property int index;required property string modelData;symbol:["folder","console","pulse","key"][index];text:modelData;tab:true;lit:win.bottom===index;onClicked:win.bottom=index}
+                BarButton {required property int index;required property string modelData;symbol:["folder","console","pulse","key"][index];text:modelData;tab:true;lit:win.bottom===index;onClicked:{dock.collapsed=false;win.bottom=index}}
             }}
+            BarButton {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:"down";rotation:dock.collapsed?180:0;flat:true;hint:dock.collapsed?"Expandir panel":"Contraer panel";onClicked:dock.collapsed=!dock.collapsed}
         }
         RowLayout{
-            visible:win.bottom===0;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
+            visible:win.bottom===0&&!dock.collapsed;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
             BarButton{symbol:"plus";text:"Crear";onClicked:toolbar.show(this,["Carpeta","Script"],k=>dock.create(k))}
             BarButton{symbol:"upload";text:"Importar";onClicked:toolbar.execute("Archivo","Importar archivos…")}
             Entry{id:filter;placeholderText:"Buscar en el proyecto";Layout.fillWidth:true;Layout.preferredHeight:22}
             Slider{id:zoom;from:58;to:140;value:68;Layout.preferredWidth:100}
         }
         RowLayout{
-            visible:win.bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
+            visible:win.bottom===0&&!dock.collapsed;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
             Rectangle{
                 color:"#151f30";Layout.preferredWidth:Math.min(win.width*.32,leftSize);Layout.fillHeight:true
                 ListView{
@@ -152,15 +156,52 @@ Rectangle {
             }
         }
         ScrollView{
-            visible:win.bottom===1;Layout.fillWidth:true;Layout.fillHeight:true
+            visible:win.bottom===1&&!dock.collapsed;Layout.fillWidth:true;Layout.fillHeight:true
             TextArea{readOnly:true;text:consoleText;selectByMouse:true;font.family:"monospace";wrapMode:TextEdit.Wrap}
         }
-        Label{
-            visible:win.bottom===2;Layout.fillHeight:true;Layout.fillWidth:true;padding:14;font.family:"monospace";lineHeight:1.55
-            text:gpu+"\n"+view.renderStats.fps+" FPS   ·   "+view.renderStats.frameTime.toFixed(2)+" ms\nResolución: "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+"    ·    "+(fsr?"FSR 1":"Vulkan")+"\nObjetos: "+items.length+"    ·    Llamadas de dibujo: "+view.renderStats.drawCallCount
+        ColumnLayout {
+            visible:win.bottom===2&&!dock.collapsed;Layout.fillHeight:true;Layout.fillWidth:true;Layout.margins:10
+            RowLayout {
+                Glyph{name:"pulse";ink:"#57dfbf"}
+                Label{text:gpu;Layout.fillWidth:true;elide:Text.ElideRight;color:"#aabbd2"}
+                BarButton {symbol:"controls";text:"Gráficos";onClicked:graphics.open()}
+            }
+            RowLayout {
+                Layout.fillWidth:true;Layout.fillHeight:true;spacing:16
+                Repeater {
+                    model:["FPS","Fotograma","Resolución","Objetos","Dibujos"]
+                    Column {
+                        required property int index;required property string modelData
+                        spacing:3;visible:index!==4||view.renderStats.drawCallCount>0
+                        Label{text:modelData;color:"#92a5bf";font.pixelSize:11}
+                        Label {
+                            text:[view.renderStats.fps||"—",view.renderStats.frameTime.toFixed(2)+" ms",view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":""),items.length,view.renderStats.drawCallCount][index]
+                            font.pixelSize:16;font.weight:Font.DemiBold;color:index===0?"#62ebcb":"#dce7f7"
+                        }
+                    }
+                }
+                Canvas {
+                    id:plot;Layout.fillWidth:true;Layout.fillHeight:true;visible:dock.width>730
+                    property var samples:[]
+                    Timer {
+                        running:plot.visible&&editing;interval:250;repeat:true
+                        onTriggered:{plot.samples=plot.samples.slice(-119).concat([view.renderStats.fps]);plot.requestPaint()}
+                    }
+                    onPaint:{
+                        let c=getContext("2d");c.reset()
+                        let high=Math.max(60,...samples)*1.1
+                        c.strokeStyle="#263950";c.lineWidth=1;c.beginPath()
+                        for(let i=1;i<=4;i++){c.moveTo(0,i*height/4);c.lineTo(width,i*height/4)}
+                        c.stroke();c.strokeStyle="#58debc";c.lineWidth=1.6;c.beginPath()
+                        samples.forEach((v,i)=>{let x=width*(1-(samples.length-i-1)/119),y=(height-2)*(1-v/high);if(i)c.lineTo(x,y);else c.moveTo(x,y)})
+                        c.stroke()
+                    }
+                    Label {text:"FPS   /   30 s";font.pixelSize:10;color:"#8aa1be";anchors.right:parent.right;anchors.bottom:parent.bottom}
+                }
+            }
         }
         ColumnLayout {
-            visible:win.bottom===3;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:9
+            visible:win.bottom===3&&!dock.collapsed;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:8
             Label{text:obj?"Animación de transformación · "+obj.nombre:"Selecciona un objeto para animar"}
             RowLayout {
                 enabled:!!obj
@@ -168,18 +209,24 @@ Rectangle {
                     let name=motor.input("Nombre de la animación","Animación "+((obj.anims||[]).length+1))
                     if(name){let a=(obj.anims||[]).concat([{nombre:name,duracion:2,modo:"bucle",inicio:"jugar",claves:[]}]);setProp("anims",a);dock.clipIndex=a.length-1;dock.key()}
                 }}
-                ComboBox{Layout.preferredWidth:150;model:(obj?.anims||[]).map(c=>c.nombre);currentIndex:dock.clipIndex;onActivated:dock.clipIndex=currentIndex}
+                ComboBox{Layout.preferredWidth:135;Layout.preferredHeight:24;model:(obj?.anims||[]).map(c=>c.nombre);currentIndex:dock.clipIndex;onActivated:{dock.restore();dock.time=0;dock.clipIndex=currentIndex}}
                 BarButton{text:"◆ Guardar clave";enabled:!!dock.track;onClicked:dock.key()}
                 BarButton{text:dock.preview?"■ Detener":"▷ Reproducir";enabled:!!dock.track;onClicked:{dock.preview=!dock.preview;if(!dock.preview)nodes.objectAt(selected).reset()}}
                 BarButton{text:"Duración";enabled:!!dock.track;onClicked:{let t=Number(motor.input("Duración en segundos",String(dock.track.duracion)));if(t>0)dock.change({duracion:t})}}
+                BarButton{symbol:"more";hint:"Modo y claves";enabled:!!dock.track;onClicked:toolbar.show(this,["Bucle","Una vez","Vaivén","Eliminar clave actual"],(_,i)=>{
+                    dock.restore()
+                    if(i===3)dock.change({claves:dock.track.claves.filter(k=>Math.abs(k.t-dock.time)>.005)})
+                    else dock.change({modo:["bucle","una","vaiven"][i]})
+                })}
             }
             RowLayout {
                 Label{text:dock.time.toFixed(2)+" s"}
                 Slider{Layout.fillWidth:true;enabled:!!dock.track;from:0;to:dock.track?.duracion||2;value:dock.time;onMoved:{dock.time=value;dock.sample(selected,dock.track,value)}}
             }
-            Row{
-                spacing:4
-                Repeater{model:dock.track?.claves||[];BarButton{required property var modelData;text:"◆ "+modelData.t.toFixed(2);onClicked:{dock.time=modelData.t;dock.sample(selected,dock.track,dock.time)}}}
+            ListView {
+                Layout.fillWidth:true;Layout.preferredHeight:26;clip:true;spacing:4;orientation:ListView.Horizontal
+                model:dock.track?.claves||[]
+                delegate:BarButton{required property var modelData;symbol:"key";lit:Math.abs(dock.time-modelData.t)<.005;text:modelData.t.toFixed(2);onClicked:{dock.time=modelData.t;dock.sample(selected,dock.track,dock.time)}}
             }
             Item{Layout.fillHeight:true}
         }
