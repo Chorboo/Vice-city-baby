@@ -6,7 +6,7 @@ Rectangle {
     id:bar
     color:"#141f30"
     property var library:motor.templates()
-    property var templates:library.categorias.reduce((a,g)=>a.concat(g[1]),[]).filter(n=>n!=="Generador de bolas")
+    property var templates:library.categorias.reduce((a,g)=>a.concat(g[1]),[]).concat(["Enemigo","NPC"]).filter(n=>n!=="Generador de bolas")
     property var sections:["Jugador","Cámara","Entrada","Mundo","Físicas","Jugabilidad","Iluminación","Cielo","Niebla","Gráficos","Render","Rendimiento","Audio","Interfaz","Depuración"]
     property var actions:({
         "Archivo":["Nuevo proyecto","Nueva escena","Abrir proyecto…","Proyectos","Abrir carpeta","Guardar","Guardar como…","Importar archivos…","Importar Blender","Importar animaciones JSON","Exportar animaciones JSON","Exportar juego Linux…","Captura"],
@@ -42,7 +42,7 @@ Rectangle {
         })
     }
     function make(k){
-        if(["Jugador","Cámara","Suelo"].includes(k)){add(k);return}
+        if(["Jugador","Cámara","Suelo","Enemigo","NPC"].includes(k)){add(k);return}
         let list=library.plantillas[k]
         if(!list)return
         let a=items.slice()
@@ -50,6 +50,7 @@ Rectangle {
             forma:"caja",solido:true,activo:true,visible:true,velocidad:2,fuerza:13,dano:30,alcance:12,puntos:1,props:{}},v))
         editCopy(a);selected=a.length-1
         if(k==="Emisor de sonido")win.status="Importa un audio y haz doble clic en él para asignarlo."
+        if(k==="Enemigo"||k==="NPC")win.status=k+": selecciónalo y pulsa Asignar modelo para elegir su personaje."
     }
     function views(anchor){
         show(anchor,["Perspectiva","Frontal","Superior","Derecha","Encuadrar selección"],(k,i)=>{

@@ -195,7 +195,14 @@ ScrollView {
                 BarButton {visible:!!obj?.rotulo;text:"Texto del rótulo";onClicked:setProp("rotulo",Object.assign({},obj.rotulo,{texto:motor.input("Texto",obj.rotulo.texto)}))}
             }
             Section {
-                title:"Acciones y código";symbol:"code"
+                title:"Personaje y acciones";symbol:"code"
+                BarButton {symbol:"upload";text:"Asignar modelo";Layout.fillWidth:true;onClicked:win.assignModel()}
+                RowLayout {
+                    Label{text:"Rol";Layout.fillWidth:true;color:"#9fadc4"}
+                    BarButton{text:"Jugador";lit:obj?.tipo==="jugador";onClicked:setProp("tipo","jugador")}
+                    BarButton{text:"Enemigo";lit:obj?.tipo==="enemigo";onClicked:setProp("tipo","enemigo")}
+                    BarButton{text:"NPC";lit:obj?.tipo==="npc";onClicked:setProp("tipo","npc")}
+                }
                 RowLayout {
                     BarButton {text:"Acciones";Layout.fillWidth:true;onClicked:toolbar.execute("Componente","Acciones del objeto")}
                     BarButton {text:"Editar script";Layout.fillWidth:true;onClicked:codePage("")}

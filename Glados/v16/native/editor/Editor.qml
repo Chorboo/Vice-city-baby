@@ -342,6 +342,19 @@ ApplicationWindow {
         })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
+        switchActor(controlled)
+    }
+    function switchActor(n){
+        if(!playing||!actors.length)return
+        controlled=((n%actors.length)+actors.length)%actors.length
+        player=actors[controlled].index
+        const o=items[player],node=nodes.objectAt(player)
+        motor.setPlayer(o)
+        if(node){
+            focusPoint=node.position.times(.01)
+            yaw=node.eulerRotation.y;pitch=Math.max(-85,Math.min(85,node.eulerRotation.x))
+        }
+        status="Controlando: "+(o.nombre||"Personaje")
     }
     function code(k){
         if(k===Qt.Key_Space)return "Space"
@@ -363,10 +376,16 @@ ApplicationWindow {
             if(c==="girar"||c==="moneda")n.eulerRotation.y+=dt*(o.velocidad||2)*57.29578
             if(c==="moneda"&&near){n.visible=false;score+=o.puntos||1}
             if(c==="curacion"&&near){n.visible=false;health=Math.min(project.jugador?.vida??100,health+(o.dano||30))}
-            if((c==="enemigo"||c==="peligro")&&near)health-=dt*(o.dano||30)
-            if(c==="enemigo"&&player>=0){
-                delta.y=0
-                if(delta.length()>.6&&delta.length()<(o.alcance||12))n.position=n.position.plus(delta.normalized().times(dt*100*(o.velocidad||2)))
+            if((c==="peligro"||(c==="enemigo"&&o.tipo!=="enemigo"))&&near)health-=dt*(o.dano||30)
+            if(c==="enemigo"&&o.tipo==="enemigo"&&actors.length>1){
+                let target=actors[(controlled+1)%actors.length],t=items[target.index]
+                delta=Qt.vector3d(t.x,t.y,t.z).minus(pos);delta.y=0
+                if(delta.length()>.8&&delta.length()<(o.alcance||12)){
+                    n.position=n.position.plus(delta.normalized().times(dt*100*(o.velocidad||2)))
+                    if(o.modelo)n.eulerRotation.y=Math.atan2(-delta.x,-delta.z)*57.29578
+                    if(o.solido&&!o.dinamico)motor.moveCollider(i,n.position.times(.01))
+                }
+                if(delta.length()<1.1&&near)health-=dt*(o.dano||30)
             }
             if(c==="trampolin"&&enter)motor.jump(o.fuerza||13)
             if(c==="acelerador"&&near)boost=playTime+1
@@ -461,6 +480,8 @@ ApplicationWindow {
     Shortcut {sequence:"Ctrl+X";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Cortar")}
     Shortcut {sequence:"Ctrl+A";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Seleccionar todo")}
     Shortcut {sequence:"F";enabled:editing&&arena.activeFocus;onActivated:frameObject()}
+    Shortcut {sequence:"Tab";enabled:playing;onActivated:switchActor(controlled+1)}
+    Shortcut {sequence:"Backtab";enabled:playing;onActivated:switchActor(controlled-1)}
     Shortcut {sequence:"F5";enabled:!soloJuego;onActivated:run()}
     Shortcut {sequence:"Esc";enabled:playing;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
     ColumnLayout {
@@ -729,7 +750,17 @@ ApplicationWindow {
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
                 Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos}
-                Label {visible:playing&&interactive.length>0;anchors.top:parent.top;anchors.right:parent.right;anchors.margins:15;text:"Vida "+Math.ceil(health)+"   ·   Puntos "+score;font.pixelSize:16;color:"white"}
+                Rectangle {
+                    visible:playing&&actors.length>1;anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter
+                    anchors.topMargin:8;color:"#0e1a2a";radius:5;border.color:"#2c465e"
+                    Row {anchors.margins:5;spacing:4;Repeater {
+                        model:actors
+                        BarButton {required property var modelData;required property int index
+                            text:items[modelData.index]?.nombre||"Personaje";symbol:index===controlled?"play":"";lit:index===controlled
+                            onClicked:switchActor(index)}
+                    }}
+                }
+                Label {visible:playing;anchors.top:parent.top;anchors.right:parent.right;anchors.margins:15;text:"Vida "+Math.ceil(health)+"   ·   Puntos "+score+(actors.length>1?"   ·   Tab cambia personaje":"");font.pixelSize:14;color:"white"}
                 Label {anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;visible:stats&&!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"white"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
@@ -865,6 +896,7 @@ ApplicationWindow {
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
         onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
+            if(Qt.application.arguments.includes("--play")){run();switchActor(controlled+1);switchActor(controlled-1);console.log("Control activo:",items[player].nombre,"actores",actors.length);run()}
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}

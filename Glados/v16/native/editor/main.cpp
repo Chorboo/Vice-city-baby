@@ -373,14 +373,12 @@ public:
         return result;
     }
     Q_INVOKABLE void stop(){
-        selectedCharacter=-1;
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
         bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
     Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
     Q_INVOKABLE void setPlayer(QVariantMap o){
         colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());
-        selectedCharacter=-1;
     }
     Q_INVOKABLE void jump(float power){impulso(power);}
     Q_INVOKABLE void moveCollider(int index,QVector3D p){
