@@ -626,7 +626,7 @@ ApplicationWindow {
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
-                        glowEnabled:win.effects&&!!project.efectos?.bloom
+                        glowEnabled:win.effects&&!colliderEdit&&!!project.efectos?.bloom
                         glowStrength:Math.min(2,(project.efectos?.fuerza??.25)*2.8)
                         glowBlendMode:ExtendedSceneEnvironment.Additive
                         glowLevel:31;glowIntensity:.28
@@ -690,6 +690,7 @@ ApplicationWindow {
                             property bool custom:!spec.modelo&&!!spec.forma&&!["caja","cilindro","cono","esfera","vacio"].includes(spec.forma)
                             property var part:split?motor.mesh(spec.modelo,spec.pieza,meshRoot):custom?motor.mesh(":/forms/"+spec.forma,0,meshRoot):null
                             property bool layerOff:editing&&win.layers.includes(spec.capa||"Default")
+                            property bool layerOn:!layerOff
                             onLayerOffChanged:reset()
                             property int objectIndex:index
                             property bool marker:spec.tipo==="camara"
@@ -748,7 +749,7 @@ ApplicationWindow {
                             }
                             ColliderView {
                                 spec:entity.spec;index:entity.index
-                                visible:!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))&&(win.layers.length===0||!win.layers.includes(spec.capa))
+                                visible:!!entity.layerOn&&!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){

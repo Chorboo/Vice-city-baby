@@ -16,9 +16,10 @@ Node {
     property var live:debug?win.colliderShapes.find(b=>Math.abs(b.x/100-(spec.x+(b.ox||0)))<.04
                                                      &&Math.abs(b.z/100-(spec.z+(b.oz||0)))<.04):null
     property var shown:live||box
+    property bool huge:(shown.w*shown.h*shown.d)>8000
     property bool custom:kind==="esfera"||kind==="cilindro"||kind==="cono"
     property color wireColor:colliderSelected?"#ffe26b":trig?"#ffb454":dyn?"#ff6e8c":"#4be6b4"
-    property real thickness:colliderSelected?3.2:1.8
+    property real thickness:colliderSelected?2.6:1.2
 
     position:Qt.vector3d((spec.x||0)*100+(shown.x||shown.ox||0)*100,
                          (spec.y||0)*100+(shown.y||shown.oy||0)*100,
@@ -26,18 +27,7 @@ Node {
     eulerRotation:Qt.vector3d((shown.rx||0)*57.29578,(shown.ry||0)*57.29578,(shown.rz||0)*57.29578)
     visible:active
 
-    Model {
-        id:fill;source:({esfera:"#Sphere",cilindro:"#Cylinder",cono:"#Cone"})[root.kind]||"#Cube"
-        scale:Qt.vector3d(root.shown.w,root.shown.h,root.shown.d).times(100)
-        materials:DefaultMaterial{
-            diffuseColor:root.wireColor
-            opacity:root.colliderSelected?.08:.01
-            lighting:DefaultMaterial.NoLighting
-            cullMode:Material.NoCulling
-        }
-    }
-    // Bordes individuales: doce aristas de la caja, sin afectar al resto de la escena.
-    Node {visible:root.active&&!root.custom
+    Node {visible:root.active&&!root.custom&&!root.huge
         Repeater3D {
             model:["x","y","z"]
             delegate:Node {
@@ -59,7 +49,7 @@ Node {
                         rotation:axis.zAxis?Qt.vector3d(0,0,0):axis.yAxis?Qt.vector3d(90,0,0):Qt.vector3d(0,0,90)
                         Model {
                             source:"#Cube";scale:Qt.vector3d(root.thickness,len,root.thickness)
-                            materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.24;lighting:DefaultMaterial.NoLighting}
+                            materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.55;lighting:DefaultMaterial.NoLighting}
                         }
                     }
                 }
