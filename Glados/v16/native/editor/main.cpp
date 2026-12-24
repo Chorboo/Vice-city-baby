@@ -49,6 +49,8 @@ void moverCuerpo(int,float,float,float);
 void impulso(float);
 void mundo(float,float);
 void capsula(float,float,float);
+void cajaPersonaje(float,float,float,float);
+void mostrarCuerpo(int,int);
 void paso(float,float,int,float);
 float posX(); float posY(); float posZ();
 float cx(int); float cy(int); float cz(int);
@@ -97,6 +99,14 @@ class Motor : public QObject {
     QHash<int,int> dynamic, colliders;
     QHash<int,QVector3D> offsets;
     int playerIndex=-1;
+    struct Controller {
+        QVector3D size, feet;
+        int layer=1, mask=0xffff;
+        bool custom=false;
+    };
+    Controller defaults, playerBody;
+    QHash<int,Controller> actorBoxes;
+    float stepHeight=.45f;
     QJSEngine js;
     QNetworkAccessManager network;
     struct Script { int index; QJSValue fn, object; };
@@ -410,11 +420,29 @@ public:
     }
     Q_INVOKABLE void stop(){
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
-        bodies.clear();offsets.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
+        bodies.clear();offsets.clear();dynamic.clear();colliders.clear();scripts.clear();actorBoxes.clear();playerIndex=-1;reiniciar();
     }
-    Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
-    Q_INVOKABLE void setPlayer(QVariantMap o){
-        colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());
+    QVector3D actorPosition() const {return QVector3D(posX(),posY(),posZ())-playerBody.feet;}
+    void placeActor(QVector3D p){
+        p+=playerBody.feet;
+        colocar(p.x(),p.y(),p.z());
+    }
+    Q_INVOKABLE void respawn(QVariantMap o){placeActor({o["x"].toFloat(),o["y"].toFloat(),o["z"].toFloat()});}
+    Q_INVOKABLE void setPlayer(int index,QVector3D position){
+        // El controlador sustituye al cuerpo del actor activo. Al cambiar,
+        // devolver el anterior al mundo en su última posición.
+        if(colliders.contains(playerIndex)){
+            moveCollider(playerIndex,actorPosition());
+            mostrarCuerpo(colliders[playerIndex],true);
+        }
+        playerIndex=index;
+        playerBody=actorBoxes.value(index,defaults);
+        if(colliders.contains(index))mostrarCuerpo(colliders[index],false);
+        const auto size=playerBody.size;
+        if(playerBody.custom)cajaPersonaje(size.x(),size.y(),size.z(),stepHeight);
+        else capsula(size.x()/2,size.y(),stepHeight);
+        personajeCapas(playerBody.layer,playerBody.mask);
+        placeActor(position);
     }
     Q_INVOKABLE void jump(float power){impulso(power);}
     Q_INVOKABLE void moveCollider(int index,QVector3D p){
@@ -487,8 +515,11 @@ public:
         stop();
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
-        capsula(settings.value("radio",.35).toFloat(),settings.value("altoCuerpo",2).toFloat(),settings.value("escalon",.45).toFloat());
-        personajeCapas(1<<(std::clamp(settings.value("capa",1).toInt(),1,16)-1),settings.value("mascara",0xffff).toInt());
+        float width=2*settings.value("radio",.35).toFloat();
+        stepHeight=settings.value("escalon",.45).toFloat();
+        defaults={{width,settings.value("altoCuerpo",2).toFloat(),width},{0,-1,0},
+            1<<(std::clamp(settings.value("capa",1).toInt(),1,16)-1),settings.value("mascara",0xffff).toInt(),false};
+        setPlayer(-1,{0,1,0});
 
         int i=-1;
         for(auto v:scene["objetos"].toList()){
@@ -498,10 +529,11 @@ public:
             auto type=o["tipo"].toString();
             float x=o["x"].toFloat(),y=o["y"].toFloat(),z=o["z"].toFloat();
             const auto col=o["colision"].toMap();
-            bool solido=col.value("solido",o.value("solido",true)).toBool();
-            bool dyn=col.value("dinamico",o["dinamico"]).toBool();
-            if(type=="jugador"){playerIndex=i;colocar(x,y-1,z);}
-            else if(type!="camara"&&o["forma"]!="vacio"&&col.value("activa",true).toBool()
+            bool actor=type=="jugador"||type=="enemigo"||type=="npc";
+            bool actorBox=actor&&col["forma"]=="caja"&&!col["trigger"].toBool();
+            bool solido=col.value("solido",o.value("solido",!actor)).toBool();
+            bool dyn=!actorBox&&col.value("dinamico",o["dinamico"]).toBool();
+            if(type!="camara"&&(type!="jugador"||actorBox)&&(actorBox||o["forma"]!="vacio")&&col.value("activa",true).toBool()
                     &&(solido||dyn||col["trigger"].toBool())){
                 int id=crear();
                 if(id<0){emit notice("Máximo de cuerpos superado");stop();return false;}
@@ -523,13 +555,28 @@ public:
                 int shape=shapeName=="esfera"?1:shapeName=="cilindro"?2:shapeName=="cono"?3:shapeName=="malla"?4:0;
                 auto offset=shape==4?QVector3D():rotation.rotatedVector(vector(col["pos"]));
                 offsets[id]=offset;
-                cuerpoOpciones(id,1<<(std::clamp(col.value("capa",1).toInt(),1,16)-1),col.value("mascara",0xffff).toInt(),
+                int layer=col.contains("capa")?1<<(std::clamp(col["capa"].toInt(),1,16)-1):(actorBox?defaults.layer:1);
+                int mask=col.value("mascara",actorBox?defaults.mask:0xffff).toInt();
+                if(actorBox){
+                    // El controlador se mantiene vertical. Proyectar los tres
+                    // semiejes en el mundo conserva centro, ancho y fondo.
+                    QVector3D size;
+                    const QString keys[]={"ancho","alto","fondo"};
+                    for(int axis=0;axis<3;++axis){
+                        QVector3D v;
+                        v[axis]=std::max(.001f,col.value(keys[axis],o.value(keys[axis],1)).toFloat());
+                        v=orientation.rotatedVector(v);
+                        for(int k=0;k<3;++k)size[k]+=std::abs(v[k]);
+                    }
+                    actorBoxes[i]={size,offset-QVector3D(0,size.y()/2,0),layer,mask,true};
+                }
+                cuerpoOpciones(id,layer,mask,
                     col.value("trigger",false).toBool(),col.value("visible",true).toBool(),
                     offset.x(),offset.y(),offset.z(),angles.x(),-angles.y(),angles.z(),shape);
                 auto vel=col["velocidad"].toList();
                 if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
                 if(dyn)dynamic[i]=id;
-                bool tilted=shape==0&&(std::abs(angles.x())>.00001f||std::abs(angles.z())>.00001f);
+                bool tilted=!actorBox&&shape==0&&(std::abs(angles.x())>.00001f||std::abs(angles.z())>.00001f);
                 if(!dyn&&(shape==4||tilted)){
                     QVector<float> mesh;
                     auto spec=o;
@@ -575,7 +622,8 @@ public:
         if(!std::isfinite(vx+vz+dt))return {};
         paso(std::clamp(vx,-100.,100.),std::clamp(vz,-100.,100.),jump,dt);
         QVariantList out;
-        out<<QVariant(QVariantList{-1,posX(),posY()+1,posZ()});
+        const auto actor=actorPosition();
+        out<<QVariant(QVariantList{-1,actor.x(),actor.y(),actor.z()});
         for(auto it=dynamic.begin();it!=dynamic.end();++it)
             out<<QVariant(QVariantList{it.key(),cx(it.value())-offsets.value(it.value()).x(),cy(it.value())-offsets.value(it.value()).y(),cz(it.value())-offsets.value(it.value()).z()});
         for(auto &s:scripts){
@@ -590,9 +638,9 @@ public:
             if(s.index==playerIndex || dynamic.contains(s.index)){
                 bool person=s.index==playerIndex;
                 int id=dynamic.value(s.index);
-                s.object.setProperty("x",person?posX():cx(id)-offsets.value(id).x());
-                s.object.setProperty("y",person?posY()+1:cy(id)-offsets.value(id).y());
-                s.object.setProperty("z",person?posZ():cz(id)-offsets.value(id).z());
+                s.object.setProperty("x",person?actor.x():cx(id)-offsets.value(id).x());
+                s.object.setProperty("y",person?actor.y():cy(id)-offsets.value(id).y());
+                s.object.setProperty("z",person?actor.z():cz(id)-offsets.value(id).z());
             }
             auto position=[&]{return QVector3D(s.object.property("x").toNumber(),s.object.property("y").toNumber(),s.object.property("z").toNumber());};
             const auto before=position();
@@ -601,7 +649,7 @@ public:
             const auto p=position();
             if(!std::isfinite(p.lengthSquared())){emit notice("Coordenadas inválidas en script");s.fn=QJSValue();continue;}
             if(p!=before){
-                if(s.index==playerIndex)colocar(p.x(),p.y()-1,p.z());
+                if(s.index==playerIndex)placeActor(p);
                 else moveCollider(s.index,p);
             }
             auto o=s.object;

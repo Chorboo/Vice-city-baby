@@ -69,7 +69,8 @@ ApplicationWindow {
     function collisionShape(o){
         return colData(o)?.forma||(o?.colision==="malla"||(o?.modelo&&!(o.pieza>=0))?"malla":"caja")
     }
-    function eligible(o){return !!o&&o.forma!=="vacio"&&!["camara","jugador","enemigo","npc"].includes(o.tipo)}
+    function isActor(o){return ["jugador","enemigo","npc"].includes(o?.tipo)}
+    function eligible(o){return !!o&&o.tipo!=="camara"&&(isActor(o)||o.forma!=="vacio")}
     property var childMap:{
         let map=new Map()
         items.forEach((o,i)=>{if(o.padre){if(!map.has(o.padre))map.set(o.padre,[]);map.get(o.padre).push(i)}})
@@ -78,7 +79,7 @@ ApplicationWindow {
     function hasChildren(i){return childMap.has(items[i]?.uid)}
     function collisionHas(o){
         let c=colData(o)
-        return !!o&&o.forma!=="vacio"&&o.tipo!=="camara"&&o.tipo!=="jugador"&&o.activo!==false&&c?.activa!==false&&!!(c?.trigger||(c?.solido??o.solido??true)||(c?.dinamico??o.dinamico))
+        return eligible(o)&&o.activo!==false&&c?.activa!==false&&!!(c?.trigger||(c?.solido??o.solido??!isActor(o))||(c?.dinamico??o.dinamico))
     }
     function targets(indices){
         let queue=indices.slice(),seen=new Set(),parts=[],groups=[]
@@ -86,6 +87,8 @@ ApplicationWindow {
             let i=queue[k],o=items[i]
             if(!o||seen.has(i))continue
             seen.add(i)
+            // Una selección explícita afecta al actor, nunca a su esqueleto.
+            if(isActor(o)){if(indices.includes(i))parts.push(i);continue}
             if(hasChildren(i))queue.push(...childMap.get(o.uid))
             if(o.forma==="vacio")groups.push(i)
             else if(eligible(o))parts.push(i)
@@ -93,7 +96,7 @@ ApplicationWindow {
         return {parts,groups}
     }
     property var batch:targets(selection)
-    property bool grouped:selection.length>1||obj?.forma==="vacio"
+    property bool grouped:selection.length>1||(obj?.forma==="vacio"&&!isActor(obj))
     property bool boxSelected:!grouped&&collisionHas(obj)&&collisionShape(obj)==="caja"
     property var boxDraft:null
     function colliderBox(o){
@@ -115,11 +118,14 @@ ApplicationWindow {
         let boxes=0,meshes=0
         for(let i of set.parts){
             const o=items[i],prev=colData(o)||{},remove=kind==="none"
-            const mesh=kind==="malla"&&!!o.modelo&&!(prev.dinamico??o.dinamico)
+            const mesh=kind==="malla"&&!isActor(o)&&!!o.modelo&&!(prev.dinamico??o.dinamico)
             const c=Object.assign({},prev,{activa:!remove,solido:!remove,forma:mesh?"malla":"caja"})
             if(remove){c.trigger=false;c.dinamico=false}
             else if(mesh){meshes++;for(let k of ["ancho","alto","fondo","pos","rot"])delete c[k]}
-            else {boxes++;Object.assign(c,boxValues(colliderBox(o)))}
+            else {
+                boxes++;Object.assign(c,boxValues(colliderBox(o)))
+                if(isActor(o)){c.trigger=false;c.dinamico=false}
+            }
             list[i]=Object.assign({},o,{solido:!remove,colision:c})
         }
         editCopy(list);colliderEdit=kind==="caja"&&!grouped;collisions=false
@@ -397,7 +403,7 @@ ApplicationWindow {
             focusPoint=Qt.vector3d(p.x,p.y,p.z)
         }else{focusPoint=Qt.vector3d(c.x,c.y,c.z);distance=0}
         locals=[];for(let i=0;i<items.length;i++)if(items[i].acciones)locals.push(i)
-        actors=items.map((o,i)=>({index:i,type:o.tipo||""})).filter(a=>["jugador","enemigo","npc"].includes(a.type))
+        actors=items.map((o,i)=>({index:i,type:o.tipo||""})).filter(a=>isActor(items[a.index])&&items[a.index].activo!==false)
         controlled=Math.max(0,actors.findIndex(a=>a.type==="jugador"))
         playTime=0;animated=[]
         health=project.jugador?.vida??100;score=0;boost=0;checkpoint=items[player]
@@ -415,7 +421,8 @@ ApplicationWindow {
         controlled=((n%actors.length)+actors.length)%actors.length
         player=actors[controlled].index
         const o=items[player],node=nodes.objectAt(player)
-        motor.setPlayer(o)
+        motor.setPlayer(player,node?node.position.times(.01):Qt.vector3d(o.x,o.y,o.z))
+        checkpoint=o
         if(node){
             focusPoint=node.position.times(.01)
             yaw=node.eulerRotation.y;pitch=Math.max(-85,Math.min(85,node.eulerRotation.x))
@@ -433,7 +440,7 @@ ApplicationWindow {
         if(!interactive.length)return
         for(let state of interactive){
             const i=state.index,o=items[i],n=nodes.objectAt(i),c=o.comportamiento
-            if(!n||!n.visible)continue
+            if(!n||!n.visible||i===player)continue
             let pos=n.position.times(.01),delta=focusPoint.minus(pos)
             let near=player>=0&&Math.abs(delta.x)<o.ancho/2+.5&&Math.abs(delta.z)<o.fondo/2+.5&&Math.abs(delta.y)<o.alto/2+1.1
             const enter=near&&!state.near
@@ -444,8 +451,7 @@ ApplicationWindow {
             if(c==="curacion"&&near){n.visible=false;health=Math.min(project.jugador?.vida??100,health+(o.dano||30))}
             if((c==="peligro"||(c==="enemigo"&&o.tipo!=="enemigo"))&&near)health-=dt*(o.dano||30)
             if(c==="enemigo"&&o.tipo==="enemigo"&&actors.length>1){
-                let target=actors[(controlled+1)%actors.length],t=items[target.index]
-                delta=Qt.vector3d(t.x,t.y,t.z).minus(pos);delta.y=0
+                delta.y=0
                 if(delta.length()>.8&&delta.length()<(o.alcance||12)){
                     n.position=n.position.plus(delta.normalized().times(dt*100*(o.velocidad||2)))
                     if(o.modelo)n.eulerRotation.y=Math.atan2(-delta.x,-delta.z)*57.29578

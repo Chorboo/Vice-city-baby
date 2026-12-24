@@ -19,6 +19,8 @@ static float T[MAXT][9];
 static float B[MAXT / 64 + 1][6];       // caja de cada bloque
 static int usados = 0;
 static float R = 0.35f, ALTO = 2.0f, ESCALON = 0.45f;
+static float fondoR = 0.35f;
+static bool conCaja = false;
 static Cuerpo c[MAXC];
 // Bloques conservadores: conservamos el orden de resolución de las colisiones.
 // Los bloques con cuerpos móviles se comprueban siempre.
@@ -90,9 +92,12 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
     // collider's local X/Z plane (the usual Unity BoxCollider case).
     float cs=__builtin_cosf(o.ry), sn=__builtin_sinf(o.ry);
     float lx=dx*cs+dz*sn, lz=-dx*sn+dz*cs;
-    return __builtin_fabsf(lx) < (o.w+w)/2 &&
-        y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2 &&
-        __builtin_fabsf(lz) < (o.d+d)/2;
+    float ac=__builtin_fabsf(cs),as=__builtin_fabsf(sn);
+    return __builtin_fabsf(lx) < (o.w+ac*w+as*d)/2 &&
+        __builtin_fabsf(lz) < (o.d+as*w+ac*d)/2 &&
+        __builtin_fabsf(dx) < (w+ac*o.w+as*o.d)/2 &&
+        __builtin_fabsf(dz) < (d+as*o.w+ac*o.d)/2 &&
+        y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2;
 }
 
 EXPORTAR int crear() {
@@ -145,7 +150,16 @@ EXPORTAR void mallaFin(int i) {
         }
     }
 }
-EXPORTAR void capsula(float radio, float alto, float escalon) { R = radio; ALTO = alto; ESCALON = escalon; }
+EXPORTAR void capsula(float radio, float alto, float escalon) {
+    conCaja=false; R=fondoR=radio; ALTO=alto; ESCALON=escalon;
+}
+EXPORTAR void cajaPersonaje(float ancho,float alto,float fondo,float escalon) {
+    conCaja=true; R=ancho/2; fondoR=fondo/2; ALTO=alto; ESCALON=escalon;
+}
+EXPORTAR void mostrarCuerpo(int id,int visible) {
+    c[id].visible=visible!=0;
+    sectores[id/L].sucio=true;
+}
 
 struct V { float x, y, z; };
 static V operator-(V a, V b) { return { a.x - b.x, a.y - b.y, a.z - b.z }; }
@@ -218,8 +232,44 @@ static float alturaEn(float x, float z, float y0, float y1) {
     return mejor;
 }
 
+// Probar el triángulo contra los ejes de la caja, su normal y los
+// productos cruzados de aristas. Resolver sólo en el plano horizontal.
+static void paredesCaja() {
+    float base=menor(ESCALON,ALTO*.45f), h=(ALTO-base)/2;
+    V mitad={R,h,fondoR};
+    for(int pass=0;pass<2;pass++){
+        V centro={px,py+base+h,pz};
+        cadaTri(centro-mitad,centro+mitad,[&](V a,V b,V d,V n){
+            if(__builtin_fabsf(n.y)>=.6f)return;
+            V p={px,centro.y,pz};
+            a=a-p;b=b-p;d=d-p;
+            float mejor=1e30f;
+            V ajuste={};
+            auto prueba=[&](V e){
+                float len2=dot(e,e);
+                if(len2<1e-12f)return true;
+                float r=R*__builtin_fabsf(e.x)+h*__builtin_fabsf(e.y)+fondoR*__builtin_fabsf(e.z);
+                float x=dot(a,e),y=dot(b,e),z=dot(d,e);
+                float izq=menor(x,menor(y,z))-r,der=mayor(x,mayor(y,z))+r;
+                if(izq>=0||der<=0)return false;
+                float horiz=e.x*e.x+e.z*e.z;
+                if(horiz>len2*1e-6f){
+                    float paso=-izq<der?izq:der;
+                    if(paso*paso<mejor*horiz){mejor=paso*paso/horiz;ajuste=e*(paso/horiz);}
+                }
+                return true;
+            };
+            if(!prueba(n))return;
+            V ejes[]={{1,0,0},{0,1,0},{0,0,1}};
+            for(V eje:ejes)if(!prueba(eje)||!prueba(cruz(eje,b-a))||
+                !prueba(cruz(eje,d-b))||!prueba(cruz(eje,a-d)))return;
+            px+=ajuste.x;pz+=ajuste.z;
+        });
+    }
+}
 // Saca la cápsula de las paredes (lo pisable se resuelve con alturaEn)
 static void paredes() {
+    if(conCaja){paredesCaja();return;}
     float bajo = ESCALON + R, alto = mayor(bajo, ALTO - R);
     for (int vuelta = 0; vuelta < 2; vuelta++)
         for (int e = 0; e < 4; e++) {
@@ -323,9 +373,9 @@ static void moverPersonaje(int eje, float v, float dt) {
     if (v == 0) return;
     p += v * dt;
     for (int j = 0; j < tope; j++) {
-        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
+        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*fondoR)) { j+=L-1; continue; }
         Cuerpo& o = c[j];
-        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o) || o.trigger) continue;
+        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*fondoR, o) || o.trigger) continue;
         float cima = o.y + o.h/2;
         if (suelo && !o.dinamico && cima - py <= ESCALON) { py = cima; continue; }
         float sn=__builtin_sinf(o.ry), cs=__builtin_cosf(o.ry);
@@ -334,15 +384,15 @@ static void moverPersonaje(int eje, float v, float dt) {
             // instead of pushing to the world AABB (which sealed openings).
             float lx=(px-o.x)*cs+(pz-o.z)*sn;
             float lz=-(px-o.x)*sn+(pz-o.z)*cs;
-            float pxn=o.w/2+R-__builtin_fabsf(lx);
-            float pzn=o.d/2+R-__builtin_fabsf(lz);
-            if(pxn<pzn) lx=(lx>=0?1:-1)*(o.w/2+R);
-            else lz=(lz>=0?1:-1)*(o.d/2+R);
+            float limX=o.w/2+R*__builtin_fabsf(cs)+fondoR*__builtin_fabsf(sn);
+            float limZ=o.d/2+R*__builtin_fabsf(sn)+fondoR*__builtin_fabsf(cs);
+            if(limX-__builtin_fabsf(lx)<limZ-__builtin_fabsf(lz))lx=(lx>=0?1:-1)*limX;
+            else lz=(lz>=0?1:-1)*limZ;
             px=o.x+lx*cs-lz*sn;
             pz=o.z+lx*sn+lz*cs;
         } else {
             float centro = eje == 0 ? o.x : o.z, tam = eje == 0 ? o.w : o.d;
-            p = centro - (v > 0 ? 1 : -1) * (tam/2 + R);
+            p = centro - (v > 0 ? 1 : -1) * (tam/2 + (eje==0?R:fondoR));
         }
         if (o.dinamico) (eje == 0 ? o.vx : o.vz) = v / o.masa;  // empujar
     }
@@ -371,8 +421,8 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     py += pvy * dt;
     suelo = false;
     for (int j = 0; j < tope; j++) {
-        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
-        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, c[j]) || c[j].trigger) continue;
+        if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*fondoR)) { j+=L-1; continue; }
+        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*fondoR, c[j]) || c[j].trigger) continue;
         if (pvy < 0) { py = c[j].y + c[j].h/2; suelo = true; }
         else py = c[j].y - c[j].h/2 - ALTO;
         pvy = 0;
@@ -381,7 +431,10 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
         bool anda = pisaba && pvy > G * 0.1f;
         float y0 = anda ? py - 0.3f : py - 0.02f, y1 = antes + (anda ? ESCALON : 0.05f), g = -1e9f;
         float dx[] = { 0, 0.6f, -0.6f, 0, 0 }, dz[] = { 0, 0, 0, 0.6f, -0.6f };
-        for (int k = 0; k < 5; k++) g = mayor(g, alturaEn(px + dx[k] * R, pz + dz[k] * R, y0, y1));
+        if(conCaja){
+            for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)
+                g=mayor(g,alturaEn(px+x*R*.999f,pz+z*fondoR*.999f,y0,y1));
+        }else for (int k = 0; k < 5; k++) g = mayor(g, alturaEn(px + dx[k] * R, pz + dz[k] * R, y0, y1));
         if (g > -1e8f) { py = g; pvy = 0; suelo = true; }
     } else {                                           // techos
         float t = alturaEn(px, pz, antes + ALTO - 0.05f, py + ALTO);
