@@ -217,6 +217,7 @@ public:
         return name;
     }
     Q_INVOKABLE QUrl url(QString name){return QUrl::fromLocalFile(asset(name));}
+    Q_INVOKABLE QString localPath(QString name){return asset(name);}
     Q_INVOKABLE bool exportGame(QVariantMap scene,QString dir){
         if(dir.isEmpty())dir=QFileDialog::getExistingDirectory(nullptr,"Carpeta de destino para Juego-Glados");
         if(dir.isEmpty())return false;

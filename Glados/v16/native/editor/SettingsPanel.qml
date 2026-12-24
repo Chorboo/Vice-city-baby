@@ -13,7 +13,7 @@ Item {
         "Iluminación":[["Brillo solar","","solNativo",1.5],["Sombras","vista","sombras",true],["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],
         "Cielo":[["Color del fondo","vista","fondo","#232b39"]],
         "Niebla":[["Densidad","vista","niebla",0],["Color","vista","nieblaColor","#596575"],["Inicio","vista","nieblaCerca",10],["Fin","vista","nieblaLejos",120]],
-        "Render":[["Bloom","efectos","bloom",false],["Intensidad","efectos","fuerza",.5]],
+        "Render":[["Bloom","efectos","bloom",false],["Intensidad","efectos","fuerza",.5],["Exposición","vista","exposicion",1],["FXAA","efectos","fxaa",false],["Reflejos SSR","efectos","ssr",false],["Iluminación SSGI","efectos","ssgi",false],["Profundidad de campo","efectos","dof",false],["Foco","efectos","dofFoco",18],["Viñeta","efectos","vineta",false],["Contraste","efectos","contraste",1],["Saturación","efectos","saturacion",1]],
         "Rendimiento":[["Resolución adaptable","","adaptativa",false],["FSR 1","","fsrNativo",false]],
         "Audio":[["Volumen general","audio","volumen",1]]
     })

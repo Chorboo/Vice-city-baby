@@ -61,7 +61,7 @@ Rectangle {
         case "Abrir carpeta":motor.reveal();break
         case "Guardar":save(false);break
         case "Guardar como…":save(true);break
-        case "Importar archivos…":if(file||save(false)){motor.importFiles();folder="";refresh();bottom=0}break
+        case "Importar archivos…":if(file||save(false)){motor.importFiles();folder="";refresh();win.bottom=0}break
         case "Importar Blender":importAsset(true);break
         case "Exportar juego Linux…":if(cameraObject)motor.exportGame(project,"");else win.status="Añade una cámara";break
         case "Captura":win.capture();break

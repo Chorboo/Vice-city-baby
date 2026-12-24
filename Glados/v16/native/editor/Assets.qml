@@ -8,8 +8,20 @@ Rectangle {
     property var track:obj?.anims?.[clipIndex]||null
     property real time:0
     property bool preview:false
-    property var source:obj
-    onSourceChanged:{preview=false;time=0;if(clipIndex>=(obj?.anims?.length||0))clipIndex=0}
+    property int targetIndex:selected
+    onTargetIndexChanged:{preview=false;time=0;clipIndex=0}
+    property int lastSample:-1
+    function restore(){
+        preview=false
+        if(lastSample>=0&&nodes.objectAt(lastSample))nodes.objectAt(lastSample).reset()
+        lastSample=-1
+    }
+    Connections {
+        target:win
+        function onBottomChanged(){if(win.bottom!==3)dock.restore()}
+        function onSelectedChanged(){dock.restore()}
+        function onPlayingChanged(){if(win.playing)dock.restore()}
+    }
     function activate(n){
         let p=folder+n
         if(n.endsWith("/")){folder=p;refresh();return}
@@ -17,7 +29,7 @@ Rectangle {
         if(/\.json$/i.test(n)){
             try{
                 const value=JSON.parse(motor.text(p))
-                if(value.objetos)win.load(motor.url(p).toLocalFile())
+                if(value.objetos)win.load(motor.localPath(p))
                 else if(value.prefab)insert(Object.assign({},value.prefab,{uid:motor.uid()}))
                 else if(value.material&&obj)for(let k in value.material)setProp(k,value.material[k])
                 else codePage(p)
@@ -47,6 +59,7 @@ Rectangle {
     }
     function sample(index,c,t){
         if(!c?.claves?.length)return
+        if(!playing)lastSample=index
         let n=nodes.objectAt(index)
         if(!n)return
         let a=c.claves[0],b=a
@@ -59,7 +72,7 @@ Rectangle {
         n.scale=Qt.vector3d(mix(a.ancho,b.ancho)/(o.ancho||1),mix(a.alto,b.alto)/(o.alto||1),mix(a.fondo,b.fondo)/(o.fondo||1))
     }
     FrameAnimation {
-        running:dock.preview&&editing&&bottom===3&&!!dock.track
+        running:dock.preview&&editing&&win.bottom===3&&!!dock.track
         onTriggered:{dock.time=(dock.time+frameTime)%Math.max(.01,dock.track.duracion);dock.sample(selected,dock.track,dock.time)}
     }
     ColumnLayout {
@@ -68,18 +81,18 @@ Rectangle {
             Layout.fillWidth:true;height:24;color:"#191919"
             Row {Repeater {
                 model:["▱  Proyecto","▤  Consola","⌁  Rendimiento","▷  Animator"]
-                BarButton {required property int index;required property string modelData;text:modelData;tab:true;lit:bottom===index;onClicked:bottom=index}
+                BarButton {required property int index;required property string modelData;text:modelData;tab:true;lit:win.bottom===index;onClicked:win.bottom=index}
             }}
         }
         RowLayout{
-            visible:bottom===0;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
+            visible:win.bottom===0;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
             BarButton{text:"＋ Crear";onClicked:toolbar.show(this,["Carpeta","Script"],k=>dock.create(k))}
             BarButton{text:"Importar";onClicked:toolbar.execute("Archivo","Importar archivos…")}
             TextField{id:filter;placeholderText:"Buscar en el proyecto";Layout.fillWidth:true;Layout.preferredHeight:22}
             Slider{id:zoom;from:58;to:140;value:76;Layout.preferredWidth:100}
         }
         RowLayout{
-            visible:bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
+            visible:win.bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
             Rectangle{
                 color:"#383838";Layout.preferredWidth:Math.min(win.width*.2,sizes[0]);Layout.fillHeight:true
                 ListView{
@@ -124,15 +137,15 @@ Rectangle {
             }
         }
         ScrollView{
-            visible:bottom===1;Layout.fillWidth:true;Layout.fillHeight:true
+            visible:win.bottom===1;Layout.fillWidth:true;Layout.fillHeight:true
             TextArea{readOnly:true;text:consoleText;selectByMouse:true;font.family:"monospace";wrapMode:TextEdit.Wrap}
         }
         Label{
-            visible:bottom===2;Layout.fillHeight:true;Layout.fillWidth:true;padding:14;font.family:"monospace";lineHeight:1.55
+            visible:win.bottom===2;Layout.fillHeight:true;Layout.fillWidth:true;padding:14;font.family:"monospace";lineHeight:1.55
             text:gpu+"\n"+view.renderStats.fps+" FPS   ·   "+view.renderStats.frameTime.toFixed(2)+" ms\nResolución: "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+"    ·    "+(fsr?"FSR 1":"Vulkan")+"\nObjetos: "+items.length+"    ·    Llamadas de dibujo: "+view.renderStats.drawCallCount
         }
         ColumnLayout {
-            visible:bottom===3;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:9
+            visible:win.bottom===3;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:9
             Label{text:obj?"Animación de transformación · "+obj.nombre:"Selecciona un objeto para animar"}
             RowLayout {
                 enabled:!!obj

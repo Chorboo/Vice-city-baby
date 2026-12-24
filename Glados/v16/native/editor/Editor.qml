@@ -236,6 +236,18 @@ ApplicationWindow {
         const data=motor.open(f)
         if(!data.objetos){if(soloJuego)Qt.exit(3);return}
         selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
+        if(!soloJuego){
+            let first=items.find(o=>o.modelo&&o.pieza>=0)
+            if(first){
+                let group=items.filter(o=>o.modelo===first.modelo)
+                let min=Math.min(...group.map(o=>o.y-o.alto/2))
+                let tops=group.map(o=>o.y+o.alto/2).sort((a,b)=>a-b)
+                let max=tops[group.length>50?Math.floor(group.length*.93):group.length-1]
+                let center=items.find(o=>o.uid===first.padre)||first
+                focusPoint=Qt.vector3d(center.x+(max-min)*.17,(min+max)*.5,center.z)
+                distance=Math.max(6,(max-min)*1.18);pitch=-16;yaw=26
+            }
+        }
         status="Abierto · "+file
     }
     function save(as){
@@ -368,6 +380,11 @@ ApplicationWindow {
     Shortcut {sequence:"Ctrl+G";enabled:editing;onActivated:organize("Agrupar")}
     Shortcut {sequence:"Ctrl+K";enabled:editing;onActivated:toolbar.search()}
     Shortcut {sequence:"Delete";enabled:editing&&arena.activeFocus;onActivated:remove()}
+    Shortcut {sequence:"Ctrl+C";enabled:editing&&arena.activeFocus;onActivated:copyItems()}
+    Shortcut {sequence:"Ctrl+V";enabled:editing&&arena.activeFocus;onActivated:paste(1,"")}
+    Shortcut {sequence:"Ctrl+X";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Cortar")}
+    Shortcut {sequence:"Ctrl+A";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Seleccionar todo")}
+    Shortcut {sequence:"F";enabled:editing&&arena.activeFocus;onActivated:frameObject()}
     Shortcut {sequence:"F5";enabled:!soloJuego;onActivated:run()}
     Shortcut {sequence:"Esc";enabled:playing;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
     ColumnLayout {
@@ -433,10 +450,22 @@ ApplicationWindow {
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
-                        glowEnabled:effects&&!!project.efectos?.bloom
+                        glowEnabled:win.effects&&!!project.efectos?.bloom
                         glowStrength:project.efectos?.fuerza??.5
+                        glowBlendMode:ExtendedSceneEnvironment.Additive
+                        glowIntensity:.6
+                        exposure:project.vista?.exposicion??1
+                        fxaaEnabled:win.effects&&!!project.efectos?.fxaa
+                        vignetteEnabled:win.effects&&!!project.efectos?.vineta
+                        ssrEnabled:win.effects&&!!project.efectos?.ssr
+                        ssgiEnabled:win.effects&&!!project.efectos?.ssgi
+                        depthOfFieldEnabled:win.effects&&!!project.efectos?.dof
+                        depthOfFieldFocusDistance:(project.efectos?.dofFoco??18)*100
+                        colorAdjustmentsEnabled:win.effects
+                        adjustmentContrast:project.efectos?.contraste??1
+                        adjustmentSaturation:project.efectos?.saturacion??1
                         fog:Fog {
-                            enabled:effects&&(project.vista?.niebla||0)>0
+                            enabled:win.effects&&(project.vista?.niebla||0)>0
                             density:project.vista?.niebla||0;color:project.vista?.nieblaColor||"#596575"
                             depthEnabled:true;depthNear:(project.vista?.nieblaCerca??10)*100;depthFar:(project.vista?.nieblaLejos??120)*100
                         }
@@ -451,8 +480,14 @@ ApplicationWindow {
                         temporalAAEnabled:quality===3
                         temporalAAMode:SceneEnvironment.TAAMotionVector
                         tonemapMode:SceneEnvironment.TonemapModeAces
-                        aoStrength:effects&&quality>=2?28:0;aoDistance:200;aoDither:true
-                        InfiniteGrid {visible:editing&&page===0&&showGrid;gridInterval:100;gridAxes:true}
+                        aoStrength:win.effects&&quality>=2?28:0;aoDistance:200;aoDither:true
+                    }
+                    Model {
+                        visible:editing&&page===0&&showGrid;castsShadows:false;receivesShadows:false
+                        position:Qt.vector3d(Math.round(focusPoint.x)*100,0,Math.round(focusPoint.z)*100)
+                        eulerRotation.x:-90
+                        geometry:GridGeometry {horizontalLines:151;verticalLines:151;horizontalStep:100;verticalStep:100}
+                        materials:DefaultMaterial {lighting:DefaultMaterial.NoLighting;diffuseColor:"#a5a5a5";opacity:.32}
                     }
                     Node {
                         property bool preview:page===1&&!playing&&!!cameraObject
@@ -476,7 +511,7 @@ ApplicationWindow {
                             property var spec:items[index]||({})
                             property bool split:!!spec.modelo&&spec.pieza>=0
                             property var part:split?motor.part(spec.modelo,spec.pieza):null
-                            property bool layerOff:layers.includes(spec.capa||"Default")
+                            property bool layerOff:win.layers.includes(spec.capa||"Default")
                             onLayerOffChanged:reset()
                             property int objectIndex:index
                             property bool marker:spec.tipo==="camara"
@@ -510,12 +545,12 @@ ApplicationWindow {
                                 sourceComponent:Component {PointLight{brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"}}
                             }
                             Loader3D {
-                                active:!!entity.spec.particulas&&effects
+                                active:!!entity.spec.particulas&&win.effects
                                 sourceComponent:Component {
                                     ParticleSystem3D {
                                         property var p:entity.spec.particulas
                                         paused:win.paused
-                                        SpriteParticle3D{id:sparks;maxAmount:Math.min(3000,p.cantidad);color:p.color;particleScale:p.tamano*100}
+                                        SpriteParticle3D{id:sparks;maxAmount:Math.min(3000,p.cantidad);color:p.color;particleScale:p.tamano*42}
                                         ParticleEmitter3D {
                                             particle:sparks;emitRate:sparks.maxAmount/Math.max(.1,p.vida);lifeSpan:p.vida*1000
                                             velocity:VectorDirection3D {direction:Qt.vector3d(0,p.velocidad*100,0);directionVariation:Qt.vector3d(p.dispersion*300,60,p.dispersion*300)}
@@ -573,17 +608,18 @@ ApplicationWindow {
                     onPositionChanged:m=>{
                         if(paused)return
                         if(m.buttons&Qt.RightButton){yaw-=(m.x-lastX)*.32;pitch=Math.max(-85,Math.min(85,pitch-(m.y-lastY)*.32))}
-                        if(!playing&&(m.buttons&Qt.MiddleButton))focusPoint=focusPoint.plus(cam.right.times((lastX-m.x)*distance*.0018)).plus(cam.up.times((m.y-lastY)*distance*.0018))
+                        if(!playing&&((m.buttons&Qt.MiddleButton)||(tool===0&&m.buttons&Qt.LeftButton)))focusPoint=focusPoint.plus(cam.right.times((lastX-m.x)*distance*.0018)).plus(cam.up.times((m.y-lastY)*distance*.0018))
                         lastX=m.x;lastY=m.y
                     }
                     onClicked:m=>{
-                        if(playing||m.button!==Qt.LeftButton)return
+                        if(playing||m.button!==Qt.LeftButton||tool===0||page!==0)return
                         let node=view.pick(m.x,m.y).objectHit
                         while(node&&node.objectIndex===undefined)node=node.parent
-                        selected=node?node.objectIndex:-1
+                        win.select(node?node.objectIndex:-1,m.modifiers&Qt.ControlModifier)
                     }
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
+                Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos}
                 Label {anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;visible:stats&&!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"white"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
@@ -665,8 +701,9 @@ ApplicationWindow {
     Component {
         id:soundClip
         MediaPlayer {
+            id:playerAudio
             property real level:1
-            audioOutput:AudioOutput {muted:!sound;volume:parent.level*(project.audio?.volumen??1)}
+            audioOutput:AudioOutput {muted:!sound;volume:playerAudio.level*(project.audio?.volumen??1)}
         }
     }
     Dialog {
@@ -721,6 +758,23 @@ ApplicationWindow {
             TextField {id:key;Layout.fillWidth:true;readOnly:true;Keys.onPressed:e=>{text=code(e.key);e.accepted=true}}
             Label {text:"Botón del mando · −1 desactiva"}
             SpinBox {id:button;from:-1;to:15}
+        }
+    }
+    Timer {
+        id:panelTest;interval:85;repeat:true;running:uiTest&&!!rutaInicial
+        property int step:0
+        onTriggered:{
+            if(step===0){win.select(1,false);win.select(2,true);toolbar.execute("Editar","Duplicar")}
+            if(step===1){undo();undo(true);undo();selected=1;command("Animator")}
+            if(step===2)command("Consola")
+            if(step===3)command("Rendimiento panel")
+            if(step===4){bottom=0;side=2;page=1}
+            if(step===5){page=0;codePage("")}
+            if(step===6){page=0;side=1;section="Iluminación"}
+            if(step===7){section="Render";tool=2}
+            if(step===8){side=0;tool=3;flat=true}
+            if(step===9){flat=false;tool=1;selected=-1;extra=[];dirty=false;console.log("Paneles comprobados",items.length);stop()}
+            step++
         }
     }
     Component.onCompleted: {
