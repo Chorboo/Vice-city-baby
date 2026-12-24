@@ -61,7 +61,7 @@ ApplicationWindow {
         project=Object.assign({},project,{objetos:copy})
     }
     function setting(k,v){
-        if(!soloJuego&&!playing)remember()
+        if(!soloJuego)remember()
         project=Object.assign({},project,{[k]:v})
         adaptive=1
     }
@@ -285,7 +285,6 @@ ApplicationWindow {
                 Keys.onReleased:e=>{if(!e.isAutoRepeat)keys[code(e.key)]=false}
                 View3D {
                     id:view;anchors.fill:parent;camera:cam
-                    visible:!fsr
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:SceneEnvironment {
@@ -505,7 +504,19 @@ ApplicationWindow {
         else if(prueba){
             add("Suelo");add("Jugador");add("Cámara");add("Esfera");setProp("x",3)
             setProp("codigoNativo","objeto.rot[1]+=dt")
-            setting("escalaNativa",.7);setting("fsrNativo",true);run()
+            setting("escalaNativa",.7);setting("fsrNativo",true)
+            if(destinoPrueba){
+                if(!save(false)){Qt.exit(9);return}
+                load(file)
+            }
+            selected=3
+        }
+    }
+    Timer {
+        interval: 600; running: prueba&&!soloJuego
+        onTriggered:{
+            if(destinoPrueba)motor.raytrace(project,cam.sceneTransform,cam.fieldOfView,3)
+            run();keys.KeyW=true
         }
     }
     Timer {
@@ -514,7 +525,8 @@ ApplicationWindow {
             console.log("Vulkan",gpu,playing,view.renderStats.fps,"FPS",nodes.count,"objetos",view.effectiveTextureSize,focusPoint)
             if(!gpu || !playing || nodes.count!==items.length || view.effectiveTextureSize.width<1){Qt.exit(6);return}
             if(!soloJuego){
-                if(Math.abs(focusPoint.y-1)>.02){Qt.exit(7);return}
+                if(Math.abs(focusPoint.y-1)>.02||focusPoint.z>-.2||Math.abs(nodes.objectAt(3).eulerRotation.y)<1){Qt.exit(7);return}
+                if(destinoPrueba&&!motor.previewOk()){Qt.exit(10);return}
                 run()
                 if(destinoPrueba&&!motor.exportGame(project,destinoPrueba)){Qt.exit(8);return}
             }

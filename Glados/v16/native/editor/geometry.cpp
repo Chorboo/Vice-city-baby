@@ -6,8 +6,21 @@
 #include <memory>
 #include <array>
 #include <functional>
-#define CGLTF_IMPLEMENTATION
-#include "cgltf.h"
+#include <assimp/Importer.hpp>
+#include <assimp/Exporter.hpp>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
+
+QString convertModel(const QString &source,const QString &target){
+    Assimp::Importer loader;
+    auto scene=loader.ReadFile(QFile::encodeName(source).constData(),
+        aiProcess_Triangulate|aiProcess_EmbedTextures|aiProcess_ValidateDataStructure);
+    if(!scene)return QString::fromUtf8(loader.GetErrorString());
+    Assimp::Exporter exporter;
+    if(exporter.Export(scene,"glb2",QFile::encodeName(target).constData())!=AI_SUCCESS)
+        return QString::fromUtf8(exporter.GetErrorString());
+    return {};
+}
 
 using Point=QVector3D;
 using Triangle=std::function<void(Point,Point,Point,QColor)>;
@@ -23,42 +36,26 @@ bool geometry(const QVariantMap &o,const QString &path,const Triangle &emitFace)
     QColor color(o.value("color","#829adc").toString());
     if(!o["modelo"].toString().isEmpty()){
         if(path.isEmpty())return false;
-        cgltf_options opt{};
-        cgltf_data *raw=nullptr;
-        if(cgltf_parse_file(&opt,QFile::encodeName(path).constData(),&raw)!=cgltf_result_success)return false;
-        std::unique_ptr<cgltf_data,decltype(&cgltf_free)> data(raw,cgltf_free);
-        for(size_t i=0;i<raw->buffers_count;i++){
-            auto uri=raw->buffers[i].uri;
-            if(uri&&strncmp(uri,"data:",5)!=0)return false;
-        }
-        if(cgltf_load_buffers(&opt,raw,nullptr)!=cgltf_result_success||cgltf_validate(raw)!=cgltf_result_success)return false;
+        Assimp::Importer loader;
+        auto raw=loader.ReadFile(QFile::encodeName(path).constData(),
+            aiProcess_Triangulate|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);
+        if(!raw)return false;
         bool any=false;
-        for(size_t i=0;i<raw->nodes_count;i++){
-            auto &node=raw->nodes[i];
-            if(!node.mesh)continue;
-            float m[16];cgltf_node_transform_world(&node,m);
-            const auto matrix=model*QMatrix4x4(m).transposed();
-            for(size_t j=0;j<node.mesh->primitives_count;j++){
-                auto &prim=node.mesh->primitives[j];
-                if(prim.type!=cgltf_primitive_type_triangles)continue;
-                auto pos=cgltf_find_accessor(&prim,cgltf_attribute_type_position,0);
-                if(!pos||pos->is_sparse||(prim.indices&&prim.indices->is_sparse))continue;
-                auto mat=color;
-                if(prim.material&&prim.material->has_pbr_metallic_roughness){
-                    auto c=prim.material->pbr_metallic_roughness.base_color_factor;
-                    mat=QColor::fromRgbF(c[0],c[1],c[2]);
-                }
-                auto count=prim.indices?prim.indices->count:pos->count;
-                for(size_t k=0;k+2<count;k+=3){
-                    Point points[3];
-                    for(int t=0;t<3;t++){
-                        float p[3];
-                        size_t n=prim.indices?cgltf_accessor_read_index(prim.indices,k+t):k+t;
-                        if(n>=pos->count||!cgltf_accessor_read_float(pos,n,p,3))return false;
-                        points[t]=matrix.map(Point(p[0],p[1],p[2]));
-                    }
-                    emitFace(points[0],points[1],points[2],mat);any=true;
-                }
+        for(unsigned i=0;i<raw->mNumMeshes;i++){
+            auto mesh=raw->mMeshes[i];
+            aiColor3D diffuse;
+            auto mat=color;
+            if(raw->mMaterials[mesh->mMaterialIndex]->Get(AI_MATKEY_COLOR_DIFFUSE,diffuse)==AI_SUCCESS)
+                mat=QColor::fromRgbF(diffuse.r,diffuse.g,diffuse.b);
+            auto point=[&](unsigned index){
+                auto p=mesh->mVertices[index];
+                return model.map(Point(p.x,p.y,p.z));
+            };
+            for(unsigned k=0;k<mesh->mNumFaces;k++){
+                auto &face=mesh->mFaces[k];
+                if(face.mNumIndices!=3)continue;
+                auto t=face.mIndices;
+                emitFace(point(t[0]),point(t[1]),point(t[2]),mat);any=true;
             }
         }
         return any;

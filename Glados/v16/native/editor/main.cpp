@@ -18,6 +18,7 @@
 #include <SDL3/SDL.h>
 
 bool geometry(const QVariantMap&,const QString&,const std::function<void(QVector3D,QVector3D,QVector3D,QColor)>&);
+QString convertModel(const QString&,const QString&);
 extern "C" {
 int crear();
 void quitar(int);
@@ -108,7 +109,9 @@ public:
     }
     Q_INVOKABLE bool save(QVariantMap data,bool as){
         QString dest=current;
-        if(as||dest.isEmpty()) dest=QFileDialog::getSaveFileName(nullptr,"Guardar escena","proyecto.json","Proyecto (*.json)");
+        if(test&&current.isEmpty()&&qEnvironmentVariableIsSet("GLADOS_TEST_DIR"))
+            dest=qEnvironmentVariable("GLADOS_TEST_DIR")+"/escena.json";
+        else if(as||dest.isEmpty()) dest=QFileDialog::getSaveFileName(nullptr,"Guardar escena","proyecto.json","Proyecto (*.json)");
         if(dest.isEmpty()) return false;
         if(!dest.endsWith(".json",Qt::CaseInsensitive))dest+=".json";
         if(!current.isEmpty() && QFileInfo(dest).absolutePath()!=QFileInfo(current).absolutePath()
@@ -119,10 +122,16 @@ public:
     Q_INVOKABLE QString importModel(){
         auto src=QFileDialog::getOpenFileName(nullptr,"Importar modelo autocontenido",{},"Modelos (*.glb *.gltf *.obj *.fbx *.stl)");
         if(src.isEmpty()) return {};
-        auto name="modelos/"+uid()+"."+QFileInfo(src).suffix();
+        auto name="modelos/"+uid()+".glb";
         auto base=QFileInfo(current).canonicalPath();
-        if(!QDir().mkpath(base+"/modelos") || QFileInfo(base+"/modelos").isSymLink() || !QFile::copy(src,base+"/"+name)){
+        if(!QDir().mkpath(base+"/modelos") || QFileInfo(base+"/modelos").isSymLink()){
             emit notice("No se pudo importar el archivo");return {};
+        }
+        if(src.endsWith(".glb",Qt::CaseInsensitive)){
+            if(!QFile::copy(src,base+"/"+name)){emit notice("No se pudo copiar el GLB");return {};}
+        }else{
+            auto error=convertModel(src,base+"/"+name);
+            if(!error.isEmpty()){emit notice(error);return {};}
         }
         return name;
     }
@@ -132,6 +141,13 @@ public:
         if(dir.isEmpty())return false;
         auto folder=QDir(dir).absoluteFilePath("Juego-Glados");
         if(!QDir().mkdir(folder)){emit notice("Elige otro destino: no se sobrescribe Juego-Glados.");return false;}
+        auto lib=qApp->applicationDirPath()+"/native/";
+        if(QFile::exists(lib+"libassimp.so.6")){
+            if(!QDir().mkdir(folder+"/native")||!QFile::copy(lib+"libassimp.so.6",folder+"/native/libassimp.so.6")
+               ||!QFile::copy(lib+"ASSIMP-LICENSE",folder+"/native/ASSIMP-LICENSE")){
+                emit notice("No se pudo copiar Assimp");return false;
+            }
+        }
         if(!copyAssets(scene,folder) || !write(folder+"/proyecto.json",QJsonDocument::fromVariant(scene).toJson())
            || !QFile::copy(qApp->applicationFilePath(),folder+"/Juego")){
             emit notice("Exportación incompleta: revisa los recursos y permisos.");return false;
@@ -158,6 +174,7 @@ public:
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
         bodies.clear();dynamic.clear();scripts.clear();reiniciar();
     }
+    Q_INVOKABLE bool previewOk(){return preview.state()==QProcess::NotRunning && preview.exitCode()==0 && preview.readAllStandardOutput().contains("READY");}
     Q_INVOKABLE QStringList modes(){
         QStringList list={"Nativa","75 %","50 %","FSR 3.1 · Calidad","FSR 3.1 · Equilibrado","FSR 3.1 · Rendimiento"};
         if(QFile::exists(QDir::homePath()+"/.local/share/glados/dlss/glados_vkrt"))
@@ -313,12 +330,19 @@ int main(int argc,char **argv){
         VkPhysicalDeviceProperties p{};
         vkGetPhysicalDeviceProperties(*gpu,&p);
         auto name=QString::fromUtf8(p.deviceName);
+        VkPhysicalDeviceMemoryProperties memory{};
+        vkGetPhysicalDeviceMemoryProperties(*gpu,&memory);
+        quint64 bytes=0;
+        for(unsigned i=0;i<memory.memoryHeapCount;i++)
+            if(memory.memoryHeaps[i].flags&VK_MEMORY_HEAP_DEVICE_LOCAL_BIT)bytes+=memory.memoryHeaps[i].size;
+        name+=QString("  ·  %1 MiB  ·  Vulkan %2.%3  ·  CPU %4 hilos")
+            .arg(bytes>>20).arg(VK_API_VERSION_MAJOR(p.apiVersion)).arg(VK_API_VERSION_MINOR(p.apiVersion)).arg(QThread::idealThreadCount());
         qInfo()<<"Vulkan:"<<name;
         QMetaObject::invokeMethod(window,[window,name]{window->setProperty("gpu",name);},Qt::QueuedConnection);
     },Qt::DirectConnection);
     if(motor.test){
         QTimer::singleShot(15000,&app,[]{QCoreApplication::exit(5);});
-        if(qEnvironmentVariableIsSet("GLADOS_CAPTURE"))QTimer::singleShot(1800,window,[window]{
+        if(qEnvironmentVariableIsSet("GLADOS_CAPTURE"))QTimer::singleShot(motor.game?1800:450,window,[window]{
             window->grabWindow().scaledToWidth(720).save(qEnvironmentVariable("GLADOS_CAPTURE"));
         });
     }
