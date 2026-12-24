@@ -128,6 +128,19 @@ ApplicationWindow {
         let r=(c.rot||[0,0,0]).slice();r[axis]=degrees*Math.PI/180;c.rot=r
         setProp("colision",c)
     }
+    property var dragStart:null
+    function collisionDrag(axis,delta,push){
+        if(!dragStart)return
+        const base=push?(dragStart.pos[axis]||0):(dragStart.size[axis]||1)
+        const v=base+(push?delta:delta*2)
+        if(push)collisionOffset(axis,v)
+        else setCollider(["ancho","alto","fondo"][axis],Math.max(.01,v))
+    }
+    function collisionDragStart(){
+        if(!obj)return
+        let b=colliderBox(obj)
+        dragStart={pos:[b.x,b.y,b.z],size:[b.w,b.h,b.d],y:dragHandle.y}
+    }
     function collisionOffset(axis,value){
         let c=Object.assign({},obj?.colision||{})
         let p=(c.pos||[0,0,0]).slice();p[axis]=value;c.pos=p
@@ -750,6 +763,7 @@ ApplicationWindow {
                             ColliderView {
                                 spec:entity.spec;index:entity.index
                                 visible:!!entity.layerOn&&!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
+                                onHandleDrag:(axis,delta,push)=>{if(selection.includes(index))win.collisionDrag(axis,delta,push)}
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){
@@ -811,6 +825,47 @@ ApplicationWindow {
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
                 Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos}
+                Item {
+                    id:dragHandle;visible:colliderEdit&&editing&&page===0&&!!obj
+                    property int axis:0
+                    property bool push:false
+                    property real startY:0
+                    property vector3d screenPos:{
+                        let node=obj?nodes.objectAt(selected):null
+                        if(!node)return Qt.vector3d(-100,-100,0)
+                        let b=colliderBox(obj),c=colData(obj)||{}
+                        let p=node.position.plus(Qt.vector3d(b.x,b.y,b.z).times(100))
+                        let r=node.eulerRotation.times(Math.PI/180)
+                        let half=[b.w,b.h,b.d][axis]*50
+                        if(push)p=p.plus([Qt.vector3d(half,0,0),Qt.vector3d(0,half,0),Qt.vector3d(0,0,half)][axis])
+                        p=view.mapFrom3DScene(p)
+                        return Qt.vector3d(p.x,p.y,1)
+                    }
+                    Repeater {
+                        model:3
+                        Rectangle {
+                            required property int index
+                            x:dragHandle.screenPos.x-9+(index-1)*26;y:dragHandle.screenPos.y-9;z:1
+                            width:18;height:18;radius:3;color:["#ff899c","#70dfaf","#81afff"][index]
+                            border.color:dragHandle.axis===index&&dragHandle.containsMouse?"white":"#142234"
+                            Label{anchors.centerIn:parent;text:"XYZ"[index];font.bold:true;color:"white"}
+                            MouseArea{
+                                anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeShiftCursor
+                                onPressed:m=>{
+                                    dragHandle.axis=index;dragHandle.push=!!(m.modifiers&Qt.ShiftModifier)
+                                    dragHandle.startY=mapToItem(arena,m.x,m.y).y
+                                    collisionDragStart()
+                                }
+                                onPositionChanged:m=>{
+                                    if(!pressed)return
+                                    collisionDrag(index,(mapToItem(arena,m.x,m.y).y-dragHandle.startY)*distance*.004,dragHandle.push)
+                                }
+                                onReleased:dragStart=null
+                            }
+                        }
+                    }
+                }
+
                 Rectangle {
                     visible:playing&&actors.length>1;anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter
                     anchors.topMargin:8;color:"#0e1a2a";radius:5;border.color:"#2c465e"

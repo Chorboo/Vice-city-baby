@@ -18,6 +18,7 @@ Node {
     property var shown:live||box
     property bool huge:(shown.w*shown.h*shown.d)>8000
     property bool custom:kind==="esfera"||kind==="cilindro"||kind==="cono"
+    signal handleDrag(int axis,real delta,bool push)
     property color wireColor:colliderSelected?"#ffe26b":trig?"#ffb454":dyn?"#ff6e8c":"#4be6b4"
     property real thickness:colliderSelected?2.6:1.2
 
@@ -42,13 +43,14 @@ Node {
                         required property int index
                         property int ca:(index&1)?1:-1
                         property int cb:(index&2)?1:-1
-                        property real px:(ey?ca*root.shown.w:ex?0:ca*root.shown.w)*50
-                        property real py:(ex?cb*root.shown.h:ey?0:-cb*root.shown.h)*50
-                        property real pz:((ey ? cb * root.shown.d : (ex ? ca * root.shown.d : cb * root.shown.d))) * 50
+                        property real px:ex?0:ca*root.shown.w*50
+                        property real py:ey?0:cb*root.shown.h*50
+                        property real pz:(!ex&&!ey)?0:((ey?cb:ca)*root.shown.d*50)
                         position:Qt.vector3d(px,py,pz)
-                        rotation:axis.zAxis?Qt.vector3d(0,0,0):axis.yAxis?Qt.vector3d(90,0,0):Qt.vector3d(0,0,90)
+                        rotation:ex?Qt.vector3d(0,0,0):ey?Qt.vector3d(90,0,0):Qt.vector3d(0,0,90)
                         Model {
                             source:"#Cube";scale:Qt.vector3d(root.thickness,len,root.thickness)
+                            rotation:ex?Qt.vector3d(0,0,90):Qt.vector3d(0,0,0)
                             materials:DefaultMaterial{diffuseColor:root.wireColor;opacity:root.colliderSelected?1:.55;lighting:DefaultMaterial.NoLighting}
                         }
                     }
@@ -58,37 +60,4 @@ Node {
     }
 
     // Tiradores 3D para escalar o desplazar la colisión seleccionada arrastrando.
-    Node {visible:root.editor&&root.colliderSelected
-        Repeater3D {
-            model:3
-            Node {
-                required property int index
-                property vector3d dir:[Qt.vector3d(1,0,0),Qt.vector3d(0,1,0),Qt.vector3d(0,0,1)][index]
-                property real half:root.shown[["w","h","d"][index]]*50
-                property real sign:handle.push?1:-1
-                position:dir.times((root.editor&&handle.push?half+6:half+6)*sign)
-                Model {
-                    source:"#Sphere";scale:Qt.vector3d(6,6,6)
-                    materials:DefaultMaterial{diffuseColor:["#ff899c","#70dfaf","#81afff"][index];lighting:DefaultMaterial.NoLighting}
-                }
-                MouseArea {
-                    id:handle;anchors.fill:parent;hoverEnabled:true
-                    property real start:0;property real base:0;property bool push:false
-                    cursorShape:Qt.SizeAllCursor
-                    onClicked:m=>{if(m.modifiers&Qt.ShiftModifier)push=!push}
-                    onPressed:m=>{
-                        start=mapToItem(arena,m.x,m.y).y;push=!!(m.modifiers&Qt.ShiftModifier)
-                        base=push?root.box[["x","y","z"][index]]||0:root.box[["w","h","d"][index]]||1
-                    }
-                    onPositionChanged:m=>{
-                        if(!pressed)return
-                        let delta=(mapToItem(arena,m.x,m.y).y-start)*distance*.004
-                        if(win.snap)delta=Math.round(delta/.5)*.5
-                        if(push)win.collisionOffset(index,base+delta)
-                        else win.setCollider(["ancho","alto","fondo"][index],Math.max(.01,base+delta*2))
-                    }
-                }
-            }
-        }
-    }
 }
