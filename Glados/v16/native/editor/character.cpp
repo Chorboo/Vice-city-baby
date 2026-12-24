@@ -29,7 +29,8 @@ Obj header(QFile &f){
     auto n=word(f);
     require(n<=32*MB&&word(f)==0x4e4f534a);
     auto root=QJsonDocument::fromJson(f.read(n)).object();
-    require(!root.isEmpty()&&word(f)<=f.size()-f.pos()-4&&word(f)==0x004e4942);
+    auto length=word(f);
+    require(!root.isEmpty()&&length==f.size()-f.pos()-4&&word(f)==0x004e4942);
     return root;
 }
 struct Builder {
@@ -160,12 +161,12 @@ struct Builder {
         require(root["buffers"].toArray().size()==1&&!root["buffers"].toArray().first().toObject().contains("uri"));
         for(auto e:root["extensionsUsed"].toArray())
             require(!e.toString().startsWith("EXT_mesh")&&e!="KHR_draco_mesh_compression"&&e!="KHR_animation_pointer");
-        for(auto v:root["nodes"].toArray())for(auto w:v["weights"].toArray())require(w.toDouble()==0,"Pesos faciales activos");
+        for(auto v:root["nodes"].toArray())for(auto w:v.toObject()["weights"].toArray())require(w.toDouble()==0,"Pesos faciales activos");
         Arr animations,skins,meshes;
         for(auto v:root["animations"].toArray()){
             auto anim=v.toObject();
             for(auto c:anim["channels"].toArray())
-                require(c["target"]["path"]!="weights","Este personaje usa animación facial; se conserva el original");
+                require(c.toObject().value("target")["path"]!="weights","Este personaje usa animación facial; se conserva el original");
             Arr samplers;
             for(auto t:anim["samplers"].toArray()){
                 auto s=t.toObject();
@@ -213,7 +214,7 @@ bool largeCharacter(const QString &path){
     if(QFileInfo(path).size()<96*MB||!path.endsWith(".glb",Qt::CaseInsensitive))return false;
     try{
         QFile f(path);auto root=header(f);
-        return !root["skins"].toArray().isEmpty()&&root["asset"]["generator"]!="Glados16 LOD1";
+        return !root["skins"].toArray().isEmpty()&&root.value("asset")["generator"]!="Glados16 LOD1";
     }catch(const QString &){return false;}
 }
 QString characterCache(const QString &path){

@@ -129,6 +129,11 @@ ScrollView {
                 Label{text:"Etiqueta";color:"#9fadc4"}
                 Value{field:"etiqueta";number:false;placeholderText:"Sin etiqueta"}
             }
+            Label {
+                visible:!!obj?.modelo&&!(obj.pieza>=0)&&motor.character(obj.modelo)
+                Layout.fillWidth:true;wrapMode:Text.Wrap;padding:7;color:"#66dfc4"
+                text:{let rev=win.modelRevision;return visible?motor.characterInfo(obj.modelo):""}
+            }
             Section {
                 title:"Transformación";symbol:"move";tools:true
                 Repeater {

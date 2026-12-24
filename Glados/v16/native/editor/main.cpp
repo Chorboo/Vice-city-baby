@@ -53,6 +53,38 @@ class Motor : public QObject {
     Q_OBJECT
     QString current;
     QProcess preview;
+    QProcess optimizer;
+    QStringList jobs;
+    QHash<QString,bool> characters;
+    QSet<QString> failed;
+    bool heavy(const QString &path){
+        if(path.isEmpty()||QFileInfo(path).size()<96*1024*1024)return false;
+        auto key=characterCache(path);
+        if(!characters.contains(key))characters[key]=largeCharacter(path);
+        return characters.value(key);
+    }
+    void startJob(){
+        if(jobs.isEmpty())return;
+        emit notice("Optimizando en segundo plano: "+QFileInfo(jobs.first()).fileName());
+        optimizer.start(qApp->applicationFilePath(),{"--prepare-character",jobs.first()});
+    }
+    void finishJob(int result){
+        if(jobs.isEmpty())return;
+        auto path=jobs.takeFirst(),cache=characterCache(path);
+        auto detail=QString::fromUtf8(optimizer.readAllStandardError()).trimmed().right(240);
+        if(result||!QFileInfo(cache).isFile()){
+            failed.insert(cache);
+            emit notice("No se cargó el personaje: "+detail+" · Revisa el inspector");
+        }else emit notice("Personaje optimizado: "+detail);
+        emit modelReady();
+        startJob();
+    }
+    QString renderAsset(const QVariantMap &o){
+        auto path=asset(o["modelo"].toString());
+        if(o.value("pieza",-1).toInt()>=0||!heavy(path))return path;
+        auto file=characterCache(path);
+        return QFileInfo(file).isFile()?file:QString();
+    }
     SDL_Gamepad *pad=nullptr;
     QVector<int> bodies;
     QHash<int,int> dynamic, colliders;
@@ -72,7 +104,7 @@ class Motor : public QObject {
         auto path=QFileInfo(base+"/"+name).canonicalFilePath();
         return path.startsWith(base+"/") && QFileInfo(path).isFile()?path:QString();
     }
-    bool copyAssets(const QVariantMap &scene,QString folder) {
+    bool copyAssets(const QVariantMap &scene,QString folder,bool runtime=false) {
         QSet<QString> files;
         for(auto v:scene["objetos"].toList()){
             auto o=v.toMap();
@@ -84,6 +116,7 @@ class Motor : public QObject {
         }
         for(auto name:files){
             auto src=asset(name), dst=QDir::cleanPath(folder+"/"+name);
+            if(runtime&&heavy(src))src=characterCache(src);
             if(src.isEmpty() || !dst.startsWith(folder+"/") || QFileInfo(dst).exists()
                || !QDir().mkpath(QFileInfo(dst).path()) || !QFile::copy(src,dst)){
                 emit notice("No se pudo copiar "+name); return false;
@@ -95,6 +128,14 @@ public:
     QString startFile;
     bool game=false,test=false;
     Motor(){
+        auto env=QProcessEnvironment::systemEnvironment();
+        env.insert("QT_FORCE_STDERR_LOGGING","1");optimizer.setProcessEnvironment(env);
+        connect(&optimizer,&QProcess::finished,this,[this](int code,QProcess::ExitStatus status){
+            finishJob(status==QProcess::NormalExit?code:1);
+        });
+        connect(&optimizer,&QProcess::errorOccurred,this,[this](QProcess::ProcessError e){
+            if(e==QProcess::FailedToStart)finishJob(1);
+        });
         SDL_Init(SDL_INIT_GAMEPAD);
         connect(&preview,&QProcess::errorOccurred,this,[this]{emit notice(preview.errorString());});
         connect(&preview,&QProcess::finished,this,[this](int code){
@@ -102,6 +143,8 @@ public:
         });
     }
     ~Motor(){
+        optimizer.disconnect(this);
+        if(optimizer.state()!=QProcess::NotRunning){optimizer.kill();optimizer.waitForFinished(1000);}
         clearParts();
         if(preview.state()!=QProcess::NotRunning){preview.terminate();preview.waitForFinished(1000);}
         if(pad) SDL_CloseGamepad(pad);
@@ -109,6 +152,32 @@ public:
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     Q_INVOKABLE QString path(){return current;}
+    Q_INVOKABLE bool character(QString name){return heavy(asset(name));}
+    Q_INVOKABLE QUrl modelUrl(QString name){
+        auto path=asset(name);
+        if(!heavy(path))return QUrl::fromLocalFile(path);
+        auto file=characterCache(path);
+        if(QFileInfo(file).isFile())return QUrl::fromLocalFile(file);
+        if(!failed.contains(file)&&!jobs.contains(path)){
+            jobs.append(path);
+            if(jobs.size()==1)startJob();
+        }
+        return {};
+    }
+    Q_INVOKABLE QString characterInfo(QString name){
+        auto src=asset(name),file=characterCache(src);
+        if(failed.contains(file))return "No compatible · revisa la consola";
+        if(!QFileInfo(file).isFile())return "Preparando copia ligera…";
+        return QString("%1 → %2 MiB · Texturas ≤ 1024 px").arg(QFileInfo(src).size()>>20).arg(QFileInfo(file).size()>>20);
+    }
+    Q_INVOKABLE bool ready(const QVariantMap &scene){
+        for(auto v:scene["objetos"].toList()){
+            auto o=v.toMap();auto name=o["modelo"].toString();
+            if(name.isEmpty()||o.value("pieza",-1).toInt()>=0||!heavy(asset(name)))continue;
+            if(modelUrl(name).isEmpty()){emit notice(name+": "+characterInfo(name));return false;}
+        }
+        return true;
+    }
     Q_INVOKABLE void clear(){current.clear();clearParts();}
     Q_INVOKABLE QVariantMap part(QString file,int index){return partInfo(asset(file),index);}
     Q_INVOKABLE QVariantMap templates(){
@@ -250,6 +319,7 @@ public:
         return color.isValid()?color.name():QString();
     }
     Q_INVOKABLE bool exportGame(QVariantMap scene,QString dir){
+        if(!ready(scene))return false;
         if(dir.isEmpty())dir=QFileDialog::getExistingDirectory(nullptr,"Carpeta de destino para Juego-Glados");
         if(dir.isEmpty())return false;
         auto folder=QDir(dir).absoluteFilePath("Juego-Glados");
@@ -261,7 +331,8 @@ public:
                 emit notice("No se pudo copiar Assimp");return false;
             }
         }
-        if(!copyAssets(scene,folder) || !write(folder+"/proyecto.json",QJsonDocument::fromVariant(scene).toJson())
+        if(!QFile::copy(lib+"MESHOPTIMIZER-LICENSE",folder+"/native/MESHOPTIMIZER-LICENSE")
+           || !copyAssets(scene,folder,true) || !write(folder+"/proyecto.json",QJsonDocument::fromVariant(scene).toJson())
            || !QFile::copy(qApp->applicationFilePath(),folder+"/Juego")){
             emit notice("Exportación incompleta: revisa los recursos y permisos.");return false;
         }
@@ -331,7 +402,7 @@ public:
             if(o["tipo"]=="camara" || !o.value("activo",true).toBool() || !o.value("visible",true).toBool() ||
                o["oculto"].toBool() || o["forma"]=="vacio")continue;
             auto reflectivity=o["metalico"].toFloat()*(1-o.value("rugosidad",.65).toFloat());
-            if(!geometry(o,asset(o["modelo"].toString()),[&](auto a,auto b,auto c,QColor color){
+            if(!geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor color){
                 if(data[0]>1000000)return;
                 for(auto p:{a,b,c}){
                     auto q=view.map(p*100)/100;
@@ -379,7 +450,7 @@ public:
                 if(o["modelo"].toString().isEmpty()||dyn)colliders[i]=id;
                 else {
                     QVector<float> mesh;
-                    bool ok=geometry(o,asset(o["modelo"].toString()),[&](auto a,auto b,auto c,QColor){
+                    bool ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
                         if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
                     });
                     int count=(mesh.size()/9+63)/64*64;
@@ -446,6 +517,7 @@ public:
         return out;
     }
 signals:
+    void modelReady();
     void notice(QString text);
     void answer(QString text);
 };

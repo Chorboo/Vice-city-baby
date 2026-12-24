@@ -82,6 +82,8 @@ ApplicationWindow {
     property string consoleText: ""
     property string section: "Mundo"
     property int revision: 0
+    property int modelRevision:0
+    Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
     property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
     property var playerObject: items.find(o=>o.tipo==="jugador")
@@ -144,6 +146,11 @@ ApplicationWindow {
         folder="modelos/";bottom=0;refresh()
     }
     function splitAsset(name){
+        if(motor.character(name)){
+            add(name.split("/").pop(),name)
+            status="Personaje pesado: se mantiene el esqueleto en una sola pieza"
+            return
+        }
         let n=motor.part(name,-1).count
         if(!n){status="Modelo sin piezas compatibles";return}
         let a=items.slice(),uid=motor.uid()
@@ -294,6 +301,7 @@ ApplicationWindow {
             status="Simulación detenida";return
         }
         if(codeChanged&&!applyCode())return
+        if(!motor.ready(project))return
         player=items.findIndex(o=>o.tipo==="jugador"&&o.activo!==false)
         cameraIndex=items.findIndex(o=>o.tipo==="camara"&&o.activo!==false)
         if(cameraIndex<0){status="Añade una cámara antes de jugar";return}
@@ -654,11 +662,16 @@ ApplicationWindow {
                                 if(win.paused)audioPlayer.pause();else audioPlayer.play()
                             }
                             Connections {target:win;function onPlayingChanged(){entity.syncAudio()}function onPausedChanged(){entity.syncAudio()}}
+                            property string fullModel:!split&&spec.modelo?spec.modelo:""
+                            property url optimizedSource:{
+                                let revision=win.modelRevision,projectFile=win.file
+                                return fullModel?motor.modelUrl(fullModel):""
+                            }
                             Loader3D {
-                                active:!!entity.spec.modelo&&!entity.split
+                                active:!!entity.fullModel&&!!entity.optimizedSource.toString()&&entity.visible
                                 sourceComponent:Component {
                                     RuntimeLoader {
-                                        source:motor.url(entity.spec.modelo)
+                                        source:entity.optimizedSource
                                         scale:Qt.vector3d(100*(entity.spec.ancho||1),100*(entity.spec.alto||1),100*(entity.spec.fondo||1))
                                         onStatusChanged:if(errorString)win.status=errorString
                                     }
@@ -835,6 +848,7 @@ ApplicationWindow {
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
         onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
+            if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
     }
