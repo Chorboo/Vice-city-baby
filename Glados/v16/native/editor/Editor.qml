@@ -146,14 +146,18 @@ ApplicationWindow {
             let node=nodes.objectAt(row[0]<0?player:row[0])
             if(!node)continue
             node.position=Qt.vector3d(row[1]*100,row[2]*100,row[3]*100)
-            if(row[0]<0)focusPoint=node.position.times(.01)
+            if(row[0]<0||row[0]===player)focusPoint=node.position.times(.01)
             if(row[4])node.turn(row[4])
             if(row.length>5)node.visible=row[5]
         }
-        if(a.usar&&!previous.usar){
-            message=""
-            for(let o of items)if(o.mensaje&&Math.hypot(o.x-focusPoint.x,o.y-focusPoint.y,o.z-focusPoint.z)<3){message=o.mensaje;break}
-            if(message)paused=true
+        for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
+            message=items[i].mensaje;paused=true;break
+        }
+        if(!paused&&a.usar&&!previous.usar)for(let i=0;i<items.length;i++){
+            let o=items[i]
+            if(!o.acciones?.usar&&o.mensaje&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
+                message=o.mensaje;paused=true;break
+            }
         }
         previous=a
     }
@@ -448,7 +452,7 @@ ApplicationWindow {
         id:graphics;title:"Gráficos Vulkan";modal:true;anchors.centerIn:parent;width:400;standardButtons:Dialog.Close
         ColumnLayout {
             anchors.fill:parent
-            Heading {text:"GPU   /   "+gpu}
+            Label {text:gpu;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#91ced5"}
             Label {text:"Antialiasing y sombras"}
             ComboBox {Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO","Temporal · TAA + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
             Label {text:"Resolución interna   "+Math.round(factor*100)+" %"}

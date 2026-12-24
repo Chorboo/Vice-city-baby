@@ -25,6 +25,7 @@ void quitar(int);
 void config(int,float,float,float,float,float,float,int,int,float,float,float,float);
 void reiniciar();
 void colocar(float,float,float);
+void moverCuerpo(int,float,float,float);
 void mundo(float,float);
 void capsula(float,float,float);
 void paso(float,float,int,float);
@@ -40,7 +41,8 @@ class Motor : public QObject {
     QProcess preview;
     SDL_Gamepad *pad=nullptr;
     QVector<int> bodies;
-    QHash<int,int> dynamic;
+    QHash<int,int> dynamic, colliders;
+    int playerIndex=-1;
     QJSEngine js;
     struct Script { int index; QJSValue fn, object; };
     QList<Script> scripts;
@@ -172,7 +174,7 @@ public:
     }
     Q_INVOKABLE void stop(){
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
-        bodies.clear();dynamic.clear();scripts.clear();reiniciar();
+        bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
     Q_INVOKABLE bool previewOk(){return preview.state()==QProcess::NotRunning && preview.exitCode()==0 && preview.readAllStandardOutput().contains("READY");}
     Q_INVOKABLE QStringList modes(){
@@ -237,7 +239,7 @@ public:
             if(!o.value("activo",true).toBool())continue;
             auto type=o["tipo"].toString();
             float x=o["x"].toFloat(),y=o["y"].toFloat(),z=o["z"].toFloat();
-            if(type=="jugador")colocar(x,y-1,z);
+            if(type=="jugador"){playerIndex=i;colocar(x,y-1,z);}
             else if(type!="camara" && (o.value("solido",true).toBool()||o["dinamico"].toBool())){
                 int id=crear();
                 if(id<0){emit notice("Máximo de cuerpos superado");stop();return false;}
@@ -247,7 +249,8 @@ public:
                     dyn,o.value("solido",true).toBool(),o.value("gravedad",1).toFloat(),o.value("rebote",0).toFloat(),
                     o.value("friccion",4).toFloat(),o.value("masa",1).toFloat());
                 if(dyn)dynamic[i]=id;
-                else if(!o["modelo"].toString().isEmpty()){
+                if(o["modelo"].toString().isEmpty()||dyn)colliders[i]=id;
+                else {
                     QVector<float> mesh;
                     bool ok=geometry(o,asset(o["modelo"].toString()),[&](auto a,auto b,auto c,QColor){
                         if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
@@ -270,6 +273,8 @@ public:
             auto fn=js.evaluate("(function(objeto,dt,personaje,acciones,prev){"
                 "const api={accion:n=>!!acciones[n],pulsada:n=>acciones[n]&&!prev[n],soltada:n=>!acciones[n]&&prev[n]};\n"+code+"\n})");
             if(fn.isError()){emit notice(fn.toString());stop();return false;}
+            if(!o.contains("rot"))o["rot"]=QVariantList{0,0,0};
+            if(!o.contains("visible"))o["visible"]=true;
             scripts.push_back({i,fn,js.toScriptValue(o)});
         }
         return true;
@@ -290,8 +295,23 @@ public:
             for(auto it=prev.cbegin();it!=prev.cend();++it)
                 if(it.key().startsWith(QString::number(s.index)+":"))old[it.key().section(':',1)]=it.value();
             QVariantMap player{{"position",QVariantMap{{"x",posX()},{"y",posY()},{"z",posZ()}}}};
+            if(s.index==playerIndex || dynamic.contains(s.index)){
+                bool person=s.index==playerIndex;
+                int id=dynamic.value(s.index);
+                s.object.setProperty("x",person?posX():cx(id));
+                s.object.setProperty("y",person?posY()+1:cy(id));
+                s.object.setProperty("z",person?posZ():cz(id));
+            }
+            auto position=[&]{return QVector3D(s.object.property("x").toNumber(),s.object.property("y").toNumber(),s.object.property("z").toNumber());};
+            const auto before=position();
             auto result=s.fn.call({s.object,dt,js.toScriptValue(player),js.toScriptValue(keys),js.toScriptValue(old)});
             if(result.isError()){emit notice(result.toString());s.fn=QJSValue();continue;}
+            const auto p=position();
+            if(!std::isfinite(p.lengthSquared())){emit notice("Coordenadas inválidas en script");s.fn=QJSValue();continue;}
+            if(p!=before){
+                if(s.index==playerIndex)colocar(p.x(),p.y()-1,p.z());
+                else if(colliders.contains(s.index))moverCuerpo(colliders[s.index],p.x(),p.y(),p.z());
+            }
             auto o=s.object;
             out<<QVariant(QVariantList{s.index,o.property("x").toNumber(),o.property("y").toNumber(),o.property("z").toNumber(),
                 o.property("rot").toVariant(),o.property("visible").toBool()});

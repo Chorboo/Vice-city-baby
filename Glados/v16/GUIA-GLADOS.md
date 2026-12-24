@@ -1,5 +1,8 @@
 # Glados v16 · Controles, animación y gráficos
 
+**Versión nativa actual:** [manual de Glados Vulkan](Glados-nativo/LEEME.md).
+El resto de esta guía describe la versión anterior de Electron.
+
 ## Acciones
 
 En **Editar → Teclado y mando**, añade una acción, por ejemplo `abrir`.

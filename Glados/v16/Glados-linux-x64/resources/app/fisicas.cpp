@@ -317,6 +317,12 @@ EXPORTAR float posZ() { return pz; }
 EXPORTAR float cx(int i) { return c[i].x; }
 EXPORTAR float cy(int i) { return c[i].y; }
 EXPORTAR float cz(int i) { return c[i].z; }
+#ifndef __wasm__
+EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
+    c[i].x=x; c[i].y=y; c[i].z=z;
+    sectores[i/L].sucio=true;
+}
+#endif
 EXPORTAR void reiniciar() { px = py = pz = pvy = 0; suelo = true; }
 EXPORTAR void lanzar(int i, float x, float y, float z) { c[i].vx = x; c[i].vy = y; c[i].vz = z; }
 EXPORTAR void impulso(float v) { pvy = v; suelo = false; }
