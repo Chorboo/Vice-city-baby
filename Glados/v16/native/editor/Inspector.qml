@@ -225,6 +225,13 @@ ScrollView {
                     }
                 }
                 RowLayout {
+                    BarButton {
+                        text:"Aplicar Box Collider a hijos";symbol:"folder"
+                        onClicked:win.organize("Box Collider a hijos")
+                    }
+                }
+                }
+                RowLayout {
                     Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
                     BarButton {
                         property var shapes:["caja","esfera","cilindro","cono","malla"]
