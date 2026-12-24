@@ -79,7 +79,8 @@ ApplicationWindow {
     }
     function colliderBox(o){
         let c=colData(o)||{}
-        return {w:c.ancho??o.ancho??1,h:c.alto??o.alto??1,d:c.fondo??o.fondo??1,
+        let legacy=o?.colision==="malla"&&!c.ancho
+        return {w:legacy?0.001:c.ancho??o.ancho??1,h:legacy?0.001:c.alto??o.alto??1,d:legacy?0.001:c.fondo??o.fondo??1,
                 x:c.pos?.[0]??0,y:c.pos?.[1]??0,z:c.pos?.[2]??0,
                 rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
     }

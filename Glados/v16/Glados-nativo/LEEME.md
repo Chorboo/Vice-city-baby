@@ -89,8 +89,14 @@ reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
   **Física del cuerpo** se ajustan gravedad, masa, rebote, fricción y
   velocidad inicial en XYZ. En **Capas y máscaras**, cada objeto pertenece a
   una capa del 1 al 16 y elige qué capas puede tocar mediante una máscara de
-  bits (65535 = todas). **Ver colisiones** las dibuja sobre la escena; las
-  dinámicas salen en rosa, los triggers en ámbar y las estáticas en verde.
+  bits (65535 = todas). **Ver colisiones** muestra cada volumen por separado
+  como un armazón de líneas, sin teñir los modelos: las dinámicas salen en
+  rosa, los triggers en ámbar y las estáticas en verde. **Modelar colisión**
+  oculta los modelos y deja solo las cajas para trabajar cómodamente; la
+  seleccionada se resalta en amarillo. Los botones X, Y y Z sobre el objeto
+  permiten arrastrar el tamaño de la colisión, o su desplazamiento si mantienes
+  **Mayús** mientras arrastras. Los cuadros de **Desplazamiento** y **Giro de
+  la colisión °** ajustan su posición y orientación respecto al objeto.
   **Ventana → Mundo** define la capa y máscara del personaje jugador.
 - **Ventana** abre ajustes a la derecha. **Render** incluye brillo, reflejos
   SSR, iluminación SSGI, FXAA, viñeta, contraste y profundidad de campo.

@@ -223,12 +223,12 @@ ScrollView {
                         model:["ancho","alto","fondo"]
                         Entry {
                             required property string modelData
-                            Layout.fillWidth:true;placeholderText:modelData
-                            text:String(colData(obj)?.[modelData]??obj?.[modelData]??1)
+                            Layout.fillWidth:true;placeholderText:modelData.toUpperCase()
+                            text:String(colData(obj)?.[modelData]??(obj?.colision==="malla"?"":obj?.[modelData]??1))
                             onEditingFinished:{
                                 let v=Number(text.replace(",","."))
                                 if(obj&&isFinite(v)&&text.trim())setCollider(modelData,Math.max(.001,v))
-                                text=Qt.binding(()=>String(colData(obj)?.[modelData]??obj?.[modelData]??1))
+                                text=Qt.binding(()=>String(colData(obj)?.[modelData]??(obj?.colision==="malla"?"":obj?.[modelData]??1)))
                             }
                         }
                     }
