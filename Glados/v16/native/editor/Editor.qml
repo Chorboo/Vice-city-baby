@@ -91,8 +91,8 @@ ApplicationWindow {
                  cx:(hi[0]+lo[0])/2,cy:(hi[1]+lo[1])/2,cz:(hi[2]+lo[2])/2}
         partCache=Object.assign({},partCache,{[name]:box})
         return box
-+    }
-+    function colliderBox(o){
+    }
+    function colliderBox(o){
         let c=colData(o)||{}
         let legacy=o?.colision==="malla"&&!c.ancho
         return {w:legacy?0.001:c.ancho??o.ancho??1,h:legacy?0.001:c.alto??o.alto??1,d:legacy?0.001:c.fondo??o.fondo??1,
@@ -1043,7 +1043,7 @@ ApplicationWindow {
             if(Qt.application.arguments.includes("--verify")){
                 const hits=nodes.count
                 run()
-                console.log("Verificación de mapa",hits,"objetos","colisiones",motor.collisionState().length,"suelo",focusPoint.y)
+                console.log("Verificación de mapa",hits,"objetos","colisiones",motor.collisionState().length,"suelo",focusPoint.y,"playing",playing,"consola",consoleText.slice(-600))
                 if(motor.collisionState().length<100){Qt.exit(21);return}
                 run()
             }

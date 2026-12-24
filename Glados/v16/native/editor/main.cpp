@@ -496,6 +496,7 @@ public:
     }
     Q_INVOKABLE bool begin(QVariantMap scene){
         stop();
+        qWarning()<<"begin iniciado"<<scene["objetos"].toList().size();
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
         capsula(settings.value("radio",.35).toFloat(),settings.value("altoCuerpo",2).toFloat(),settings.value("escalon",.45).toFloat());
@@ -576,6 +577,7 @@ public:
             if(!o.contains("visible"))o["visible"]=true;
             scripts.push_back({i,fn,js.toScriptValue(o)});
         }
+        qWarning()<<"begin listo"<<bodies.size()<<"cuerpos";
         return true;
     }
     Q_INVOKABLE QVariantList tick(double dt,double vx,double vz,bool jump,QVariantMap actions,QVariantMap prev){
@@ -649,6 +651,9 @@ int main(int argc,char **argv){
     engine.load(QUrl("qrc:/Editor.qml"));
     if(engine.rootObjects().isEmpty())return 2;
     auto window=qobject_cast<QQuickWindow*>(engine.rootObjects().first());
+    QObject::connect(&motor,&Motor::notice,window,[window](QString text){
+        QMetaObject::invokeMethod(window,[window,text]{window->setProperty("status",text);},Qt::QueuedConnection);
+    });
     QObject::connect(window,&QQuickWindow::sceneGraphInitialized,window,[window]{
         auto ri=window->rendererInterface();
         auto gpu=static_cast<VkPhysicalDevice*>(ri->getResource(window,QSGRendererInterface::PhysicalDeviceResource));

@@ -90,6 +90,7 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
 }
 
 EXPORTAR int crear() {
+    if (tope >= MAXC - 2) return -1;
     while (libre<MAXC && c[libre].activo) ++libre;
     if (libre==MAXC) return -1;
     const int i=libre++;
