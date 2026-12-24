@@ -10,13 +10,20 @@ Item {
         "Mundo":[["Gravedad","mundo","gravedad",-20],["Salto","mundo","salto",7],["Capa del jugador","mundo","capa",1],["Máscara del jugador","mundo","mascara",65535]],
         "Físicas":[["Radio","mundo","radio",.35],["Altura","mundo","altoCuerpo",2],["Escalón","mundo","escalon",.45],["Gravedad del mundo","mundo","gravedad",-20]],
         "Jugabilidad":[["Velocidad del tiempo","mundo","escalaTiempo",1],["Límite de caída","mundo","caidaLimite",-20]],
-        "Iluminación":[["Brillo solar","","solNativo",1.5],["Sombras","vista","sombras",true],
-            ["Cascadas · Alto / TAA","vista","cascadas",true],["Alcance sombras (m)","vista","distanciaSombras",120],
+        "Iluminación":[["Brillo solar","","solNativo",1.5],["Luz ambiente","vista","ambiente",.47],["Elevación sol","vista","elevacion",48],["Azimut sol","vista","azimut",-34],
+            ["Emisión global","vista","emisionGlobal",.52],["Luces de neón","vista","lucesEmisivas",0],
+            ["Sombras","vista","sombras",true],["Cascadas · Alto / TAA","vista","cascadas",true],["Alcance sombras (m)","vista","distanciaSombras",120],
+            ["Sesgo sombra","vista","sesgoSombra",12],["Suavidad sombra","vista","suavidadSombra",2],
             ["Oclusión ambiental","vista","ao",28],["Radio AO (m)","vista","radioAO",2],
             ["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],
-        "Cielo":[["Color del fondo","vista","fondo","#232b39"]],
+        "Cielo":[["Color del fondo","vista","fondo","#232b39"],["Mostrar cielo","vista","mostrarCielo",false],["Giro HDR","vista","giroHDR",0]],
         "Niebla":[["Densidad","vista","niebla",0],["Color","vista","nieblaColor","#596575"],["Inicio","vista","nieblaCerca",10],["Fin","vista","nieblaLejos",120]],
-        "Render":[["Bloom","efectos","bloom",false],["Intensidad","efectos","fuerza",.5],["Exposición","vista","exposicion",1],["FXAA","efectos","fxaa",false],["Reflejos SSR","efectos","ssr",false],["Iluminación SSGI","efectos","ssgi",false],["Profundidad de campo","efectos","dof",false],["Foco","efectos","dofFoco",18],["Viñeta","efectos","vineta",false],["Contraste","efectos","contraste",1],["Saturación","efectos","saturacion",1]],
+        "Render":[["Bloom","efectos","bloom",false],["Intensidad","efectos","fuerza",.5],["Umbral bloom","efectos","umbralBloom",1.25],["Exposición","vista","exposicion",1],
+            ["FXAA","efectos","fxaa",false],["Nitidez","efectos","nitidez",.12],
+            ["Reflejos SSR","efectos","ssr",false],["Pasos SSR","efectos","pasosSSR",48],
+            ["Iluminación SSGI","efectos","ssgi",false],["Rebote GI","efectos","reboteGI",4],
+            ["Profundidad de campo","efectos","dof",false],["Foco","efectos","dofFoco",18],
+            ["Viñeta","efectos","vineta",false],["Contraste","efectos","contraste",1],["Saturación","efectos","saturacion",1]],
         "Rendimiento":[["Resolución adaptable","","adaptativa",false],["FPS objetivo","","fpsObjetivo",60],["Escala mínima (%)","","resolucionMinima",60],["FSR 1","","fsrNativo",false]],
         "Audio":[["Volumen general","audio","volumen",1]]
     })
@@ -57,6 +64,22 @@ Item {
                         }
                     }
                 }
+            }
+            RowLayout {
+                visible:section==="Cielo"||section==="Iluminación";Layout.fillWidth:true;Layout.margins:2
+                Label {text:"Perfil";Layout.fillWidth:true}
+                ComboBox {Layout.preferredHeight:25;Layout.preferredWidth:140;model:win.looks;currentIndex:win.look;onActivated:setting("perfilLuz",currentIndex)}
+            }
+            RowLayout {
+                visible:section==="Cielo";Layout.fillWidth:true;Layout.margins:2
+                Label {text:"Entorno HDR";Layout.fillWidth:true}
+                BarButton {text:project.entornoHDR?"Cambiar":"Importar";Layout.preferredWidth:72;onClicked:win.importMap("entornoHDR")}
+                BarButton {visible:!!project.entornoHDR;symbol:"delete";onClicked:setting("entornoHDR","")}
+            }
+            RowLayout {
+                visible:section==="Render";Layout.fillWidth:true;Layout.margins:2
+                Label {text:"Tonemap";Layout.fillWidth:true}
+                ComboBox {Layout.preferredHeight:25;Layout.preferredWidth:140;model:["ACES","Filmic","Hejl-Dawson","Lineal"];currentIndex:project.tono??0;onActivated:setting("tono",currentIndex)}
             }
             ComboBox {Layout.preferredHeight:25;visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutPreset(currentIndex)}
             CheckBox {visible:section==="Depuración";text:"Mostrar estadísticas";checked:stats;onClicked:stats=checked}

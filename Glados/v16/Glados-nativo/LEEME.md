@@ -131,16 +131,25 @@ distintos. **Transformación** abre el editor de claves de posición, giro y esc
 
 ## Renderizado
 
-En **Iluminación** puedes ajustar el alcance de las sombras en metros y el
-radio e intensidad de la oclusión ambiental. En Alto y TAA, las cascadas
-dan más resolución a las sombras cercanas. Desactívalas si necesitas
-reducir el coste de dibujar sombras. En **Rendimiento**, la resolución
-adaptable usa un objetivo de FPS y un mínimo porcentual de la escala elegida.
+**Vista** incluye perfiles de iluminación: Clásico, Estudio, Día, Atardecer y
+Neón. Los perfiles usan un entorno HDR procedural (o un `.hdr` importado en
+Cielo), exposición, dirección del sol y rebote ambiental. El modo Clásico
+mantiene el aspecto anterior.
 
-**Ventana → Gráficos** ofrece MSAA, TAA con vectores de movimiento, sombras, oclusión
-ambiental, resolución adaptable y FSR 1 (EASU y RCAS). Baja la resolución
-interna del 100 % y activa FSR 1 para reconstruir la imagen. La interfaz
-conserva su resolución. Los ajustes del juego exportado duran una sesión.
+En **Iluminación** puedes ajustar sol, ambiente, emisión global, luces de
+neón, alcance y suavidad de sombras, cascadas y oclusión ambiental. En Alto y
+TAA, las sombras usan más resolución cerca de la cámara.
+
+En **Render** hay bloom, umbral, tono ACES/Filmic/Hejl-Dawson/Lineal,
+nitidez, SSR, SSGI, viñeta, contraste, saturación y profundidad de campo.
+En **Rendimiento**, la resolución adaptable usa objetivo de FPS y escala mínima.
+
+Los materiales de piezas GLB importadas conservan mapas de color, normales,
+ORM, emisión, transparencia y factores PBR. En el Inspector puedes asignar
+mapas propios, ajustar metal/rugosidad, barniz, transmisión y focos con sombra.
+
+**Ventana → Gráficos** ofrece MSAA/TAA, resolución interna y FSR 1 (EASU y
+RCAS). Los ajustes del juego exportado duran una sesión.
 
 **Gráficos → Abrir vista RTX** requiere Vulkan KHR ray tracing. Usa cámara
 en perspectiva, iluminación fija y colores base sin texturas ni animación.

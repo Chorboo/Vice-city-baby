@@ -110,6 +110,7 @@ ScrollView {
         property alias field:val.field
         property alias numeric:val.number
         property alias fallback:val.fallback
+        property alias raw:val.raw
         property bool swatch:false
         Layout.fillWidth:true
         Label{text:f.caption;Layout.preferredWidth:80;color:"#abbaD0"}
@@ -296,8 +297,8 @@ ScrollView {
                 title:"Material";symbol:"material"
                 Field {caption:"Color base";field:obj?.pieza>=0?"colorNativo":"color";numeric:false;swatch:true
                     fallback:obj?.pieza>=0?String(nodes.objectAt(selected)?.part?.color||obj?.color||"#829adc"):"#829adc"}
-                Field {caption:"Metal";field:"metalico";val.raw:nodes.objectAt(selected)?.surface?.metalness??0}
-                Field {caption:"Rugosidad";field:"rugosidad";val.raw:nodes.objectAt(selected)?.surface?.roughness??.65}
+                Field {caption:"Metal";field:"metalico";raw:nodes.objectAt(selected)?.surface?.metalness??0}
+                Field {caption:"Rugosidad";field:"rugosidad";raw:nodes.objectAt(selected)?.surface?.roughness??.65}
                 Field {caption:"Opacidad";field:"opacidad";fallback:1}
                 Field {caption:"Emisión";field:"emision";numeric:false;swatch:true;fallback:"#000000"}
                 Field {caption:"Intensidad";field:"brilloEmision";fallback:1}
