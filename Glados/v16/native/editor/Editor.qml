@@ -204,6 +204,8 @@ ApplicationWindow {
     property var animated: []
     property real playTime:0
     property var interactive:[]
+    property var actors:[]
+    property int controlled:-1
     property var checkpoint
     property real health:100
     property int score:0
@@ -238,6 +240,8 @@ ApplicationWindow {
                 if(!added)break
             }
         }
+        if(k==="tipo"&&v==="jugador")for(let i=0;i<copy.length;i++)if(i!==selected&&copy[i].tipo==="jugador")
+            copy[i]=Object.assign({},copy[i],{tipo:""})
         project=Object.assign({},project,{objetos:copy})
     }
     function setting(k,v){
@@ -246,9 +250,10 @@ ApplicationWindow {
         adaptive=1
     }
     function add(kind,model){
-        const type=({"Jugador":"jugador","Cámara":"camara","Suelo":"suelo"})[kind]||""
+        const actor=kind==="Enemigo"||kind==="NPC"
+        const type=({"Jugador":"jugador","Cámara":"camara","Suelo":"suelo"})[kind]||(actor?kind.toLowerCase():"")
         if((type==="jugador"||type==="camara")&&items.some(o=>o.tipo===type)){status="Ya existe "+kind;return}
-        const floor=type==="suelo",person=type==="jugador",cam=type==="camara"
+        const floor=type==="suelo",person=type==="jugador"||actor,cam=type==="camara"
         const v={uid:motor.uid(),nombre:kind,tipo:type,forma:({"Esfera":"esfera","Cilindro":"cilindro","Cono":"cono"})[kind]||"caja",
             x:0,y:floor?-.1:person?1:cam?4:.5,z:cam?8:0,ancho:floor?25:person?.7:1,alto:floor?.2:person?2:1,fondo:floor?25:person?.7:1,
             rot:[0,0,0],color:floor?"#596372":person?"#ef9754":cam?"#78d8ba":"#739ad6",
@@ -258,7 +263,17 @@ ApplicationWindow {
             "Pelota":{forma:"esfera",dinamico:true,y:4,rebote:.85},"Cubo físico":{dinamico:true,y:3},
             "Plataforma":{ancho:6,alto:.4,fondo:6},"Muro":{ancho:6,alto:3,fondo:.4,y:1.5},
             "Cartel":{mensaje:"Bienvenido",ancho:2,fondo:.2,y:1.4}}
+        if(actor){v.tipo=type;v.comportamiento=kind==="Enemigo"?"enemigo":"ninguno"}
         insert(Object.assign(v,presets[kind]||{}))
+        if(actor)status=kind+" creado · selecciónalo y pulsa Asignar modelo"
+    }
+    function assignModel(){
+        if(!obj||!editing)return
+        let source=motor.pickModel(file)
+        if(!source)return
+        if(!file&&!save(false))return
+        let name=motor.importCharacterModel(source)
+        if(name){setProp("modelo",name);status="Modelo asignado a "+(obj.nombre||"Personaje")}
     }
     function insert(v){
         remember();project=Object.assign({},project,{objetos:items.concat([v])});selected=items.length-1
@@ -316,6 +331,8 @@ ApplicationWindow {
             focusPoint=Qt.vector3d(p.x,p.y,p.z)
         }else{focusPoint=Qt.vector3d(c.x,c.y,c.z);distance=0}
         locals=[];for(let i=0;i<items.length;i++)if(items[i].acciones)locals.push(i)
+        actors=items.map((o,i)=>({index:i,type:o.tipo||""})).filter(a=>["jugador","enemigo","npc"].includes(a.type))
+        controlled=Math.max(0,actors.findIndex(a=>a.type==="jugador"))
         playTime=0;animated=[]
         health=project.jugador?.vida??100;score=0;boost=0;checkpoint=items[player]
         interactive=[]

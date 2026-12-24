@@ -151,6 +151,24 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+    Q_INVOKABLE QString pickModel(QString currentFile){
+        auto base=current.isEmpty()?QString():QFileInfo(current).absolutePath();
+        return QFileDialog::getOpenFileName(nullptr,"Elegir modelo del personaje",base,
+            "Modelos (*.glb *.gltf *.obj *.fbx *.stl)");
+    }
+    Q_INVOKABLE QString importCharacterModel(QString source){
+        if(source.isEmpty()||current.isEmpty())return {};
+        auto base=QFileInfo(current).canonicalPath();
+        auto name="modelos/"+uid()+".glb";
+        if(!QDir().mkpath(base+"/modelos")||QFileInfo(base+"/modelos").isSymLink()){emit notice("No se pudo crear modelos/");return {};}
+        if(source.endsWith(".glb",Qt::CaseInsensitive)){
+            if(!QFile::copy(source,base+"/"+name)){emit notice("No se pudo copiar el personaje");return {};}
+        }else{
+            auto error=convertModel(source,base+"/"+name);
+            if(!error.isEmpty()){emit notice(error);return {};}
+        }
+        return name;
+    }
     Q_INVOKABLE QString path(){return current;}
     Q_INVOKABLE bool character(QString name){return heavy(asset(name));}
     Q_INVOKABLE QUrl modelUrl(QString name){
@@ -355,10 +373,15 @@ public:
         return result;
     }
     Q_INVOKABLE void stop(){
+        selectedCharacter=-1;
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
         bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
     Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
+    Q_INVOKABLE void setPlayer(QVariantMap o){
+        colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());
+        selectedCharacter=-1;
+    }
     Q_INVOKABLE void jump(float power){impulso(power);}
     Q_INVOKABLE void moveCollider(int index,QVector3D p){
         if(colliders.contains(index))moverCuerpo(colliders[index],p.x(),p.y(),p.z());
