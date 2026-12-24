@@ -1,5 +1,26 @@
 # Glados Vulkan RT backend
 
+## Linux snapshot variants
+
+Build the default target without SDKs for native, `--scale-75` and `--scale-50`.
+The editor uses two optional builds alongside this one. Both use the same
+SPIR-V shaders. For static snapshots, motion is zero; depth is projected
+from the primary hit and jitter changes per frame. Neither path interpolates
+frames or handles a moving camera.
+
+* `-DGLADOS_DLSS_SDK=$HOME/.local/share/glados/dlss` uses NVIDIA/DLSS
+  revision `9981c6350dc58c0ce21f024fd65e31e851c31689` (Linux x86_64 release).
+  Install `glados_vkrt` and `shaders/` under that SDK root for local use only.
+  Keep the NVIDIA SDK and this build out of the distribution.
+* FSR 3.1.4 uses [FidelityFX-SDK-Linux](https://github.com/ychwch/FidelityFX-SDK-Linux/tree/2c90b7f4b877b97e5779aa4d09d338c1e29cb75c).
+  Configure its `sdk` directory with `-DFFX_API_BACKEND=VK_X64 -DFFX_FSR3UPSCALER=ON
+  -DFFX_SPD=ON -DFFX_AUTO_COMPILE_SHADERS=ON -DCMAKE_BUILD_TYPE=Release`.
+  Build it, then configure this project in a separate build directory with
+  `-DGLADOS_FFX_SDK=/path/to/sdk -DGLADOS_FFX_LIB=/path/to/build/src/backends/vk/libffx_backend_vk_x64.so`.
+  Install the executable as `native/glados_fsr` alongside the built `.so`,
+  the FidelityFX license and `shaders/`. Run `python3 tests/vulkan.py` from
+  the project root to exercise the installed variants.
+
 Herramientas → Vista RTX sends a perspective snapshot over stdin (`--mesh`).
 The interactive viewport and exports still use WebGL. The snapshot uses a
 fixed camera-space light, flat normals, opaque triangles, base color and

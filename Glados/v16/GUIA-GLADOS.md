@@ -59,7 +59,11 @@ Gráficos y el menú de pausa permiten elegir entre resolución manual y
 FSR 1 (EASU + RCAS). El escalado espacial usa factores 1,3×, 1,5×, 1,7× o
 2× por eje. La resolución adaptativa puede reducir aún más la resolución interna.
 El panel Rendimiento muestra la resolución interna y la de salida.
-FSR 3/4, DLSS, XeSS y generación de fotogramas no están integrados.
+En **Iluminación → Ray tracing → Resolución y escalado**, elige Nativa,
+75 %, 50 %, FSR 3.1 o DLSS SR para la instantánea Vulkan. Los dos últimos
+ofrecen Calidad, Equilibrado y Rendimiento y sustituyen la acumulación
+temporal básica. DLSS requiere el módulo instalado localmente en este equipo.
+FSR 4, XeSS y generación de fotogramas no están integrados.
 
 En Linux, configura Vulkan KHR en Iluminación y selecciona
 **Herramientas → Vista RTX de la escena** desde una cámara en perspectiva.
@@ -67,5 +71,7 @@ Esc cierra la ventana. Vuelve a abrirla después de editar el mapa.
 Esta vista estática usa hasta un millón de triángulos, iluminación direccional
 fija, normales por cara y color base. Ajusta metalizado, barniz y rugosidad
 para ver reflejos. No reproduce las texturas, transparencias, luces de la
-escena, submallas instanciadas ni animaciones en tiempo real. El visor
+escena ni animaciones en tiempo real. Las instancias cuentan individualmente
+para el límite de triángulos. La ventana descansa después de acumular las
+muestras y vuelve a dibujar al recibir eventos. El visor
 interactivo y el juego exportado siguen usando WebGL con SSR opcional.

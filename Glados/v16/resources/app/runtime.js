@@ -1399,6 +1399,9 @@ export async function crearMotor(contenedor) {
       if (o.dinamico && o.y < ajustes.mundo.caidaLimite) { o.destruido = true; continue; }
     if (o.listo === false) continue;
       const c = o.comportamiento, m = o.malla;
+      if (c==='ninguno' && !o.tocando && !o.audio?.alTocar && !o.anims?.length &&
+          !o.giroX && !o.giroY && !o.giroZ && !o.vaivenX && !o.vaivenY && !o.vaivenZ &&
+          !o.generador && !o.vidaUtil) continue;
       const necesitaCerca = c === 'moneda' || c === 'enemigo' || c === 'peligro' || c === 'curacion' || c === 'trampolin' || c === 'acelerador' || c === 'portal' || c === 'teletransporte' || c === 'checkpoint' || c === 'puerta' || c === 'mensaje' || c === 'meta' || o.audio?.alTocar || (o.anims?.length);
       const cerca = necesitaCerca && Math.abs(p.x - o.x) < o.ancho / 2 + 0.5 && Math.abs(p.z - o.z) < o.fondo / 2 + 0.5 && Math.abs(p.y + 1 - o.y) < o.alto / 2 + 1.1;
       const entra = cerca && !o.tocando;
@@ -1455,22 +1458,24 @@ export async function crearMotor(contenedor) {
 
   function seguirHijos(antes) {
     let hijos = null;
-    const mover = (padre, dx, dy, dz, vistos) => {
+    const mover = (padre, dx, dy, dz) => {
       if (!hijos) {
         hijos = new Map();
         for (const h of objetos) if (h.padre) (hijos.get(h.padre) ?? hijos.set(h.padre, []).get(h.padre)).push(h);
       }
-      for (const h of hijos.get(padre.uid) ?? []) if (!vistos.has(h)) {
+      const vistos=new Set([padre]), pila=[padre];
+      while(pila.length) for (const h of hijos.get(pila.pop().uid) ?? []) if (!vistos.has(h)) {
         vistos.add(h);
         h.x += dx; h.y += dy; h.z += dz;
         if (h.origen) h.origen = [h.origen[0] + dx, h.origen[1] + dy, h.origen[2] + dz];
-        mover(h, dx, dy, dz, vistos);
+        pila.push(h);
       }
     };
-    for (const [o, x, y, z] of antes) {
-      const dx = o.x - x, dy = o.y - y, dz = o.z - z;
-      if (dx || dy || dz) mover(o, dx, dy, dz, new Set([o]));
-    }
+    // Medir los movimientos propios antes de propagar los de los antepasados.
+    const cambios=[];
+    for (const [o, x, y, z] of antes)
+      if(o.x!==x || o.y!==y || o.z!==z) cambios.push([o,o.x-x,o.y-y,o.z-z]);
+    for(const cambio of cambios) mover(...cambio);
   }
 
   function entradaMando(dt) {
@@ -1489,7 +1494,7 @@ export async function crearMotor(contenedor) {
     _padresSet.clear();
     for (const o of objetos) if (o.padre) _padresSet.add(o.padre);
     const antes = [];
-    for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
+    if (_padresSet.size) for (const o of objetos) if (_padresSet.has(o.uid)) antes.push([o, o.x, o.y, o.z]);
     const yo = objetos.find(o => o.tipo === 'jugador');
     if (yo) { const p = personaje.position; yo.x = p.x; yo.y = p.y + 1; yo.z = p.z; yo.malla.position.set(yo.x, yo.y, yo.z); }
     _moveIntent.x = 0; _moveIntent.z = 0; _moveIntent.velocidad = 0;
@@ -1583,26 +1588,35 @@ export async function crearMotor(contenedor) {
       if (esFijo(o) || !o.activo || o.oculto || !o.visible) continue;
       o.malla.updateMatrixWorld(true);
       o.malla.traverseVisible(m=>{
-        if (!m.isMesh || m.isInstancedMesh || m.material.visible===false) return;
+        if (!m.isMesh || m.material.visible===false) return;
         const g=m.geometry, n=g.index?.count ?? g.attributes.position?.count ?? 0;
         const start=g.drawRange.start, fin=Math.min(n,start+g.drawRange.count);
-        caras+=Math.floor((fin-start)/3);
-        piezas.push({m,g,start,fin});
+        const cantidad=m.isInstancedMesh?m.count:1;
+        if(fin-start<3 || !cantidad) return;
+        caras+=Math.floor((fin-start)/3)*cantidad;
+        piezas.push({m,g,start,fin,cantidad});
       });
     }
     if (!caras || caras>1e6) throw Error('La vista RTX admite de 1 a 1 000 000 de triángulos. Oculta parte del mapa si es necesario.');
     const datos=new Float32Array(7+11*caras), p=new THREE.Vector3(), vista=new THREE.Matrix4();
     datos.set([caras,rt.muestras,+rt.denoiser,cam.projectionMatrix.elements[5],+rt.sombras,rt.reflejos?rt.rebotes:0,rt.distancia]);
     let pos=7;
-    for (const {m,g,start,fin} of piezas) {
+    const instancia=new THREE.Matrix4(), tinte=new THREE.Color(), color=new THREE.Color();
+    for (const {m,g,start,fin,cantidad} of piezas) for(let k=0;k<cantidad;k++) {
       vista.multiplyMatrices(cam.matrixWorldInverse,m.matrixWorld);
+      if(m.isInstancedMesh) {
+        m.getMatrixAt(k,instancia);
+        vista.multiply(instancia);
+        if(m.instanceColor) m.getColorAt(k,tinte);
+      }
       for(let i=start;i+2<fin;i+=3) {
         for(let j=0;j<3;j++){
           m.getVertexPosition(g.index?g.index.getX(i+j):i+j,p).applyMatrix4(vista);
           datos[pos++]=p.x; datos[pos++]=p.y; datos[pos++]=p.z+2.5;
         }
         const mat=Array.isArray(m.material)?m.material[g.groups.find(group=>i>=group.start && i<group.start+group.count)?.materialIndex]:m.material;
-        datos[pos++]=mat?.color?.getHex() ?? 0xaaaaaa;
+        datos[pos++]=mat?.color && m.isInstancedMesh && m.instanceColor
+          ? color.copy(mat.color).multiply(tinte).getHex() : mat?.color?.getHex() ?? 0xaaaaaa;
         datos[pos++]=Math.min(1,(mat?.metalness??0)+(mat?.clearcoat??0)*0.4)*(1-(mat?.roughness??1));
       }
     }
