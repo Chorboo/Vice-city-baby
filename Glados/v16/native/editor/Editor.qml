@@ -265,13 +265,13 @@ ApplicationWindow {
                 a[i]=parent
             }
             for(let i=0;i<a.length;i++){
+                let o=Object.assign({},a[i])
                 let p=a[i].padre, hit=false, guard=0
                 while(p&&guard++<64){
                     if(roots.has(p)){hit=true;break}
                     let parentObj=a.find(o=>o.uid===p); p=parentObj?.padre||""
                 }
                 if(!hit||o.forma==="vacio"||o.tipo==="camara"||o.tipo==="jugador")continue
-                let o=Object.assign({},a[i])
                 let col=(o.colision&&typeof o.colision==="object")?Object.assign({},o.colision):{}
                 col.activa=true; col.solido=true; col.forma="caja"
                 if(col.ancho===undefined)col.ancho=o.ancho??1
