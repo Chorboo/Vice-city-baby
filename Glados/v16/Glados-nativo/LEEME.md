@@ -42,13 +42,15 @@ otro formato compatible. El modelo se copia a `modelos/` dentro del proyecto.
 Puedes cambiar el rol con **Jugador**, **Enemigo** o **NPC**, y activar
 **Comportamiento → enemigo** para que persiga al personaje controlado.
 
-Los GLB de personaje mayores de 96 MiB con esqueleto y sin animación facial
-se reducen automáticamente: se genera una copia ligera en la caché del
-sistema, sin tocar el archivo original. Se conservan los huesos, la animación
-y las texturas hasta 1024 px. Si el personaje usa deformaciones faciales o
-un formato no compatible, el editor mantiene el original y avisa en el
-inspector. La primera preparación tarda unos segundos y se reutiliza al
-reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
+Los GLB de personaje con esqueleto de 96 MiB o más se preparan en segundo
+plano en `~/.cache/glados/characters-v2/`. Se conserva el original. La copia
+ligera reduce la geometría, limita las texturas a 1024 px y conserva hasta
+ocho expresiones activas por malla. La cara puede perder detalles.
+Para exportaciones de Blender con dos esqueletos coincidentes, una pose
+`Default` y una segunda armadura `.001` de movimiento con mallas equivalentes,
+el optimizador puede vincular el movimiento al personaje completo.
+Selecciona el GLB desde **Asignar modelo**. Si ya está dentro del proyecto,
+se reutiliza el archivo. Al exportar el juego se incluye la copia ligera.
 
 ## Espacio de trabajo
 

@@ -205,6 +205,9 @@ public:
     Q_INVOKABLE QString importCharacterModel(QString source){
         if(source.isEmpty()||current.isEmpty())return {};
         auto base=QFileInfo(current).canonicalPath();
+        const auto local=QFileInfo(source).canonicalFilePath();
+        if(local.startsWith(base+"/")&&local.endsWith(".glb",Qt::CaseInsensitive))
+            return QDir(base).relativeFilePath(local);
         auto name="modelos/"+uid()+".glb";
         if(!QDir().mkpath(base+"/modelos")||QFileInfo(base+"/modelos").isSymLink()){emit notice("No se pudo crear modelos/");return {};}
         if(source.endsWith(".glb",Qt::CaseInsensitive)){

@@ -777,7 +777,12 @@ ApplicationWindow {
                                     RuntimeLoader {
                                         source:entity.optimizedSource
                                         scale:Qt.vector3d(100*(entity.spec.ancho||1),100*(entity.spec.alto||1),100*(entity.spec.fondo||1))
-                                        onStatusChanged:if(errorString)win.status=errorString
+                                        onStatusChanged:if(status===RuntimeLoader.Error)Qt.callLater(()=>{
+                                            if(status===RuntimeLoader.Error){
+                                                win.status=entity.fullModel+": "+errorString
+                                                if(uiTest)console.error("Error GLB",errorString)
+                                            }
+                                        })
                                     }
                                 }
                             }

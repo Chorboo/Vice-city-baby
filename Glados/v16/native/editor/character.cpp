@@ -106,7 +106,7 @@ struct Builder {
         auto attrs=p["attributes"].toObject();
         int pos=attrs["POSITION"].toInt(-1),idx=p["indices"].toInt(-1);
         auto pa=oldAccess.at(pos).toObject(),ia=oldAccess.at(idx).toObject();
-        require(p["mode"].toInt(4)==4&&pa["type"]=="VEC3"&&pa["componentType"]==5126&&ia["type"]=="SCALAR");
+        require(p.value("mode").toInt(4)==4&&pa["type"]=="VEC3"&&pa["componentType"]==5126&&ia["type"]=="SCALAR");
         auto positions=unpack(pos),raw=unpack(idx);
         int n=pa["count"].toInt(),count=ia["count"].toInt(),bytes=stride(ia);
         require(count%3==0&&n<=3000000);
@@ -178,7 +178,7 @@ struct Builder {
     }
     void images(){
         Arr output;
-        for(auto item:root["images"].toArray()){
+        for(auto item:root.value("images").toArray()){
             auto image=item.toObject();
             auto data=read(image["bufferView"].toInt(-1));
             QBuffer input(&data);input.open(QIODevice::ReadOnly);
@@ -204,7 +204,7 @@ struct Builder {
     // el modelo principal sólo contiene una pose de reposo.
     bool bindMotion(){
         auto nodes=root["nodes"].toArray(),skins=root["skins"].toArray(),meshes=root["meshes"].toArray();
-        auto scenes=root["scenes"].toArray(),clips=root["animations"].toArray();
+        auto scenes=root.value("scenes").toArray(),clips=root.value("animations").toArray();
         if(scenes.size()!=1||skins.size()!=2||clips.size()!=2)return false;
         auto scene=scenes.first().toObject();auto roots=scene["nodes"].toArray();
         if(roots.size()!=2||clips.at(0)["name"]!="Default")return false;
@@ -275,7 +275,7 @@ struct Builder {
         };
         for(int m:scores.keys())initial(m,meshes.at(m)["weights"].toArray());
         for(QJsonValue node:nodes)initial(node["mesh"].toInt(-1),node["weights"].toArray());
-        for(QJsonValue clip:root["animations"].toArray())for(QJsonValue channel:clip["channels"].toArray()){
+        for(QJsonValue clip:root.value("animations").toArray())for(QJsonValue channel:clip["channels"].toArray()){
             auto target=channel["target"].toObject();if(target["path"]!="weights")continue;
             int mesh=nodes.at(target["node"].toInt(-1))["mesh"].toInt(-1);
             auto &score=scores[mesh];require(!score.empty());
@@ -293,7 +293,26 @@ struct Builder {
             const auto &score=scores[m];auto &ids=selected[m];
             for(int i=0;i<score.size();i++)if(score[i]>0)ids.append(i);
             std::stable_sort(ids.begin(),ids.end(),[&](int a,int b){return score[a]>score[b];});
-            if(ids.size()>8)ids.resize(8);
+            // Reservar parte del presupuesto para la boca si la mirada
+            // concentra los picos de peso más altos.
+            if(ids.size()>8){
+                auto names=meshes.at(m)["extras"]["targetNames"].toArray();
+                QList<int> chosen;
+                for(int id:ids){
+                    const auto name=names.at(id).toString();
+                    if(score[id]>=1e6f||name.startsWith("Eye_Blink"))chosen.append(id);
+                    if(chosen.size()==8)break;
+                }
+                for(int id:ids){
+                    if(chosen.size()>=6)break;
+                    if(names.at(id).toString().startsWith("Mouth_")&&!chosen.contains(id))chosen.append(id);
+                }
+                for(int id:ids){
+                    if(chosen.size()==8)break;
+                    if(!chosen.contains(id))chosen.append(id);
+                }
+                ids=chosen;
+            }
             std::sort(ids.begin(),ids.end());
         }
         return selected;
@@ -303,7 +322,7 @@ struct Builder {
     }
     void clips(const Shapes &selected){
         auto nodes=root["nodes"].toArray(),meshes=root["meshes"].toArray();Arr animations;
-        for(auto v:root["animations"].toArray()){
+        for(auto v:root.value("animations").toArray()){
             auto anim=v.toObject();Arr samplers,channels;
             for(auto c:anim["channels"].toArray()){
                 auto channel=c.toObject(),target=channel["target"].toObject();
@@ -328,7 +347,7 @@ struct Builder {
     }
     void build(const QString &dest){
         require(root["buffers"].toArray().size()==1&&!root["buffers"].toArray().first().toObject().contains("uri"));
-        for(auto e:root["extensionsUsed"].toArray())
+        for(auto e:root.value("extensionsUsed").toArray())
             require(!e.toString().startsWith("EXT_mesh")&&e!="KHR_draco_mesh_compression"&&e!="KHR_animation_pointer");
         bool linked=bindMotion();
         auto selected=facialShapes();clips(selected);
@@ -353,7 +372,7 @@ struct Builder {
         }
         Arr nodes;
         for(auto v:root["nodes"].toArray()){
-            auto node=v.toObject();auto ids=selected.value(node["mesh"].toInt(-1));
+            auto node=v.toObject();auto ids=selected.value(node.value("mesh").toInt(-1));
             if(ids.empty())node.remove("weights");
             else if(node.contains("weights"))node["weights"]=subset(node["weights"].toArray(),ids);
             nodes.append(node);
