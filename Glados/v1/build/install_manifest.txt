@@ -1,0 +1,3 @@
+/tmp/opencode/prefijo-local/bin/glados-engine
+/tmp/opencode/prefijo-local/share/applications/com.glados.Motor3D.desktop
+/tmp/opencode/prefijo-local/share/icons/hicolor/scalable/apps/com.glados.Motor3D.svg
