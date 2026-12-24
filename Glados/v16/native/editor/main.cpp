@@ -1,4 +1,6 @@
 #include <QPointer>
+#include <QStandardPaths>
+#include <QRegularExpression>
 #include <QTemporaryDir>
 #include <QQuaternion>
 #include <QQuickItem>
@@ -113,6 +115,32 @@ class Motor : public QObject {
     QNetworkAccessManager network;
     struct Script { int index; QJSValue fn, object; };
     QList<Script> scripts;
+    struct Component { QJSValue fn, object; QString file; };
+    QHash<int,Component> controls, behaviors;
+    QString componentSource(QString kind){
+        QFile f(":/"+kind+".js");
+        return f.open(QIODevice::ReadOnly)?QString::fromUtf8(f.readAll()):QString();
+    }
+    bool compileComponent(int index,const QVariantMap &o,QString kind,QHash<int,Component> &dest){
+        auto file=o.value(kind+"JS").toString();
+        auto code=file.isEmpty()?componentSource(kind):text(file);
+        if(file.isEmpty())file=kind+".js";
+        auto fn=js.evaluate("(function(){\n"+code+"\nreturn actualizar;\n})()",file,0);
+        if(!fn.isCallable()){
+            emit notice(file+": "+(fn.isError()?fn.toString():"falta la función actualizar"));return false;
+        }
+        dest[index]={fn,js.toScriptValue(o),file};
+        return true;
+    }
+    QVariantMap invoke(Component &c,const QJSValueList &args){
+        if(!c.fn.isCallable())return {};
+        auto result=c.fn.call(args);
+        if(result.isError()||!result.isObject()){
+            emit notice(c.file+":"+result.property("lineNumber").toString()+" · "+result.toString());
+            c.fn=QJSValue();return {};
+        }
+        return result.toVariant().toMap();
+    }
 
     static bool write(const QString &path,const QByteArray &data) {
         QSaveFile f(path);
@@ -133,6 +161,8 @@ class Motor : public QObject {
             auto clip=o["audio"].toMap()["clip"].toString();
             if(!asset(clip).isEmpty())files.insert(clip);
             for(auto s:o["scripts"].toStringList()) if(s!="scripts/controlador-jugador.js") files.insert(s);
+            for(auto key:{"controlJS","comportamientoJS"})
+                if(!o.value(key).toString().isEmpty())files.insert(o.value(key).toString());
         }
         for(auto name:files){
             auto src=asset(name), dst=QDir::cleanPath(folder+"/"+name);
@@ -339,6 +369,38 @@ public:
         if(f.size()<4000000&&f.open(QIODevice::ReadOnly))return QString::fromUtf8(f.readAll());
         return {};
     }
+    Q_INVOKABLE QString createScript(QString kind,QString name,QString content){
+        if(current.isEmpty())return {};
+        const auto dir=QFileInfo(current).canonicalPath()+"/scripts";
+        if(QFileInfo(dir).isSymLink()||!QDir().mkpath(dir)){emit notice("No se pudo crear scripts/");return {};}
+        name.replace(QRegularExpression("[^a-zA-Z0-9_-]+"),"-");
+        if(kind=="control"||kind=="comportamiento")content=componentSource(kind);
+        if(content.isEmpty())content="// Se ejecuta cada fotograma. dt está en segundos.\n"
+            "// api.accion, api.pulsada y api.soltada reciben nombres de acciones.\n"
+            "if (api.accion('usar')) objeto.rot[1] += dt;\n";
+        auto path="scripts/"+kind+"-"+name.left(42)+"-"+uid().left(8)+".js";
+        if(!store(path,content,false,false)){emit notice("No se pudo crear el script");return {};}
+        return path;
+    }
+    Q_INVOKABLE QString attachScript(){
+        auto base=QFileInfo(current).canonicalPath();
+        auto path=QFileDialog::getOpenFileName(nullptr,"Vincular script",base,"JavaScript (*.js)");
+        if(path.isEmpty())return {};
+        auto relative=QDir(base).relativeFilePath(path);
+        if(!asset(relative).isEmpty()&&!relative.startsWith("../")&&relative!="scripts/controlador-jugador.js")return relative;
+        QFile f(path);
+        if(!f.open(QIODevice::ReadOnly)||f.size()>=4000000||!f.size()){emit notice("No se pudo leer el script");return {};}
+        return createScript("script",QFileInfo(path).completeBaseName(),QString::fromUtf8(f.readAll()));
+    }
+    Q_INVOKABLE void openCode(QString name){
+        const auto path=asset(name);
+        if(path.isEmpty()||!path.endsWith(".js")){emit notice("No se encuentra "+name);return;}
+        for(auto exe:{"code","code-oss","codium"})
+            if(!QStandardPaths::findExecutable(exe).isEmpty()&&QProcess::startDetached(exe,{"--reuse-window",path}))return;
+        if(QProcess::execute("flatpak",{"info","--show-location","com.visualstudio.code"})==0
+           &&QProcess::startDetached("flatpak",{"run","com.visualstudio.code","--reuse-window",path}))return;
+        emit notice("No se encontró VS Code · usa Editar en Glados");
+    }
     Q_INVOKABLE bool store(QString name,QString data,bool folder,bool replace){
         if(current.isEmpty()||name.isEmpty()||name.contains("..")||name.startsWith("/"))return false;
         auto base=QFileInfo(current).canonicalPath();
@@ -474,6 +536,7 @@ public:
     }
     Q_INVOKABLE void stop(){
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
+        controls.clear();behaviors.clear();
         bodies.clear();offsets.clear();dynamic.clear();colliders.clear();scripts.clear();actorBoxes.clear();playerIndex=-1;reiniciar();
     }
     QVector3D actorPosition() const {return QVector3D(posX(),posY(),posZ())-playerBody.feet;}
@@ -567,6 +630,7 @@ public:
     }
     Q_INVOKABLE bool begin(QVariantMap scene){
         stop();
+        if(!compileComponent(-1,{},"control",controls))return false;
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
         float width=2*settings.value("radio",.35).toFloat();
@@ -584,6 +648,10 @@ public:
             float x=o["x"].toFloat(),y=o["y"].toFloat(),z=o["z"].toFloat();
             const auto col=o["colision"].toMap();
             bool actor=type=="jugador"||type=="enemigo"||type=="npc";
+            if(actor&&!o.value("controlJS").toString().isEmpty()&&!compileComponent(i,o,"control",controls)){stop();return false;}
+            if((o.value("comportamiento","ninguno")!="ninguno"||o.value("vaivenX").toDouble()||
+                o.value("vaivenY").toDouble()||o.value("vaivenZ").toDouble()||!o.value("comportamientoJS").toString().isEmpty())
+                &&!compileComponent(i,o,"comportamiento",behaviors)){stop();return false;}
             bool actorBox=actor&&col["forma"]=="caja"&&!col["trigger"].toBool();
             bool solido=col.value("solido",o.value("solido",!actor)).toBool();
             bool dyn=!actorBox&&col.value("dinamico",o["dinamico"]).toBool();
@@ -659,18 +727,28 @@ public:
             QString code=o["codigoNativo"].toString();
             for(const auto &name:o["scripts"].toStringList()){
                 if(name=="scripts/controlador-jugador.js" || !name.endsWith(".js"))continue;
+                if(o["scriptsPausados"].toStringList().contains(name))continue;
                 QFile f(asset(name));
-                if(f.open(QIODevice::ReadOnly))code+="\n"+QString::fromUtf8(f.readAll());
+                if(!f.open(QIODevice::ReadOnly)||f.size()>=4000000){emit notice("No se pudo leer "+name);stop();return false;}
+                code+="\n{\n"+QString::fromUtf8(f.readAll())+"\n}\n";
             }
             if(code.trimmed().isEmpty())continue;
             auto fn=js.evaluate("(function(objeto,dt,personaje,acciones,prev){"
                 "const api={accion:n=>!!acciones[n],pulsada:n=>acciones[n]&&!prev[n],soltada:n=>!acciones[n]&&prev[n]};\n"+code+"\n})");
-            if(fn.isError()){emit notice(fn.toString());stop();return false;}
+            if(fn.isError()){emit notice(o["nombre"].toString()+": "+fn.toString());stop();return false;}
             if(!o.contains("rot"))o["rot"]=QVariantList{0,0,0};
             if(!o.contains("visible"))o["visible"]=true;
             scripts.push_back({i,fn,js.toScriptValue(o)});
         }
         return true;
+    }
+    Q_INVOKABLE QVariantMap control(int i,QVariantMap input,double dt){
+        return invoke(controls[controls.contains(i)?i:-1],{js.toScriptValue(input),dt});
+    }
+    Q_INVOKABLE QVariantMap behavior(int i,QVariantMap state,double dt){
+        if(!behaviors.contains(i))return {};
+        auto &c=behaviors[i];
+        return invoke(c,{c.object,js.toScriptValue(state),dt});
     }
     Q_INVOKABLE QVariantList tick(double dt,double vx,double vz,bool jump,QVariantMap actions,QVariantMap prev){
         if(!std::isfinite(vx+vz+dt))return {};

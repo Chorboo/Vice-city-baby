@@ -413,7 +413,7 @@ ApplicationWindow {
         health=project.jugador?.vida??100;score=0;boost=0;checkpoint=items[player]
         interactive=[]
         items.forEach((o,i)=>{
-            if(o.activo!==false&&((o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ||o.audio?.alTocar))
+            if(o.activo!==false&&((o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ||o.audio?.alTocar||o.comportamientoJS))
                 interactive.push({index:i,near:false})
         })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
@@ -450,35 +450,26 @@ ApplicationWindow {
             const enter=near&&!state.near
             state.near=near
             if(enter&&o.audio?.alTocar)n.syncAudio(true)
-            if(c==="girar"||c==="moneda")n.eulerRotation.y+=dt*(o.velocidad||2)*57.29578
-            if(c==="moneda"&&near){n.visible=false;score+=o.puntos||1}
-            if(c==="curacion"&&near){n.visible=false;health=Math.min(project.jugador?.vida??100,health+(o.dano||30))}
-            if((c==="peligro"||(c==="enemigo"&&o.tipo!=="enemigo"))&&near)health-=dt*(o.dano||30)
-            if(c==="enemigo"&&o.tipo==="enemigo"&&actors.length>1){
-                delta.y=0
-                if(delta.length()>.8&&delta.length()<(o.alcance||12)){
-                    n.position=n.position.plus(delta.normalized().times(dt*100*(o.velocidad||2)))
-                    if(o.modelo)n.eulerRotation.y=Math.atan2(-delta.x,-delta.z)*57.29578
-                    if(o.solido&&!o.dinamico)motor.moveCollider(i,n.position.times(.01))
-                }
-                if(delta.length()<1.1&&near)health-=dt*(o.dano||30)
+            const result=motor.behavior(i,{x:pos.x,y:pos.y,z:pos.z,giro:n.eulerRotation.y/57.29578,
+                visible:n.visible,dx:delta.x,dz:delta.z,cerca:near,entrar:enter,tiempo:playTime,
+                hayRival:actors.length>1,vida:health,maxVida:project.jugador?.vida??100,puntos:score},dt)
+            if(![result.x,result.y,result.z,result.giro,result.vida,result.puntos].every(Number.isFinite))continue
+            if(result.x!==pos.x||result.y!==pos.y||result.z!==pos.z){
+                n.position=Qt.vector3d(result.x,result.y,result.z).times(100)
+                if(!o.dinamico)motor.moveCollider(i,n.position.times(.01))
             }
-            if(c==="trampolin"&&enter)motor.jump(o.fuerza||13)
-            if(c==="acelerador"&&near)boost=playTime+1
-            if(c==="checkpoint"&&enter)checkpoint={x:o.x,y:o.y+o.alto/2+1,z:o.z}
-            if(c==="portal"&&enter)motor.respawn({x:0,y:9,z:0})
-            if(c==="teletransporte"&&enter){
-                let target=items.find(t=>t.nombre===o.destino)
+            if(Math.abs(result.giro*57.29578-n.eulerRotation.y)>.0001)n.eulerRotation.y=result.giro*57.29578
+            if(result.visible!==n.visible)n.visible=result.visible
+            health=result.vida;score=result.puntos
+            if(result.impulso)motor.jump(result.impulso)
+            if(result.acelerar)boost=playTime+result.acelerar
+            if(result.guardarPosicion)checkpoint={x:o.x,y:o.y+o.alto/2+1,z:o.z}
+            if(result.destino)motor.respawn(result.destino)
+            if(result.buscarDestino){
+                let target=items.find(t=>t.nombre===result.buscarDestino)
                 if(target)motor.respawn({x:target.x,y:target.y+target.alto/2+1.2,z:target.z})
             }
-            if(c==="meta"&&enter){message="Meta alcanzada · "+score+" puntos";paused=true}
-            if(c==="puerta"&&score>=(o.requisito??0))n.y=Math.min(100*(o.y+o.alto),n.y+dt*100*(o.velocidad||2))
-            if(c==="flotar")n.y=100*(o.y+.5*Math.sin(playTime*(o.velocidad||2)))
-            if(o.vaivenX||o.vaivenY||o.vaivenZ){
-                let t=Math.sin(playTime*(o.ritmo||1))
-                n.position=Qt.vector3d(o.x+t*(o.vaivenX||0),o.y+t*(o.vaivenY||0),o.z+t*(o.vaivenZ||0)).times(100)
-            }
-            if(o.solido&&!o.dinamico)motor.moveCollider(i,n.position.times(.01))
+            if(result.mensaje){message=result.mensaje;paused=true}
         }
     }
     function updateGame(dt){
@@ -489,17 +480,16 @@ ApplicationWindow {
         dt*=Math.max(.01,Math.min(3,project.mundo?.escalaTiempo??1))
         playTime+=dt
         const pressed=b=>!!keys[b[0]]||(b[1]>=0&&!!pad[b[1]+4])
-        const map=Object.assign({},bindings,project.entrada?.acciones||{},items[player]?.acciones||{})
-        let a={}
-        for(let n in map)a[n]=pressed(map[n])
-        for(let i of locals)for(let n in items[i].acciones)a[i+":"+n]=pressed(items[i].acciones[n])
         const axis=i=>Math.abs(pad[i])>(project.entrada?.zona??.18)?pad[i]:0
         yaw-=axis(2)*dt*120;pitch=Math.max(-85,Math.min(85,pitch-axis(3)*dt*90))
-        let x=Number(a.derecha)-Number(a.izquierda)+axis(0)
-        let z=Number(a.retroceder)-Number(a.avanzar)+axis(1)
-        let r=yaw*Math.PI/180,s=player<0?0:(a.correr?(project.jugador?.correr??7):(project.jugador?.andar??3.5))/Math.max(1,Math.hypot(x,z))
-        if(playTime<boost)s*=2
-        const changes=motor.tick(Math.min(.05,dt),s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),a.saltar&&!previous.saltar,a,previous)
+        const control=motor.control(player,{teclado:keys,mando:pad,ejeX:axis(0),ejeZ:axis(1),anterior:previous,
+            ajustes:Object.assign({},project.entrada?.acciones||{},items[player]?.acciones||{}),
+            andar:project.jugador?.andar??3.5,correr:project.jugador?.correr??7},dt)
+        const a=control.acciones||{}
+        for(let i of locals)for(let n in items[i].acciones)a[i+":"+n]=i===player?!!a[n]:pressed(items[i].acciones[n])
+        const x=Number.isFinite(control.x)?control.x:0,z=Number.isFinite(control.z)?control.z:0
+        const r=yaw*Math.PI/180,s=player<0?0:playTime<boost?2:1
+        const changes=motor.tick(Math.min(.05,dt),s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),!!control.salto,a,previous)
         for(let row of changes){
             if(row[0]<0&&player<0)continue
             let node=nodes.objectAt(row[0]<0?player:row[0])
