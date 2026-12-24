@@ -176,136 +176,72 @@ ScrollView {
                 }
             }
             Section {
-                title:"Material";symbol:"material"
-                Field {caption:"Color base";field:obj?.pieza>=0?"colorNativo":"color";numeric:false;swatch:true
-                    fallback:obj?.pieza>=0?String(nodes.objectAt(selected)?.part?.color||obj?.color||"#829adc"):"#829adc"}
-                Field {caption:"Metal";field:"metalico"}
-                Field {caption:"Rugosidad";field:"rugosidad";fallback:.65}
-                Field {caption:"Opacidad";field:"opacidad";fallback:1}
-                Field {caption:"Emisión";field:"emision";numeric:false}
-            }
-            Section {
-                title:"Iluminación";symbol:"sun"
-                Field {caption:"Intensidad";field:"luz"}
-                Field {caption:"Color de luz";field:"colorLuz";numeric:false;swatch:true;fallback:"#ffdfaa"}
-                Field {caption:"Sombras";field:"sombra";numeric:false}
-            }
-            Section {
-                title:"Colisiones";symbol:"cube"
-                RowLayout {
-                    BarButton {text:"Activa";lit:colData(obj)?.activa!==false;
-                        onClicked:collisionToggle(colData(obj)?.activa===false)}
-                    BarButton {text:"Sólida";lit:colData(obj)?.solido??obj?.solido??true
-                        onClicked:colData(obj)?.solido===undefined?setProp("solido",!obj?.solido):setCollider("solido",!colData(obj).solido)}
-                    BarButton {text:"Dinámica";lit:colData(obj)?.dinamico??obj?.dinamico??false
-                        onClicked:colData(obj)?.dinamico===undefined?setProp("dinamico",!obj?.dinamico):setCollider("dinamico",!colData(obj).dinamico)}
+                symbol:"cube";visible:grouped||eligible(obj)
+                title:grouped?"Colisiones · "+batch.parts.length+" piezas":boxSelected?"Box Collider":"Colisión"
+                ColumnLayout {
+                    visible:grouped;Layout.fillWidth:true
+                    Label {Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#b7c8de"
+                        text:batch.parts.filter(i=>collisionHas(items[i])&&collisionShape(items[i])==="caja").length+" cajas · "+batch.parts.filter(i=>collisionHas(items[i])&&collisionShape(items[i])==="malla").length+" mallas"}
+                    BarButton {text:"Malla exacta por pieza";symbol:"cube";primary:true;Layout.fillWidth:true;onClicked:applyColliders("malla")}
+                    Label {Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#9fadc4";text:"Para puertas e interiores usa mallas. Las cajas rellenan los huecos. Las piezas dinámicas o sin modelo usan caja."}
+                    BarButton {text:"Box Collider por pieza";symbol:"plus";Layout.fillWidth:true;onClicked:applyColliders("caja")}
+                    BarButton {text:"Quitar de la selección";Layout.fillWidth:true;onClicked:applyColliders("none")}
                 }
-                RowLayout {
-                    BarButton {text:"Trigger";symbol:"trigger";lit:!!colData(obj)?.trigger;onClicked:win.collision("trigger",!colData(obj)?.trigger)}
-                    BarButton {text:"Ver colisiones";lit:win.collisions;onClicked:win.collisions=!win.collisions}
-                    BarButton {text:"Modelar colisión";symbol:"cube";lit:colliderEdit;onClicked:colliderEdit=!colliderEdit}
-                }
-                RowLayout {
-                    BarButton {
-                        text:"Poner Box Collider";symbol:"cube";lit:(colData(obj)?.forma||"")=="caja"
-                        onClicked:{
-                            // Un grupo no recibe una caja envolvente: Unity añade
-                            // colliders a sus objetos hijos, nunca bloquea el
-                            // interior completo con un collider del padre.
-                            if(obj?.forma==="vacio"||win.hasChildren(selected)){
-                                win.organize("Box Collider a hijos")
-                                return
-                            }
-                            win.collision("activa",true)
-                            win.collision("solido",true)
-                            win.collision("forma","caja")
-                            if(colData(obj)?.ancho===undefined&&colData(obj)?.alto===undefined&&colData(obj)?.fondo===undefined)
-                                win.collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)
-                            win.colliderEdit=true
-                            win.frameObject()
-                            win.status="Box collider: ajusta tamaño, desplazamiento y giro en el Inspector"
-                        }
+                ColumnLayout {
+                    visible:!grouped;Layout.fillWidth:true
+                    RowLayout {
+                        BarButton {text:boxSelected?(colliderEdit?"Terminar edición":"Editar caja"):"Añadir Box Collider";symbol:boxSelected?"cube":"plus";Layout.fillWidth:true;primary:true
+                            onClicked:{if(!boxSelected)applyColliders("caja");else {colliderEdit=!colliderEdit;collisions=false}page=0;arena.forceActiveFocus()}}
+                        BarButton {symbol:"rotate";hint:"Ajustar al objeto";visible:boxSelected;onClicked:updateCollision(boxValues(colliderBox(Object.assign({},obj,{colision:null}))))}
+                        BarButton {symbol:"delete";hint:"Quitar colisión";visible:collisionHas(obj);onClicked:applyColliders("none")}
                     }
-                    BarButton {
-                        text:"Quitar collider";flat:true
-                        onClicked:{win.collision("activa",false);win.status="Colisión desactivada en este objeto"}
+                    RowLayout {
+                        Label {text:"Forma";color:"#9fadc4";Layout.fillWidth:true}
+                        BarButton {text:(collisionHas(obj)?collisionShape(obj):"Ninguna")+"   ▾";Layout.preferredWidth:135
+                            onClicked:toolbar.show(this,["caja","esfera","cilindro","cono","malla"],k=>{
+                                if(k==="caja"||k==="malla")applyColliders(k)
+                                else {colliderEdit=false;updateCollision({activa:true,solido:true,forma:k})}
+                            })}
                     }
-                }
-                RowLayout {
-                    BarButton {
-                        visible:win.hasChildren(selected)
-                        text:"Aplicar Box Colliders a los hijos";symbol:"folder"
-                        onClicked:win.organize("Box Collider a hijos")
+                    RowLayout {
+                        BarButton {text:"Activa";lit:collisionHas(obj);onClicked:{colliderEdit=false;updateCollision({activa:!lit,solido:!lit})}}
+                        BarButton {text:"Trigger";lit:!!colData(obj)?.trigger;onClicked:collision("trigger",!lit)}
+                        BarButton {text:"Dinámica";lit:colData(obj)?.dinamico??obj?.dinamico??false;onClicked:collision("dinamico",!lit)}
                     }
-                }
-                RowLayout {
-                    Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
-                    BarButton {
-                        property var shapes:["caja","esfera","cilindro","cono","malla"]
-                        text:(colData(obj)?.forma||(obj?.colision==="malla"||obj?.modelo?"malla":"caja"))+"    ▾";Layout.preferredWidth:145
-                        onClicked:toolbar.show(this,shapes,k=>setCollider("forma",k))
-                    }
-                }
-                RowLayout {
-                    Label{text:"Tamaño de la colisión";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
-                    BarButton{symbol:"focus";flat:true;hint:"Igualar colisión al tamaño visual"
-                        onClicked:collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)}
-                }
-                RowLayout {
                     Repeater {
-                        model:["ancho","alto","fondo"]
-                        Entry {
-                            required property string modelData
-                            Layout.fillWidth:true;placeholderText:modelData.toUpperCase()
-                            text:String(colData(obj)?.[modelData]??(obj?.colision==="malla"?"":obj?.[modelData]??1))
-                            onEditingFinished:{
-                                let v=Number(text.replace(",","."))
-                                if(obj&&isFinite(v)&&text.trim())setCollider(modelData,Math.max(.001,v))
-                                text=Qt.binding(()=>String(colData(obj)?.[modelData]??(obj?.colision==="malla"?"":obj?.[modelData]??1)))
+                        model:collisionHas(obj)&&collisionShape(obj)!=="malla"?3:0
+                        RowLayout {
+                            id:vectorRow;required property int index
+                            property string field:["pos","size","rot"][index]
+                            property var values:(boxDraft||colliderBox(obj))[field]
+                            Layout.fillWidth:true;spacing:3
+                            Label {text:["Centro","Tamaño","Giro °"][vectorRow.index];Layout.preferredWidth:51;color:"#b5c6dc"}
+                            Repeater {
+                                model:3
+                                Entry {
+                                    required property int index
+                                    property real unit:vectorRow.index===2?180/Math.PI:1
+                                    property string shown:String(+(vectorRow.values[index]*unit).toFixed(4))
+                                    Layout.fillWidth:true;Layout.minimumWidth:36;leftPadding:16;text:shown
+                                    Label {x:4;anchors.verticalCenter:parent.verticalCenter;text:"XYZ"[index];color:["#ff899c","#70dfaf","#81afff"][index]}
+                                    onEditingFinished:{
+                                        let v=Number(text.replace(",","."))/unit
+                                        if(text.trim()&&isFinite(v)&&text!==shown&&obj){
+                                            let b=colliderBox(obj),arr=b[vectorRow.field].slice()
+                                            arr[index]=vectorRow.index===1?Math.max(.001,v):v
+                                            b[vectorRow.field]=arr;updateCollision(boxValues(b))
+                                        }
+                                        text=Qt.binding(()=>shown)
+                                    }
+                                }
                             }
                         }
                     }
+                    Label {visible:colliderEdit&&boxSelected;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#73dfc1";text:"Arrastra una cara para ajustar. Mayús desplaza la caja. Esc termina."}
                 }
-                RowLayout {
-                    Label{text:"Desplazamiento";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
-                    BarButton{symbol:"rotate";flat:true;hint:"Centrar colisión en el objeto";onClicked:setCollider("pos",undefined)}
-                }
-                RowLayout {
-                    Repeater {
-                        model:3
-                        Entry {
-                            required property int index
-                            Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                            text:String(colData(obj)?.pos?.[index]??0)
-                            onEditingFinished:{
-                                let v=Number(text.replace(",","."))
-                                if(obj&&isFinite(v)&&text.trim())collisionOffset(index,v)
-                                text=Qt.binding(()=>String(colData(obj)?.pos?.[index]??0))
-                            }
-                        }
-                    }
-                }
-                RowLayout {
-                    Label{text:"Giro de la colisión °";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
-                    BarButton{symbol:"rotate";flat:true;hint:"Quitar giro";onClicked:setCollider("rot",undefined)}
-                }
-                RowLayout {
-                    Repeater {
-                        model:3
-                        Entry {
-                            required property int index
-                            Layout.fillWidth:true;placeholderText:"XYZ"[index]
-                            text:String(+((colData(obj)?.rot?.[index]||0)*180/Math.PI).toFixed(2))
-                            onEditingFinished:{
-                                let v=Number(text.replace(",","."))
-                                if(obj&&isFinite(v)&&text.trim())collisionRot(index,v)
-                                text=Qt.binding(()=>String(+((colData(obj)?.rot?.[index]||0)*180/Math.PI).toFixed(2)))
-                            }
-                        }
-                    }
-                }
+                BarButton {text:"Ver todas las cajas";lit:collisions;onClicked:collisionMode();Layout.fillWidth:true}
                 Section {
-                    title:"Física del cuerpo";symbol:"pulse";expanded:false
+                    visible:!grouped;title:"Física del cuerpo";symbol:"pulse";expanded:false
                     NumField {caption:"Gravedad";colKey:"gravedad";objKey:"gravedad";fallback:1}
                     NumField {caption:"Masa";colKey:"masa";objKey:"masa";fallback:1;minValue:.001}
                     NumField {caption:"Rebote";colKey:"rebote";objKey:"rebote";maximum:1}
@@ -331,7 +267,7 @@ ScrollView {
                     }
                 }
                 Section {
-                    title:"Capas y máscaras";symbol:"layers";expanded:false
+                    visible:!grouped;title:"Capas y máscaras";symbol:"layers";expanded:false
                     RowLayout {
                         Label{text:"Capa";Layout.fillWidth:true;color:"#9fadc4"}
                         Entry{id:layerMask;Layout.preferredWidth:56;text:String(colData(obj)?.capa??1)}
@@ -345,6 +281,21 @@ ScrollView {
                     }
                     Label{text:"Capas 1..16 · máscara en bits (65535 = todas)";font.pixelSize:10;color:"#8fa1bd";wrapMode:Text.Wrap}
                 }
+            }
+            Section {
+                title:"Material";symbol:"material"
+                Field {caption:"Color base";field:obj?.pieza>=0?"colorNativo":"color";numeric:false;swatch:true
+                    fallback:obj?.pieza>=0?String(nodes.objectAt(selected)?.part?.color||obj?.color||"#829adc"):"#829adc"}
+                Field {caption:"Metal";field:"metalico"}
+                Field {caption:"Rugosidad";field:"rugosidad";fallback:.65}
+                Field {caption:"Opacidad";field:"opacidad";fallback:1}
+                Field {caption:"Emisión";field:"emision";numeric:false}
+            }
+            Section {
+                title:"Iluminación";symbol:"sun"
+                Field {caption:"Intensidad";field:"luz"}
+                Field {caption:"Color de luz";field:"colorLuz";numeric:false;swatch:true;fallback:"#ffdfaa"}
+                Field {caption:"Sombras";field:"sombra";numeric:false}
             }
             Section {
                 title:"Visibilidad y datos";symbol:"layers"

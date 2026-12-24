@@ -67,7 +67,7 @@ static float mayor(float a, float b) { return a > b ? a : b; }
 static void soltar(int i);
 
 static bool capasChoque(const Cuerpo& o) {
-    return !o.n && (capaPersonaje & o.mascara) && (o.capa & mascaraPersonaje);
+    return (capaPersonaje & o.mascara) && (o.capa & mascaraPersonaje);
 }
 static bool solapa(float x, float y, float z, float w, float h, float d, const Cuerpo& o) {
     const float e = 0.001f;   // tocarse no es chocar
@@ -96,10 +96,10 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
 }
 
 EXPORTAR int crear() {
-    if (tope >= MAXC - 2) return -1;
     while (libre<MAXC && c[libre].activo) ++libre;
     if (libre==MAXC) return -1;
     const int i=libre++;
+    c[i]={};c[i].visible=true;c[i].capa=1;c[i].mascara=0xffff;
     c[i].activo=true;
     sectores[i/L].sucio=true;
     if (i>=tope) tope=i+1;
@@ -183,7 +183,7 @@ template <class F> static void cadaTri(V mi, V ma, F f) {
                 mi.y>s.y1 || ma.y<s.y0))) {j+=L-1;continue;}
         }
         const Cuerpo& o = c[j];
-        if (!o.activo || !o.visible || !o.solido || !o.n || !capasChoque(o)) continue;
+        if (!o.activo || !o.visible || !o.solido || o.trigger || !o.n || !capasChoque(o)) continue;
         if (mi.x > o.x + o.w/2 || ma.x < o.x - o.w/2 || mi.y > o.y + o.h/2 || ma.y < o.y - o.h/2 || mi.z > o.z + o.d/2 || ma.z < o.z - o.d/2) continue;
         for (int t = o.ini; t < o.ini + o.n; t++) {
             if (!(t & 63)) {
@@ -303,7 +303,7 @@ static void mover(int i, int eje, float dt) {
     bool choca = false;
     for (int j = 0; a.solido && j < tope; j++) {
         if (!(j%L) && descartar(j,a.x,a.y,a.z,a.w,a.h,a.d)) { j+=L-1; continue; }
-        if (j == i || !a.visible || !a.trigger || !(c[j].capa & a.mascara) || !(a.capa & c[j].mascara)
+        if (j == i || !a.visible || a.trigger || !(c[j].capa & a.mascara) || !(a.capa & c[j].mascara)
            || !solapa(a.x, a.y, a.z, a.w, a.h, a.d, c[j])) continue;
         float opos[] = { c[j].x, c[j].y, c[j].z }, otam[] = { c[j].w, c[j].h, c[j].d };
         float mio[] = { a.w, a.h, a.d };
@@ -359,7 +359,7 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
         int n = 1 + (int)menor(v * dt / 0.1f, 15);       // subpasos para no atravesar
         for (int k = 0; k < n; k++) {
             mover(i, 0, dt / n); mover(i, 2, dt / n); mover(i, 1, dt / n);
-            cajaContraMallas(c[i], dt / n);
+            if(c[i].solido&&!c[i].trigger)cajaContraMallas(c[i], dt / n);
         }
     }
     bool pisaba = suelo;

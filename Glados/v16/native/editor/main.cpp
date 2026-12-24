@@ -1,3 +1,4 @@
+#include <QPointer>
 #include <QApplication>
 #include <QFileDialog>
 #include <QColorDialog>
@@ -97,6 +98,7 @@ class Motor : public QObject {
     SDL_Gamepad *pad=nullptr;
     QVector<int> bodies;
     QHash<int,int> dynamic, colliders;
+    QHash<int,QVector3D> offsets;
     int playerIndex=-1;
     QJSEngine js;
     QNetworkAccessManager network;
@@ -160,27 +162,11 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-    Q_INVOKABLE int bodyCount(){return numeroCuerpos();}
-    Q_INVOKABLE QVariantList collisionState(){
-        QVariantList out;
-        for(int i=0;i<numeroCuerpos();i++){
-            auto &b=cuerpoVista(i);
-            if(!b.activo)continue;
-            int objectIndex=-1;
-            for(auto it=colliders.cbegin();it!=colliders.cend();++it)
-                if(it.value()==i){objectIndex=it.key();break;}
-            out<<QVariantMap{{"id",objectIndex},{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},
-                {"ox",b.ox},{"oy",b.oy},{"oz",b.oz},{"rx",b.rx},{"ry",b.ry},{"rz",b.rz},{"forma",b.forma},
-                {"dinamico",b.dinamico},{"trigger",b.trigger},{"capa",b.capa},{"mascara",b.mascara}};
-        }
-        return out;
-    }
-    Q_INVOKABLE QQuick3DGeometry *wireBox(float w,float h,float d){
-        static QHash<QString,QQuick3DGeometry*> cache;
-        auto key=QString::number(w, 'g', 4)+','+QString::number(h, 'g', 4)+','+QString::number(d, 'g', 4);
-        if(cache.contains(key))return cache.value(key);
-        float x=w*50,y=h*50,z=d*50;
-        float v[24][3]={
+    QPointer<QQuick3DGeometry> unitWire;
+    Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *root){
+        if(unitWire)return unitWire;
+        constexpr float x=50,y=50,z=50;
+        float v[8][3]={
             {-x,-y,-z},{x,-y,-z},{x,y,-z},{-x,y,-z},
             {-x,-y,z},{x,-y,z},{x,y,z},{-x,y,z}
         };
@@ -193,7 +179,7 @@ public:
             inds.append(reinterpret_cast<const char*>(&i),4);
             inds.append(reinterpret_cast<const char*>(&j),4);
         }
-        auto g=new QQuick3DGeometry();
+        auto g=new QQuick3DGeometry(root);
         QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
         using A=QQuick3DGeometry::Attribute;
         g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Lines);
@@ -201,8 +187,7 @@ public:
         g->addAttribute(A::PositionSemantic,0,A::F32Type);
         g->addAttribute(A::IndexSemantic,0,A::U32Type);
         g->setVertexData(verts);g->setIndexData(inds);
-        if(cache.size()>256){qDeleteAll(cache);cache.clear();}
-        cache.insert(key,g);return g;
+        unitWire=g;return g;
     }
     Q_INVOKABLE QString pickModel(QString currentFile){
         auto base=current.isEmpty()?QString():QFileInfo(current).absolutePath();
@@ -427,7 +412,7 @@ public:
     }
     Q_INVOKABLE void stop(){
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
-        bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
+        bodies.clear();offsets.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
     Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
     Q_INVOKABLE void setPlayer(QVariantMap o){
@@ -435,7 +420,8 @@ public:
     }
     Q_INVOKABLE void jump(float power){impulso(power);}
     Q_INVOKABLE void moveCollider(int index,QVector3D p){
-        if(colliders.contains(index))moverCuerpo(colliders[index],p.x(),p.y(),p.z());
+        if(!colliders.contains(index))return;
+        int id=colliders[index];p+=offsets.value(id);moverCuerpo(id,p.x(),p.y(),p.z());
     }
     Q_INVOKABLE bool exportAnimations(QVariantList clips){
         if(clips.isEmpty())return false;
@@ -504,8 +490,8 @@ public:
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
         capsula(settings.value("radio",.35).toFloat(),settings.value("altoCuerpo",2).toFloat(),settings.value("escalon",.45).toFloat());
-        personajeCapas(settings.value("capa",1).toInt(),settings.value("mascara",0xffff).toInt());
-        auto collision=settings["colision"].toMap();
+        personajeCapas(1<<(std::clamp(settings.value("capa",1).toInt(),1,16)-1),settings.value("mascara",0xffff).toInt());
+
         int i=-1;
         for(auto v:scene["objetos"].toList()){
             ++i;
@@ -513,12 +499,12 @@ public:
             if(!o.value("activo",true).toBool())continue;
             auto type=o["tipo"].toString();
             float x=o["x"].toFloat(),y=o["y"].toFloat(),z=o["z"].toFloat();
+            const auto col=o["colision"].toMap();
+            bool solido=col.value("solido",o.value("solido",true)).toBool();
+            bool dyn=col.value("dinamico",o["dinamico"]).toBool();
             if(type=="jugador"){playerIndex=i;colocar(x,y-1,z);}
-            else if(type!="camara" && (o.value("solido",true).toBool()||o["dinamico"].toBool()
-                || o["colision"].toMap().value("activa",true).toBool())){
-                auto col=o["colision"].typeId()==QMetaType::QVariantMap?o["colision"].toMap():QVariantMap{};
-                bool solido=col.value("solido",o.value("solido",true).toBool()).toBool();
-                bool dyn=col.value("dinamico",o["dinamico"].toBool()).toBool();
+            else if(type!="camara"&&o["forma"]!="vacio"&&col.value("activa",true).toBool()
+                    &&(solido||dyn||col["trigger"].toBool())){
                 int id=crear();
                 if(id<0){emit notice("Máximo de cuerpos superado");stop();return false;}
                 bodies<<id;
@@ -530,52 +516,43 @@ public:
                     col.value("rebote",o.value("rebote",0)).toFloat(),
                     col.value("friccion",o.value("friccion",4)).toFloat(),
                     col.value("masa",o.value("masa",1)).toFloat());
-                auto offset=col["pos"].toList(),crot=col["rot"].toList();
-                bool legacyMesh=o["colision"].typeId()==QMetaType::QString && o["colision"].toString()=="malla";
-                auto shapeName=col.value("forma",(o["modelo"].toString().isEmpty()||o.value("pieza",-1).toInt()>=0)&&!legacyMesh?"caja":"malla").toString();
+                auto vector=[](QVariant v){auto a=v.toList();return QVector3D(a.value(0).toFloat(),a.value(1).toFloat(),a.value(2).toFloat());};
+                auto rotation=QQuaternion::fromEulerAngles(vector(o["rot"])*57.2957795f);
+                auto orientation=rotation*QQuaternion::fromEulerAngles(vector(col["rot"])*57.2957795f);
+                auto angles=orientation.toEulerAngles()/57.2957795f;
+                bool exact=o["colision"].toString()=="malla"||(!o["modelo"].toString().isEmpty()&&o.value("pieza",-1).toInt()<0);
+                auto shapeName=col.value("forma",exact?"malla":"caja").toString();
                 int shape=shapeName=="esfera"?1:shapeName=="cilindro"?2:shapeName=="cono"?3:shapeName=="malla"?4:0;
-                cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
+                auto offset=shape==4?QVector3D():rotation.rotatedVector(vector(col["pos"]));
+                offsets[id]=offset;
+                cuerpoOpciones(id,1<<(std::clamp(col.value("capa",1).toInt(),1,16)-1),col.value("mascara",0xffff).toInt(),
                     col.value("trigger",false).toBool(),col.value("visible",true).toBool(),
-                    offset.size()==3?offset[0].toFloat():0,offset.size()==3?offset[1].toFloat():0,
-                    offset.size()==3?offset[2].toFloat():0,
-                    crot.size()==3?crot[0].toFloat():0,crot.size()==3?crot[1].toFloat():0,
-                    crot.size()==3?crot[2].toFloat():0,shape);
-                if(!col.value("activa",true).toBool())activarCuerpo(id,false);
+                    offset.x(),offset.y(),offset.z(),angles.x(),-angles.y(),angles.z(),shape);
                 auto vel=col["velocidad"].toList();
                 if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
                 if(dyn)dynamic[i]=id;
-                bool meshOk=false;
-                if(shapeName!="caja"&&shapeName!="esfera"&&shapeName!="cilindro"&&shapeName!="cono"&&!dyn){
+                bool tilted=shape==0&&(std::abs(angles.x())>.00001f||std::abs(angles.z())>.00001f);
+                if(!dyn&&(shape==4||tilted)){
                     QVector<float> mesh;
-                    bool ok=false;
-                    if(shapeName=="malla")ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
+                    auto spec=o;
+                    if(tilted){
+                        spec["modelo"]=QString();spec.remove("pieza");spec["forma"]="caja";
+                        spec["x"]=x+offset.x();spec["y"]=y+offset.y();spec["z"]=z+offset.z();
+                        spec["rot"]=QVariantList{angles.x(),angles.y(),angles.z()};
+                        for(auto k:{"ancho","alto","fondo"})spec[k]=col.value(k,o.value(k,1));
+                    }
+                    bool ok=geometry(spec,tilted?QString():renderAsset(o),[&](auto a,auto b,auto c,QColor){
                         if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
                     });
-                    else {
-                        auto spec=QVariantMap(o);
-                        spec["forma"]=shapeName;
-                        spec["modelo"]=QString();spec.remove("pieza");
-                        ok=geometry(spec,{},[&](auto a,auto b,auto c,QColor){
-                            for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
-                        });
-                    }
                     int count=(mesh.size()/9+63)/64*64;
                     auto dst=ok&&count?mallaIni(id,count):nullptr;
                     if(dst){
                         std::copy(mesh.begin(),mesh.end(),dst);
                         for(int j=mesh.size();j<count*9;j++)dst[j]=dst[j-9];
                         mallaFin(id);
-                        meshOk=true;
-                    } else {
-                        // Compatibilidad: si la malla no está disponible (piezas no cargadas aún),
-                        // usar caja para no dejar el objeto sin colisión.
-                        cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
-                            col.value("trigger",false).toBool(),col.value("visible",true).toBool(),
-                            offset.size()==3?offset[0].toFloat():0,offset.size()==3?offset[1].toFloat():0,
-                            offset.size()==3?offset[2].toFloat():0,
-                            crot.size()==3?crot[0].toFloat():0,crot.size()==3?crot[1].toFloat():0,
-                            crot.size()==3?crot[2].toFloat():0,0);
-                        emit notice("Colisión de malla no disponible, usando caja: "+o["nombre"].toString());
+                    }else{
+                        emit notice("No se pudo crear la colisión de "+o["nombre"].toString()+". Revisa la malla o selecciona Caja.");
+                        stop();return false;
                     }
                 }
                 colliders[i]=id;
@@ -602,7 +579,7 @@ public:
         QVariantList out;
         out<<QVariant(QVariantList{-1,posX(),posY()+1,posZ()});
         for(auto it=dynamic.begin();it!=dynamic.end();++it)
-            out<<QVariant(QVariantList{it.key(),cx(it.value()),cy(it.value()),cz(it.value())});
+            out<<QVariant(QVariantList{it.key(),cx(it.value())-offsets.value(it.value()).x(),cy(it.value())-offsets.value(it.value()).y(),cz(it.value())-offsets.value(it.value()).z()});
         for(auto &s:scripts){
             if(!s.fn.isCallable())continue;
             auto keys=actions;
@@ -615,9 +592,9 @@ public:
             if(s.index==playerIndex || dynamic.contains(s.index)){
                 bool person=s.index==playerIndex;
                 int id=dynamic.value(s.index);
-                s.object.setProperty("x",person?posX():cx(id));
-                s.object.setProperty("y",person?posY()+1:cy(id));
-                s.object.setProperty("z",person?posZ():cz(id));
+                s.object.setProperty("x",person?posX():cx(id)-offsets.value(id).x());
+                s.object.setProperty("y",person?posY()+1:cy(id)-offsets.value(id).y());
+                s.object.setProperty("z",person?posZ():cz(id)-offsets.value(id).z());
             }
             auto position=[&]{return QVector3D(s.object.property("x").toNumber(),s.object.property("y").toNumber(),s.object.property("z").toNumber());};
             const auto before=position();
@@ -627,7 +604,7 @@ public:
             if(!std::isfinite(p.lengthSquared())){emit notice("Coordenadas inválidas en script");s.fn=QJSValue();continue;}
             if(p!=before){
                 if(s.index==playerIndex)colocar(p.x(),p.y()-1,p.z());
-                else if(colliders.contains(s.index))moverCuerpo(colliders[s.index],p.x(),p.y(),p.z());
+                else moveCollider(s.index,p);
             }
             auto o=s.object;
             out<<QVariant(QVariantList{s.index,o.property("x").toNumber(),o.property("y").toNumber(),o.property("z").toNumber(),

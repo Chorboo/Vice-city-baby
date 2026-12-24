@@ -67,49 +67,63 @@ ApplicationWindow {
         return typeof o?.colision==="object"&&o.colision?o.colision:null
     }
     function collisionShape(o){
-        let c=colData(o)
-        if(c)return c.forma||(o?.modelo&&o.pieza===undefined?"malla":"caja")
-        return o?.colision==="malla"?"malla":"caja"
+        return colData(o)?.forma||(o?.colision==="malla"||(o?.modelo&&!(o.pieza>=0))?"malla":"caja")
     }
-    function hasChildren(index){
-        if(index<0||!items[index])return false
-        const uid=items[index].uid
-        return items.some(o=>o.padre===uid)
+    function eligible(o){return !!o&&o.forma!=="vacio"&&!["camara","jugador","enemigo","npc"].includes(o.tipo)}
+    property var childMap:{
+        let map=new Map()
+        items.forEach((o,i)=>{if(o.padre){if(!map.has(o.padre))map.set(o.padre,[]);map.get(o.padre).push(i)}})
+        return map
     }
+    function hasChildren(i){return childMap.has(items[i]?.uid)}
     function collisionHas(o){
-        if(!o||o.activo===false||o.tipo==="camara"||o.forma==="vacio")return false
         let c=colData(o)
-        if(c)return c.activa!==false&&(c.solido??o.solido??true)&&!c.trigger
-        return !!o.solido
+        return !!o&&o.forma!=="vacio"&&o.tipo!=="camara"&&o.tipo!=="jugador"&&o.activo!==false&&c?.activa!==false&&!!(c?.trigger||(c?.solido??o.solido??true)||(c?.dinamico??o.dinamico))
     }
-    property var partCache:({})
-    function meshBox(name){
-        if(!name||partCache[name])return partCache[name]||null
-        let count=motor.part(name,-1).count
-        if(!count||count>1500)return null
-        let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]
-        for(let i=0;i<count;i++){
-            let p=motor.part(name,i)
-            for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k])}
+    function targets(indices){
+        let queue=indices.slice(),seen=new Set(),parts=[],groups=[]
+        for(let k=0;k<queue.length;k++){
+            let i=queue[k],o=items[i]
+            if(!o||seen.has(i))continue
+            seen.add(i)
+            if(hasChildren(i))queue.push(...childMap.get(o.uid))
+            if(o.forma==="vacio")groups.push(i)
+            else if(eligible(o))parts.push(i)
         }
-        let box={w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2],
-                 cx:(hi[0]+lo[0])/2,cy:(hi[1]+lo[1])/2,cz:(hi[2]+lo[2])/2}
-        partCache=Object.assign({},partCache,{[name]:box})
-        return box
+        return {parts,groups}
     }
+    property var batch:targets(selection)
+    property bool grouped:selection.length>1||obj?.forma==="vacio"
+    property bool boxSelected:!grouped&&collisionHas(obj)&&collisionShape(obj)==="caja"
+    property var boxDraft:null
     function colliderBox(o){
-        let c=colData(o)||{}
-        let has=c.ancho!==undefined||c.alto!==undefined||c.fondo!==undefined
-        return {w:has?(c.ancho??o.ancho??1):(o.ancho??1),
-                h:has?(c.alto??o.alto??1):(o.alto??1),
-                d:has?(c.fondo??o.fondo??1):(o.fondo??1),
-                x:c.pos?.[0]??0,y:c.pos?.[1]??0,z:c.pos?.[2]??0,
-                rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
+        const c=colData(o)||{}
+        return {size:["ancho","alto","fondo"].map(k=>Math.max(.001,c[k]??o?.[k]??1)),
+                pos:c.pos||[0,0,0],rot:c.rot||[0,0,0]}
     }
-    function setCollider(k,v){
-        if(!obj||playing)return
-        collision(k,v)
-        if(v===undefined&&!Object.keys(obj.colision||{}).length)setProp("colision",undefined)
+    function boxValues(b){return {ancho:b.size[0],alto:b.size[1],fondo:b.size[2],pos:b.pos,rot:b.rot}}
+    function updateCollision(values){
+        if(!obj||!editing)return
+        setProp("colision",Object.assign({forma:collisionShape(obj)},colData(obj)||{},values))
+    }
+    function collision(k,v){updateCollision({[k]:v})}
+    function applyColliders(kind){
+        if(!editing||!obj)return
+        const list=items.slice(),set=batch
+        if(!set.parts.length){status="Selecciona una pieza con geometría";return}
+        for(let i of set.groups)list[i]=Object.assign({},items[i],{solido:false,colision:{activa:false,solido:false}})
+        let boxes=0,meshes=0
+        for(let i of set.parts){
+            const o=items[i],prev=colData(o)||{},remove=kind==="none"
+            const mesh=kind==="malla"&&!!o.modelo&&!(prev.dinamico??o.dinamico)
+            const c=Object.assign({},prev,{activa:!remove,solido:!remove,forma:mesh?"malla":"caja"})
+            if(remove){c.trigger=false;c.dinamico=false}
+            else if(mesh){meshes++;for(let k of ["ancho","alto","fondo","pos","rot"])delete c[k]}
+            else {boxes++;Object.assign(c,boxValues(colliderBox(o)))}
+            list[i]=Object.assign({},o,{solido:!remove,colision:c})
+        }
+        editCopy(list);colliderEdit=kind==="caja"&&!grouped;collisions=false
+        status=kind==="none"?set.parts.length+" colisiones quitadas":boxes+" cajas · "+meshes+" mallas · Ctrl+Z para deshacer"
     }
     property bool stats: false
     property bool lights: true
@@ -132,96 +146,17 @@ ApplicationWindow {
     property string section: "Mundo"
     property int revision: 0
     property int modelRevision:0
-    property var colliderShapes:[]
-    function collision(k,v){
-        if(!obj||playing)return
-        const current=Object.assign({},obj.colision||{})
-        if(v===undefined){delete current[k];if(!Object.keys(current).length){setProp("colision",undefined);return}}
-        else current[k]=v
-        setProp("colision",current)
-    }
-    function collisionDimensions(w,h,d){collision("ancho",w);collision("alto",h);collision("fondo",d)}
-    function collisionMode(){
-        if(playing){collisions=!collisions;return}
-        colliderEdit=!colliderEdit
-        if(colliderEdit)status="Editor de colisiones: elige un volumen y modela sus cuadros"
-    }
-    function collisionRot(axis,degrees){
-        let c=Object.assign({},obj?.colision||{})
-        let r=(c.rot||[0,0,0]).slice();r[axis]=degrees*Math.PI/180;c.rot=r
-        setProp("colision",c)
-    }
-    property var dragStart:null
-    property string dragOriginal:""
-    property bool dragChanged:false
-    // Arrastrar una cara redimensiona manteniendo fija la cara opuesta,
-    // igual que el BoxCollider de Unity. Mayús mueve el volumen completo.
-    function setColliderDraft(c){
-        if(!obj||playing)return
-        let copy=items.slice()
-        copy[selected]=Object.assign({},obj,{colision:c})
-        project=Object.assign({},project,{objetos:copy})
-        dragChanged=true
-    }
-    function finishCollisionDrag(){
-        if(dragStart&&dragChanged){
-            history.push(dragOriginal)
-            if(history.length>30)history.shift()
-            dirty=true
-        }
-        dragStart=null;dragChanged=false;dragOriginal=""
-    }
-    function collisionDrag(axis,delta,push,faceSign){
-        if(!dragStart)return
-        const baseSize=dragStart.size[axis]||1
-        const basePos=dragStart.pos[axis]||0
-        let c=Object.assign({},colData(obj)||{})
-        let p=(c.pos||[0,0,0]).slice()
-        if(push){
-            p[axis]=basePos+delta;c.pos=p
-            setColliderDraft(c)
-        }
-        else {
-            c[["ancho","alto","fondo"][axis]]=Math.max(.01,baseSize+delta*2)
-            p[axis]=basePos+delta;c.pos=p
-            setColliderDraft(c)
-        }
-    }
-    function collisionDragStart(){
-        if(!obj)return
-        let b=colliderBox(obj)
-        dragStart={pos:[b.x,b.y,b.z],size:[b.w,b.h,b.d],y:dragHandle.y}
-        dragOriginal=JSON.stringify(project);dragChanged=false
-    }
-    function collisionOffset(axis,value){
-        let c=Object.assign({},obj?.colision||{})
-        let p=(c.pos||[0,0,0]).slice();p[axis]=value;c.pos=p
-        setProp("colision",c)
-    }
-    function collisionToggle(enabled){
-        if(!obj)return
-        if(enabled){
-            collision("activa",true);setProp("solido",true)
-        }else{
-            let current=Object.assign({},colData(obj)||{},{activa:false,solido:false})
-            setProp("colision",current)
-        }
-    }
-    function refreshColliders(){
-        colliderShapes=playing?motor.collisionState():[]
-    }
-    Connections {target:win;function onPlayingChanged(){refreshColliders()}}
-    FrameAnimation {running:playing&&collisions;onTriggered:refreshColliders()}
+    function collisionMode(){collisions=!collisions;if(collisions)colliderEdit=false}
     Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
     property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
     property int cameraCount: items.filter(o=>o.tipo==="camara"&&o.activo!==false).length
     property var playerObject: items.find(o=>o.tipo==="jugador")
     onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
-    onSelectedChanged:{extra=[];if(selected>=0)side=0}
-    onPlayingChanged:if(playing)page=1;else page=0
+    onSelectedChanged:{boxDraft=null;colliderEdit=false;extra=[];if(selected>=0)side=0}
+    onPlayingChanged:{colliderEdit=false;page=playing?1:0}
     function select(i,ctrl){
-        if(locked)return
+        if(locked||ctrl&&i<0)return
         let keep=selection.slice()
         if(ctrl&&keep.includes(i)){keep=keep.filter(n=>n!==i);selected=keep.shift()??-1;extra=keep}
         else{selected=i;extra=ctrl?keep:[]}
@@ -251,40 +186,7 @@ ApplicationWindow {
     function organize(action){
         if(!obj||!editing)return
         let a=items.slice(),s=selection.slice(),key=action.slice(-1).toLowerCase()
-        if(action==="Box Collider a hijos"){
-            let roots=new Set(selection.map(i=>items[i]?.uid).filter(Boolean))
-            let changed=0
-            // El padre lógico no debe tener collider: una caja envolvente
-            // bloquearía todo el interior del modelo/grupo.
-            for(let i of selection){
-                if(!a[i]||!hasChildren(i))continue
-                let parent=Object.assign({},a[i])
-                let parentCol=(parent.colision&&typeof parent.colision==="object")?Object.assign({},parent.colision):{}
-                parentCol.activa=false;parentCol.solido=false
-                parent.colision=parentCol;parent.solido=false
-                a[i]=parent
-            }
-            for(let i=0;i<a.length;i++){
-                let o=Object.assign({},a[i])
-                let p=a[i].padre, hit=false, guard=0
-                while(p&&guard++<64){
-                    if(roots.has(p)){hit=true;break}
-                    let parentObj=a.find(o=>o.uid===p); p=parentObj?.padre||""
-                }
-                if(!hit||o.forma==="vacio"||o.tipo==="camara"||o.tipo==="jugador")continue
-                let col=(o.colision&&typeof o.colision==="object")?Object.assign({},o.colision):{}
-                col.activa=true; col.solido=true; col.forma="caja"
-                if(col.ancho===undefined)col.ancho=o.ancho??1
-                if(col.alto===undefined)col.alto=o.alto??1
-                if(col.fondo===undefined)col.fondo=o.fondo??1
-                o.colision=col; o.solido=true
-                a[i]=o; changed++
-            }
-            if(!changed){status="Ese grupo no tiene hijos";return}
-            editCopy(a);colliderEdit=true
-            status="Box collider aplicado a "+changed+" objetos"
-            return
-        }
+        if(action==="Box Collider a hijos"){applyColliders("caja");return}
         let parent=motor.uid()
         if(action==="Agrupar")a.push({uid:parent,nombre:"Grupo",forma:"vacio",x:obj.x,y:obj.y,z:obj.z,solido:false})
         if(action.startsWith("Distribuir"))s.sort((i,j)=>a[i][key]-a[j][key])
@@ -454,7 +356,7 @@ ApplicationWindow {
         clearEditor();selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
         if(!soloJuego){
             let first=items.find(o=>o.modelo&&o.pieza>=0)
-            if(first&&!colliderEdit){
+            if(first){
                 let group=items.filter(o=>o.modelo===first.modelo)
                 let min=Math.min(...group.map(o=>o.y-o.alto/2))
                 let tops=group.map(o=>o.y+o.alto/2).sort((a,b)=>a-b)
@@ -725,7 +627,7 @@ ApplicationWindow {
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
-                        glowEnabled:win.effects&&!colliderEdit&&!!project.efectos?.bloom
+                        glowEnabled:win.effects&&!!project.efectos?.bloom
                         glowStrength:Math.min(2,(project.efectos?.fuerza??.25)*2.8)
                         glowBlendMode:ExtendedSceneEnvironment.Additive
                         glowLevel:31;glowIntensity:.28
@@ -804,8 +706,6 @@ ApplicationWindow {
                             Component.onCompleted:reset()
                             Model {
                                 motionVectorEnabled:quality===3
-                                // Modelar colisión no oculta el objeto: el collider se
-                                // edita superpuesto, como en Unity.
                                 visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
@@ -848,10 +748,8 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            ColliderView {
-                                spec:entity.spec;index:entity.index
-                                visible:!!entity.layerOn&&!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
-                            }
+                            property alias boxNode:colliderNode
+                            ColliderView {id:colliderNode;spec:entity.spec;index:entity.index}
                             property var audioPlayer:null
                             function syncAudio(contact=false){
                                 if(!playing||spec.activo===false||!spec.audio?.clip||!motor.localPath(spec.audio.clip)){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
@@ -911,95 +809,8 @@ ApplicationWindow {
                     }
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
-                Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos}
-                Item {
-                    id:dragHandle;visible:colliderEdit&&editing&&page===0&&!!obj
-                    property int axis:0
-                    property bool push:false
-                    property real startX:0
-                    property real startY:0
-                    property real sign:1
-                    function facePos(axis,sign){
-                        let node=obj?nodes.objectAt(selected):null
-                        if(!node)return Qt.vector3d(-9999,-9999,0)
-                        let b=colliderBox(obj)
-                        let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
-                        let off=[Qt.vector3d(b.w*50,0,0),Qt.vector3d(0,b.h*50,0),Qt.vector3d(0,0,b.d*50)][axis].times(sign)
-                        let p=view.mapFrom3DScene(center.plus(off))
-                        return Qt.vector3d(p.x,p.y,1)
-                    }
-                    function faceDir(axis){
-                        let node=obj?nodes.objectAt(selected):null
-                        if(!node)return Qt.vector2d(0,-1)
-                        let b=colliderBox(obj)
-                        let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
-                        let off=[Qt.vector3d(b.w*50,0,0),Qt.vector3d(0,b.h*50,0),Qt.vector3d(0,0,b.d*50)][axis]
-                        let a=view.mapFrom3DScene(center), c=view.mapFrom3DScene(center.plus(off))
-                        let d=Qt.vector2d(c.x-a.x,c.y-a.y)
-                        let l=Math.sqrt(d.x*d.x+d.y*d.y)||1
-                        return Qt.vector2d(d.x/l,d.y/l)
-                    }
-                    Repeater {
-                        model:6
-                        Rectangle {
-                            id:handle
-                            required property int index
-                            property int axis:Math.floor(index/2)
-                            property real faceSign:index%2===0?1:-1
-                            property vector3d p:dragHandle.facePos(axis,faceSign)
-                            x:p.x-7;y:p.y-7;z:2;width:14;height:14;radius:3
-                            color:["#ff899c","#70dfaf","#81afff"][axis]
-                            border.color:"white";border.width:1;opacity:.95
-                            MouseArea{
-                                anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeAllCursor
-                                onPressed:m=>{
-                                    dragHandle.axis=handle.axis;dragHandle.push=!!(m.modifiers&Qt.ShiftModifier);dragHandle.sign=handle.faceSign
-                                    let pt=mapToItem(arena,m.x,m.y);dragHandle.startX=pt.x;dragHandle.startY=pt.y
-                                    collisionDragStart()
-                                }
-                                onPositionChanged:m=>{
-                                    if(!pressed)return
-                                    let pt=mapToItem(arena,m.x,m.y)
-                                    let dx=pt.x-dragHandle.startX, dy=pt.y-dragHandle.startY
-                                    let dir=dragHandle.faceDir(handle.axis)
-                                    let along=(dx*dir.x+dy*dir.y)*handle.faceSign*distance*.004
-                                    collisionDrag(handle.axis,along,dragHandle.push,handle.faceSign)
-                                }
-                                onReleased:finishCollisionDrag()
-                            }
-                        }
-                    }
-                    // Centro: desplazar colisión.
-                    Rectangle {
-                        property vector3d p:{
-                            let node=obj?nodes.objectAt(selected):null
-                            if(!node)return Qt.vector3d(-9999,-9999,0)
-                            let b=colliderBox(obj)
-                            let center=node.position.plus(Qt.vector3d((b.x||0)*100,(b.y||0)*100,(b.z||0)*100))
-                            let sp=view.mapFrom3DScene(center);return Qt.vector3d(sp.x,sp.y,1)
-                        }
-                        x:p.x-6;y:p.y-6;z:3;width:12;height:12;radius:6
-                        color:"#ffe26b";border.color:"white"
-                        visible:!!obj
-                        MouseArea{
-                            anchors.fill:parent;hoverEnabled:true;cursorShape:Qt.SizeAllCursor
-                            onPressed:m=>{
-                                dragHandle.axis=1;dragHandle.push=true;dragHandle.sign=1
-                                let p=mapToItem(arena,m.x,m.y);dragHandle.startX=p.x;dragHandle.startY=p.y
-                                collisionDragStart()
-                            }
-                            onPositionChanged:m=>{
-                                if(!pressed)return
-                                // arrastre vertical mueve Y; con Shift usa eje X/Z no disponible aquí -> usa inspector.
-                                let p=mapToItem(arena,m.x,m.y)
-                                let dy=p.y-dragHandle.startY
-                                collisionDrag(1,-dy*distance*.004,true)
-                            }
-                            onReleased:finishCollisionDrag()
-                        }
-                    }
-                }
-
+                Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos&&!colliderEdit}
+                BoxHandles {id:handles;anchors.fill:parent;visible:editing&&page===0&&boxSelected&&colliderEdit}
                 Rectangle {
                     visible:playing&&actors.length>1;anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter
                     anchors.topMargin:8;color:"#0e1a2a";radius:5;border.color:"#2c465e"
@@ -1158,7 +969,7 @@ ApplicationWindow {
                 console.log("Cambio de personaje correcto:",actors.length,"actores")
                 run()
             }
-            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));frameObject();distance=Math.max(distance,14)}
+            if(Qt.application.arguments.includes("--colliders")){selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));if(!grouped){applyColliders("caja");frameObject()}else applyColliders("malla")}
             if(Qt.application.arguments.includes("--verify")){
                 run()
                 if(motor.collisionState().length<100){Qt.exit(21);return}
