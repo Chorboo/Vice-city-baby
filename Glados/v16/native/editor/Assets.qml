@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 Rectangle {
-    id:dock;color:"#292929";clip:true
+    id:dock;color:"#121d2d";clip:true
     property int clipIndex:0
     property var track:obj?.anims?.[clipIndex]||null
     property real time:0
@@ -78,28 +78,28 @@ Rectangle {
     ColumnLayout {
         anchors.fill:parent;spacing:2
         Rectangle {
-            Layout.fillWidth:true;height:24;color:"#191919"
+            Layout.fillWidth:true;height:29;color:"#101b2b"
             Row {Repeater {
-                model:["▱  Proyecto","▤  Consola","⌁  Rendimiento","▷  Animator"]
-                BarButton {required property int index;required property string modelData;text:modelData;tab:true;lit:win.bottom===index;onClicked:win.bottom=index}
+                model:["Proyecto","Consola","Rendimiento","Animator"]
+                BarButton {required property int index;required property string modelData;symbol:["folder","console","pulse","key"][index];text:modelData;tab:true;lit:win.bottom===index;onClicked:win.bottom=index}
             }}
         }
         RowLayout{
             visible:win.bottom===0;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
-            BarButton{text:"＋ Crear";onClicked:toolbar.show(this,["Carpeta","Script"],k=>dock.create(k))}
-            BarButton{text:"Importar";onClicked:toolbar.execute("Archivo","Importar archivos…")}
-            TextField{id:filter;placeholderText:"Buscar en el proyecto";Layout.fillWidth:true;Layout.preferredHeight:22}
-            Slider{id:zoom;from:58;to:140;value:76;Layout.preferredWidth:100}
+            BarButton{symbol:"plus";text:"Crear";onClicked:toolbar.show(this,["Carpeta","Script"],k=>dock.create(k))}
+            BarButton{symbol:"upload";text:"Importar";onClicked:toolbar.execute("Archivo","Importar archivos…")}
+            Entry{id:filter;placeholderText:"Buscar en el proyecto";Layout.fillWidth:true;Layout.preferredHeight:22}
+            Slider{id:zoom;from:58;to:140;value:68;Layout.preferredWidth:100}
         }
         RowLayout{
             visible:win.bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
             Rectangle{
-                color:"#383838";Layout.preferredWidth:Math.min(win.width*.32,leftSize);Layout.fillHeight:true
+                color:"#151f30";Layout.preferredWidth:Math.min(win.width*.32,leftSize);Layout.fillHeight:true
                 ListView{
                     anchors.fill:parent;clip:true;model:["Proyecto"].concat(folder?[".."]:[]).concat(files.filter(f=>f.endsWith("/")))
                     delegate:Rectangle{
                         required property string modelData;required property int index
-                        width:ListView.view.width;height:20;color:index===0?"#325f85":"transparent"
+                        width:ListView.view.width;height:20;color:index===0?"#1d4b4c":"transparent"
                         Label{anchors.centerIn:undefined;leftPadding:index?17:4;text:"▱  "+modelData.replace(/\/$/,"")}
                         MouseArea{anchors.fill:parent;onClicked:{folder=index===0?"":modelData===".."?folder.replace(/[^/]+\/$/,""):folder+modelData;refresh()}}
                     }
@@ -115,14 +115,14 @@ Rectangle {
                     ScrollBar.vertical:ScrollBar{}
                     delegate:Rectangle{
                         required property string modelData
-                        width:grid.cellWidth;height:grid.cellHeight;color:hover.hovered?"#404040":"transparent"
+                        width:grid.cellWidth;height:grid.cellHeight;color:hover.hovered?"#24374c":"transparent"
                         HoverHandler{id:hover}
                         Canvas {
                             anchors.centerIn:parent;anchors.verticalCenterOffset:-9;width:zoom.value*.5;height:width
                             visible:modelData.endsWith("/")||modelData.endsWith(".glb")
                             onPaint:{
                                 let c=getContext("2d");c.reset();c.scale(width/40,height/40)
-                                c.lineWidth=2.2;c.strokeStyle="#ddd";c.lineJoin="round";c.beginPath()
+                                c.lineWidth=2.2;c.strokeStyle=modelData.endsWith("/")?"#a99cf4":"#60dbbf";c.lineJoin="round";c.beginPath()
                                 if(modelData.endsWith("/")){
                                     c.moveTo(3,8);c.lineTo(15,8);c.lineTo(21,14);c.lineTo(37,14);c.lineTo(37,33);c.lineTo(3,33);c.closePath()
                                 }else{

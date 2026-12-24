@@ -21,7 +21,7 @@ Item {
         visible:side===1;anchors.fill:parent;clip:true;contentWidth:availableWidth
         ColumnLayout {
             width:parent.width;spacing:6
-            ComboBox {
+            ComboBox {Layout.preferredHeight:25;
                 Layout.fillWidth:true;model:toolbar.sections
                 currentIndex:model.indexOf(section)
                 onActivated:{section=currentText;if(["Entrada","Gráficos"].includes(section))command(section)}
@@ -34,10 +34,10 @@ Item {
                     property string key:modelData[2]
                     property var val:(group?project[group]:project)?.[key]??modelData[3]
                     function change(v){if(group)setting(group,Object.assign({},project[group],{[key]:v}));else setting(key,v)}
-                    Layout.fillWidth:true;Layout.margins:5
+                    Layout.fillWidth:true;Layout.margins:2
                     Label{text:modelData[0];Layout.fillWidth:true}
-                    CheckBox{visible:typeof modelData[3]==="boolean";checked:!!parent.val;onClicked:parent.change(checked)}
-                    TextField{
+                    CheckBox{Layout.preferredHeight:23;visible:typeof modelData[3]==="boolean";checked:!!parent.val;onClicked:parent.change(checked)}
+                    Entry{
                         visible:typeof modelData[3]!=="boolean";Layout.preferredWidth:108;text:String(parent.val)
                         onEditingFinished:{
                             let v=typeof modelData[3]==="number"?Number(text.replace(",",".")):text
@@ -48,7 +48,7 @@ Item {
             }
             BarButton {text:"Gráficos y RTX";Layout.fillWidth:true;onClicked:graphics.open()}
             BarButton {text:"Teclado y mando";Layout.fillWidth:true;onClicked:command("Entrada")}
-            ComboBox {visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutPreset(currentIndex)}
+            ComboBox {Layout.preferredHeight:25;visible:section==="Interfaz";Layout.fillWidth:true;model:toolbar.layouts;currentIndex:layoutIndex;onActivated:layoutPreset(currentIndex)}
             CheckBox {visible:section==="Depuración";text:"Mostrar estadísticas";checked:stats;onClicked:stats=checked}
             CheckBox {visible:section==="Depuración";text:"Mostrar colisiones";checked:collisions;onClicked:collisions=checked}
             Label {Layout.fillWidth:true;wrapMode:Text.Wrap;padding:8;text:gpu;color:"#b9c9de"}
@@ -57,8 +57,8 @@ Item {
     ColumnLayout {
         visible:side===2;anchors.fill:parent;anchors.margins:9
         Label {text:"Asistente · Anthropic";font.bold:true}
-        TextField{id:keyField;Layout.fillWidth:true;echoMode:TextInput.Password;placeholderText:"Clave API · solo durante esta sesión"}
-        TextField{id:modelName;Layout.fillWidth:true;text:"claude-sonnet-5-6";placeholderText:"Modelo"}
+        Entry{id:keyField;Layout.fillWidth:true;echoMode:TextInput.Password;placeholderText:"Clave API · solo durante esta sesión"}
+        Entry{id:modelName;Layout.fillWidth:true;text:"claude-sonnet-5-6";placeholderText:"Modelo"}
         Label {Layout.fillWidth:true;wrapMode:Text.Wrap;text:"Al enviar, solo tu consulta se comparte con Anthropic. Se aplican las tarifas de tu cuenta."}
         ScrollView {Layout.fillWidth:true;Layout.fillHeight:true
             TextArea {id:reply;readOnly:true;selectByMouse:true;wrapMode:TextEdit.Wrap}

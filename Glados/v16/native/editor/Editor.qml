@@ -10,12 +10,12 @@ import QtMultimedia
 ApplicationWindow {
     id: win
     width: 1498; height: 902; minimumWidth: 960; minimumHeight: 600
-    visible: true; color: "#191919"
+    visible: true; color: "#080f19"
     title: (dirty?"* ":"")+"Glados 16   /   "+(file||"Sin guardar")+"   ·   Vulkan"
-    palette.window: "#383838"; palette.windowText: "#d8d8d8"; palette.base: "#292929"
-    palette.button: "#505050"; palette.buttonText: "#ededed"; palette.text: "#eeeeee"
-    palette.highlight: "#315e86"; palette.highlightedText: "white"; palette.placeholderText: "#aaa"
-    font.pixelSize: 12
+    palette.window: "#151f30"; palette.windowText: "#dbe5f4"; palette.base: "#0d1624"
+    palette.button: "#25354a"; palette.buttonText: "#ededed"; palette.text: "#eeeeee"
+    palette.highlight: "#206557"; palette.highlightedText: "white"; palette.placeholderText: "#8497b1"
+    font.family:"Adwaita Sans";font.pixelSize:12
     property string gpu: ""
     property string file: ""
     property var project: ({version:3,objetos:[]})
@@ -43,7 +43,7 @@ ApplicationWindow {
     property int page: 0
     property int bottom: 0
     property int layoutIndex: 0
-    property var sizes: [[230,330,240],[180,270,150],[220,460,240],[230,330,420],[0,0,0]][layoutIndex]
+    property var sizes: [[214,320,186],[180,270,150],[220,460,240],[230,330,420],[0,0,0]][layoutIndex]
     property real leftSize:sizes[0]
     property real rightSize:sizes[1]
     property real dockSize:sizes[2]
@@ -417,31 +417,6 @@ ApplicationWindow {
         color:"#9aaec9";font.bold:true;font.pixelSize:11;font.letterSpacing:1.2
         topPadding:10;bottomPadding:5
     }
-    component Field: RowLayout {
-        required property string caption
-        required property string field
-        property bool numeric:true
-        property int axis:-1
-        Layout.fillWidth:true
-        Label {text:caption;Layout.preferredWidth:91;color:"#b9c5d6"}
-        TextField {
-            Layout.fillWidth:true;selectByMouse:true
-            property string value: !obj?"":axis<0?String(obj[field]??(numeric?0:"")):String(Math.round((obj.rot?.[axis]||0)*5729.578)/100)
-            text:value
-            onEditingFinished:{
-                let v=numeric?Number(text.replace(",",".")):text
-                if(numeric&&!isFinite(v)){text=value;return}
-                if(axis>=0){let a=(obj.rot||[0,0,0]).slice();a[axis]=v*Math.PI/180;setProp("rot",a)}
-                else setProp(field,v)
-                text=Qt.binding(()=>value)
-            }
-        }
-    }
-    component Flag: CheckBox {
-        required property string field
-        checked:obj?obj[field]??false:false
-        onClicked:setProp(field,checked)
-    }
     Shortcut {sequence:"Ctrl+S";enabled:!playing;onActivated:save(false)}
     Shortcut {sequence:"Ctrl+O";enabled:!playing;onActivated:load("")}
     Shortcut {sequence:"Ctrl+Z";enabled:!playing;onActivated:undo()}
@@ -459,7 +434,7 @@ ApplicationWindow {
     Shortcut {sequence:"Esc";enabled:playing;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
     ColumnLayout {
         anchors.fill:parent;spacing:1
-        Toolbar {id:toolbar;visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:57}
+        Toolbar {id:toolbar;visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:58}
         RowLayout {
             Layout.fillWidth:true;Layout.fillHeight:true;spacing:5
             ColumnLayout {
@@ -473,33 +448,42 @@ ApplicationWindow {
                 }
                 ColumnLayout {
                   Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
-                  Row {
-                    visible:editing;spacing:1
-                    Repeater {
-                        model:["▦  Escena","▷  Juego","‹›  Código"]
-                        Tool {required property int index;required property string modelData;text:modelData;tab:true;lit:page===index
-                            onClicked:if(index===2)codePage("");else if(index===1&&!cameraObject)status="Añade una cámara para previsualizar";else page=index}
-                    }
-                  }
                   Rectangle {
-                    Layout.fillWidth:true;Layout.preferredHeight:28;color:"#393939";visible:editing&&page===0
-                    Flickable {
-                      anchors.fill:parent;clip:true;contentWidth:sceneTools.width;contentHeight:height
-                      Row {
-                        id:sceneTools;spacing:3;y:2
-                        ComboBox {width:win.width>1300?145:105;height:23;model:["Sombreado","Alambre","Color base","Normales","Metal","Rugosidad"];onActivated:shade=currentIndex}
-                        Tool {text:"2D";lit:flat;onClicked:flat=!flat}
-                        Tool {text:"Luces";lit:lights;onClicked:lights=!lights}
-                        Tool {text:sound?"♫":"×";hint:"Audio";lit:sound;onClicked:sound=!sound}
-                        Tool {text:"Efectos";lit:effects;onClicked:effects=!effects}
-                        Item {width:Math.max(0,arena.width-(win.width>1300?706:666));height:1}
-                        Tool {text:"Vista";onClicked:toolbar.views(this)}
-                        Tool {text:"Rejilla";lit:showGrid;onClicked:showGrid=!showGrid}
-                        Tool {text:"Gizmos";lit:gizmos;onClicked:gizmos=!gizmos}
-                        Tool {text:"Colisiones";lit:collisions;onClicked:collisions=!collisions}
-                        Tool {text:"Estadísticas";lit:stats;onClicked:stats=!stats}
-                        Tool {text:"Captura";onClicked:capture()}
-                      }
+                    visible:editing;Layout.fillWidth:true;Layout.preferredHeight:29;color:"#101b2b";clip:true
+                    Row {
+                        id:pages
+                        Repeater {
+                            model:["Escena","Juego","Código"]
+                            Tool {required property int index;required property string modelData;text:modelData;symbol:arena.width>580?["cube","play","code"][index]:"";tab:true;lit:page===index
+                                onClicked:if(index===2)codePage("");else if(index===1&&!cameraObject)status="Añade una cámara para previsualizar";else page=index}
+                        }
+                    }
+                    Row {
+                        id:sceneTools;anchors.right:parent.right;anchors.rightMargin:4;visible:page===0;spacing:2;y:3
+                        property bool small:arena.width<715
+                        property var modes:["Sombreado","Alambre","Color base","Normales","Metal","Rugosidad"]
+                        property var names:["2D","Luces","Audio","Efectos","Rejilla","Gizmos","Colisiones","Estadísticas","Captura"]
+                        property var states:[win.flat,lights,sound,win.effects,showGrid,gizmos,collisions,stats,false]
+                        function toggle(i){
+                            switch(i){
+                            case 0:win.flat=!win.flat;break
+                            case 1:lights=!lights;break
+                            case 2:sound=!sound;break
+                            case 3:win.effects=!win.effects;break
+                            case 4:showGrid=!showGrid;break
+                            case 5:gizmos=!gizmos;break
+                            case 6:collisions=!collisions;break
+                            case 7:stats=!stats;break
+                            case 8:win.capture();break
+                            }
+                        }
+                        Tool {text:arena.width>470?sceneTools.modes[shade]+"  ▾":"";symbol:"material";hint:"Sombreado";onClicked:toolbar.show(this,sceneTools.modes,(_,i)=>shade=i)}
+                        Tool {text:"Vista  ▾";flat:true;onClicked:toolbar.views(this)}
+                        Repeater {
+                            model:sceneTools.small?0:9
+                            Tool {required property int index;symbol:["","sun","audio","star","grid","move","cube","pulse","camera"][index];text:index===0?"2D":"";flat:true;lit:sceneTools.states[index];hint:sceneTools.names[index];onClicked:sceneTools.toggle(index)}
+                        }
+                        Tool {visible:sceneTools.small;symbol:"more";onClicked:toolbar.show(this,sceneTools.names.map((n,i)=>(sceneTools.states[i]?"✓  ":"")+n),(_,i)=>sceneTools.toggle(i))}
                     }
                   }
                   Rectangle {
@@ -732,78 +716,26 @@ ApplicationWindow {
               }
             }
             Rectangle {
-                visible:editing&&sizes[1]>0;Layout.preferredWidth:Math.min(rightSize,win.width*.36);Layout.fillHeight:true;color:"#383838"
+                visible:editing&&sizes[1]>0;Layout.preferredWidth:Math.min(rightSize,win.width*.36);Layout.fillHeight:true;color:"#151f30"
                 MouseArea {z:10;width:4;height:parent.height;cursorShape:Qt.SplitHCursor
                     onPositionChanged:m=>{if(pressed)rightSize=Math.max(250,Math.min(win.width*.36,win.width-mapToItem(win.contentItem,m.x,0).x))}}
                 Rectangle {
-                    height:24;width:parent.width;color:"#1b1b1b"
+                    height:29;width:parent.width;color:"#101b2b"
                     Row {Repeater {model:["Inspector","Escena","IA"]
-                        Tool {required property int index;required property string modelData;text:modelData;tab:true;lit:side===index;onClicked:side=index}
+                        Tool {required property int index;required property string modelData;symbol:rightSize>305?["controls","layers","star"][index]:"";text:modelData;tab:true;lit:side===index;onClicked:side=index}
                     }}
-                    Tool {anchors.right:parent.right;text:locked?"▣":"▢";hint:"Bloquear selección";lit:locked;onClicked:locked=!locked}
+                    Tool {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:locked?"lock":"unlock";flat:true;hint:"Bloquear selección";lit:locked;onClicked:locked=!locked}
                 }
-                SettingsPanel {anchors.fill:parent;anchors.topMargin:25;visible:side!==0}
-                ScrollView {
-                    anchors.fill:parent;anchors.margins:9;anchors.topMargin:31;visible:side===0;contentWidth:availableWidth;clip:true
-                    ColumnLayout {
-                        width:parent.width;spacing:5
-                        Label {text:"Selecciona un objeto, un archivo o un ajuste en la jerarquía.";visible:!obj;color:"#aaa";wrapMode:Text.Wrap;Layout.fillWidth:true}
-                        ColumnLayout {
-                            visible:!!obj;Layout.fillWidth:true;spacing:4
-                            Field {caption:"Nombre";field:"nombre";numeric:false}
-                            Field {caption:"Capa";field:"capa";numeric:false}
-                            Field {caption:"Etiqueta";field:"etiqueta";numeric:false}
-                            Heading {text:"TRANSFORMACIÓN"}
-                            Repeater {
-                                model:["x","y","z","ancho","alto","fondo","rx","ry","rz"]
-                                Field {
-                                    required property int index
-                                    required property string modelData
-                                    caption:index<6?modelData.toUpperCase():"Giro "+"XYZ"[index-6]+" °"
-                                    field:modelData;axis:index<6?-1:index-6
-                                }
-                            }
-                            Heading {text:"MATERIAL Y FÍSICA"}
-                            Field {caption:"Color HEX";field:obj?.pieza>=0?"colorNativo":"color";numeric:false}
-                            Field {caption:"Metal";field:"metalico"}
-                            Field {caption:"Rugosidad";field:"rugosidad"}
-                            Field {caption:"Luz";field:"luz"}
-                            Field {caption:"Color de luz";field:"colorLuz";numeric:false}
-                            Flag {text:"Sólido";field:"solido"}
-                            Flag {text:"Dinámico";field:"dinamico"}
-                            Field {caption:"Rebote";field:"rebote"}
-                            Field {caption:"Fricción";field:"friccion"}
-                            Flag {text:"Oculto";field:"oculto"}
-                            Field {caption:"Mensaje";field:"mensaje";numeric:false}
-                            Heading {text:"COMPORTAMIENTO"}
-                            ComboBox {
-                                Layout.fillWidth:true
-                                model:["ninguno","girar","flotar","moneda","enemigo","peligro","curacion","trampolin","acelerador","portal","teletransporte","checkpoint","puerta","mensaje","meta"]
-                                currentIndex:Math.max(0,model.indexOf(obj?.comportamiento||"ninguno"))
-                                onActivated:setProp("comportamiento",currentText)
-                            }
-                            Field {caption:"Velocidad";field:"velocidad"}
-                            Field {caption:"Daño";field:"dano"}
-                            Field {caption:"Fuerza";field:"fuerza"}
-                            Field {caption:"Puntos";field:"puntos"}
-                            Field {caption:"Requisito";field:"requisito"}
-                            Field {caption:"Destino";field:"destino";numeric:false}
-                            Tool {visible:!!obj?.rotulo;text:"Texto del rótulo";onClicked:setProp("rotulo",Object.assign({},obj.rotulo,{texto:motor.input("Texto",obj.rotulo.texto)}))}
-                            Tool {text:"Acciones del objeto";Layout.fillWidth:true;onClicked:{inputDialog.local=true;inputDialog.open()}}
-                            Tool {text:"Editar script";Layout.fillWidth:true;onClicked:{script.text=obj.codigoNativo||"";scriptDialog.open()}}
-                            Tool {text:"Duplicar";Layout.fillWidth:true;enabled:obj?.tipo!=="camara"&&obj?.tipo!=="jugador";onClicked:insert(Object.assign({},obj,{uid:motor.uid(),x:obj.x+1,nombre:obj.nombre+" copia"}))}
-                            Tool {text:"Eliminar";Layout.fillWidth:true;onClicked:remove()}
-                        }
-                    }
-                }
+                SettingsPanel {anchors.fill:parent;anchors.topMargin:32;anchors.leftMargin:6;anchors.rightMargin:6;visible:side!==0}
+                Inspector {anchors.fill:parent;anchors.topMargin:30;visible:side===0}
             }
         }
         Rectangle {
-            visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:21;color:"#3a3a3a"
+            visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:21;color:"#101b2b"
             RowLayout {
                 anchors.fill:parent;anchors.leftMargin:14;anchors.rightMargin:14
                 Label {text:status;Layout.fillWidth:true;elide:Text.ElideRight;color:"#cedbeb";font.pixelSize:12}
-                Label {text:items.length+" objetos, "+selection.length+" seleccionado(s)    "+file;color:"#ddd";font.pixelSize:12}
+                Label {text:items.length+" objetos     /     "+selection.length+" en selección       •   Vulkan";color:"#63dbbf";font.pixelSize:12}
             }
         }
     }
@@ -896,6 +828,11 @@ ApplicationWindow {
             if(step===9){flat=false;tool=1;selected=-1;extra=[];dirty=false;console.log("Paneles comprobados",items.length);stop()}
             step++
         }
+    }
+    Timer {
+        interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
+        onTriggered:{selected=items.findIndex(o=>o.nombre==="Cube029_7");if(selected<0)selected=0;bottom=2
+            if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
     }
     Component.onCompleted: {
         if(rutaInicial)load(rutaInicial)

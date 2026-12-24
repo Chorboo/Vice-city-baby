@@ -2,17 +2,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 Rectangle {
-    color:"#383838";clip:true
+    color:"#151f30";clip:true
     ColumnLayout {
         anchors.fill:parent;spacing:2
         Rectangle {
-            Layout.fillWidth:true;height:23;color:"#1a1a1a"
-            BarButton {text:"Jerarquía";lit:true;tab:true}
+            Layout.fillWidth:true;height:29;color:"#101b2b"
+            BarButton {symbol:"tree";text:"Jerarquía";lit:true;tab:true}
         }
         RowLayout {
             Layout.fillWidth:true;Layout.leftMargin:4;Layout.rightMargin:4
-            BarButton {text:"＋ Crear";onClicked:toolbar.create(this)}
-            TextField {id:filter;placeholderText:"Buscar (nombre o t:etiqueta)";Layout.fillWidth:true;Layout.preferredHeight:22}
+            BarButton {symbol:"plus";text:"Crear";onClicked:toolbar.create(this)}
+            Entry {id:filter;placeholderText:"Buscar o t:etiqueta";Layout.fillWidth:true;Layout.preferredHeight:22}
         }
         ListView {
             id:tree;Layout.fillWidth:true;Layout.fillHeight:true;clip:true
@@ -41,13 +41,13 @@ Rectangle {
                 property int idx:modelData[0]
                 property var entry:items[idx]||({})
                 width:tree.width;height:19
-                color:selection.includes(idx)?"#315e86":hover.hovered?"#494949":"transparent"
+                color:selection.includes(idx)?"#1d4b4c":hover.hovered?"#25364c":"transparent"
                 HoverHandler{id:hover}
                 Label {
                     anchors.fill:parent;leftPadding:4+modelData[1]*14;rightPadding:10
                     verticalAlignment:Text.AlignVCenter;elide:Text.ElideRight
                     text:(modelData[2]?(folded[entry.uid]?"▸  ▱  ":"▾  ▱  "):"    ⬡  ")+(entry.nombre||"Objeto")
-                    color:entry.oculto?"#888":"#ddd"
+                    color:entry.oculto?"#888":"#d2dded"
                 }
                 MouseArea{
                     anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton

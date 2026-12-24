@@ -1,5 +1,6 @@
 #include <QApplication>
 #include <QFileDialog>
+#include <QColorDialog>
 #include <QMessageBox>
 #include <QSaveFile>
 #include <QJsonDocument>
@@ -230,6 +231,10 @@ public:
     }
     Q_INVOKABLE QUrl url(QString name){return QUrl::fromLocalFile(asset(name));}
     Q_INVOKABLE QString localPath(QString name){return asset(name);}
+    Q_INVOKABLE QString pickColor(QColor initial){
+        const auto color=QColorDialog::getColor(initial,nullptr,"Seleccionar color");
+        return color.isValid()?color.name():QString();
+    }
     Q_INVOKABLE bool exportGame(QVariantMap scene,QString dir){
         if(dir.isEmpty())dir=QFileDialog::getExistingDirectory(nullptr,"Carpeta de destino para Juego-Glados");
         if(dir.isEmpty())return false;
