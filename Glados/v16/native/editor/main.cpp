@@ -530,7 +530,8 @@ public:
                     col.value("friccion",o.value("friccion",4)).toFloat(),
                     col.value("masa",o.value("masa",1)).toFloat());
                 auto offset=col["pos"].toList(),crot=col["rot"].toList();
-                auto shapeName=col.value("forma",o["modelo"].toString().isEmpty()||o.value("pieza",-1).toInt()>=0?"caja":"malla").toString();
+                bool legacyMesh=o["colision"].typeId()==QMetaType::QString && o["colision"].toString()=="malla";
+                auto shapeName=col.value("forma",(o["modelo"].toString().isEmpty()||o.value("pieza",-1).toInt()>=0)&&!legacyMesh?"caja":"malla").toString();
                 int shape=shapeName=="esfera"?1:shapeName=="cilindro"?2:shapeName=="cono"?3:shapeName=="malla"?4:0;
                 cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
                     col.value("trigger",false).toBool(),col.value("visible",true).toBool(),

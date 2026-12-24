@@ -39,11 +39,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
     # Roles de actores y cambio de personaje controlado.
     cast = json.loads((folder / 'escena.json').read_text())
-    heavy = dict(cast['objetos'][-1], nombre='Camila', tipo='jugador', modelo='prueba.glb', pieza=-1, solido=False)
+    heavy = dict(cast['objetos'][-1], nombre='Camila', tipo='jugador',
+                 solido=False, colision='auto')
     cast['objetos'] = [heavy,
-                       dict(heavy, uid='enemy', nombre='Enemigo', tipo='enemigo', comportamiento='enemigo', x=2, solido=False),
-                       dict(heavy, uid='npc', nombre='NPC', tipo='npc', x=-2, solido=False),
-                       dict(heavy, uid='cam', nombre='Cámara', tipo='camara', x=0, y=2, z=8, solido=False)]
+                       dict(heavy, uid='enemy', nombre='Enemigo', tipo='enemigo', comportamiento='enemigo', x=2),
+                       dict(heavy, uid='npc', nombre='NPC', tipo='npc', x=-2),
+                       dict(heavy, uid='cam', nombre='Cámara', tipo='camara', x=0, y=2, z=8)]
     actors = folder / 'actores.json'
     actors.write_text(json.dumps(cast))
     log = run(editor, '--inspect', '--play', actors, mode='--ui-test',
