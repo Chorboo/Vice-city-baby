@@ -1,0 +1,61 @@
+#version 460
+#extension GL_EXT_ray_tracing : require
+
+layout(set = 0, binding = 0) uniform accelerationStructureEXT topLevelAS;
+layout(set = 0, binding = 1, rgba16f) uniform image2D outputImage;
+layout(set = 0, binding = 4, r32f) uniform image2D depthImage;
+layout(set = 0, binding = 5, rg16f) uniform image2D motionImage;
+
+layout(push_constant) uniform Push {
+  float time;
+  float raysPerPixel;
+  float focal;
+  float shadows;
+  float bounces;
+  float distanceMax;
+  float jitterX;
+  float jitterY;
+  float upscale;
+} pc;
+
+struct Hit {vec4 colorT; vec4 normalR;};
+layout(location = 0) rayPayloadEXT Hit payload;
+
+void main() {
+  vec2 size=vec2(gl_LaunchSizeEXT.xy);
+  vec3 sum=vec3(0.);
+  int samples=clamp(int(pc.raysPerPixel),1,8);
+  for(int s=0;s<samples;s++){
+    vec3 origin=vec3(0.,0.,2.5);
+    vec2 jitter=fract(.5+vec2(pc.jitterX,pc.jitterY)+float(s)*vec2(.75487766,.56984029));
+    vec2 ndc=(2.*(vec2(gl_LaunchIDEXT.xy)+jitter)-size)/size.y;
+    vec3 direction=normalize(vec3(ndc.x,-ndc.y,-pc.focal));
+    float weight=1.;
+    for(int bounce=0;bounce<=int(pc.bounces);bounce++){
+      traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT,0xff,0,0,0,origin,.001,direction,pc.distanceMax,0);
+      if(s==0 && bounce==0 && pc.upscale>0.){
+        float z=max(.001,-direction.z*payload.colorT.a);
+        float depth=payload.colorT.a<0.?1.:(1.-.001/z)/(1.-.001/pc.distanceMax);
+        imageStore(depthImage,ivec2(gl_LaunchIDEXT.xy),vec4(depth));
+        // La cámara y el mundo permanecen inmóviles durante la instantánea.
+        imageStore(motionImage,ivec2(gl_LaunchIDEXT.xy),vec4(0.));
+      }
+      vec3 color=payload.colorT.rgb;
+      if(payload.colorT.a<0.) {sum+=color*weight;break;}
+      vec3 normal=payload.normalR.xyz;
+      float r=bounce<int(pc.bounces)?payload.normalR.a:0.;
+      origin+=direction*payload.colorT.a+normal*.002;
+      if(pc.shadows>0.){
+        payload.colorT.a=1.;
+        traceRayEXT(topLevelAS,gl_RayFlagsOpaqueEXT|gl_RayFlagsTerminateOnFirstHitEXT|gl_RayFlagsSkipClosestHitShaderEXT,
+                    0xff,0,0,0,origin,.001,normalize(vec3(-.4,.7,.5)),pc.distanceMax,0);
+        if(payload.colorT.a>0.) color*=.35;
+      }
+      sum+=color*weight*(1.-r);
+      weight*=r;
+      if(weight<.003) break;
+      direction=reflect(direction,normal);
+    }
+  }
+  imageStore(outputImage,ivec2(gl_LaunchIDEXT.xy),vec4(sum/float(samples),1.));
+}

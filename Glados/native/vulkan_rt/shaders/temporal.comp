@@ -1,0 +1,20 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+
+layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
+layout(set = 0, binding = 1, rgba16f) uniform image2D currentImage;
+layout(set = 0, binding = 2, rgba16f) uniform image2D historyImage;
+
+// Minimal temporal accumulation. The next bridge revision supplies motion vectors
+// and depth to reject history at disocclusions. Alpha is intentionally conservative
+// for the 2060: one fresh sample plus 15 frames of history.
+void main() {
+  ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+  if (any(greaterThanEqual(pixel,imageSize(currentImage)))) return;
+  vec4 current = imageLoad(currentImage, pixel);
+  vec4 history = imageLoad(historyImage, pixel);
+  float count = min(history.a+1.0,16.0);
+  vec4 result = vec4(mix(history.rgb,current.rgb,1.0/count),1.0);
+  imageStore(currentImage, pixel, result);
+  imageStore(historyImage, pixel, vec4(result.rgb,count));
+}
