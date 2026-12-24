@@ -7,8 +7,8 @@ Item {
     property var fields:({
         "Jugador":[["Andar","jugador","andar",3.5],["Correr","jugador","correr",7]],
         "Cámara":[["Campo visual","", "fov",60],["Plano lejano","vista","far",1000]],
-        "Mundo":[["Gravedad","mundo","gravedad",-20],["Salto","mundo","salto",7]],
-        "Físicas":[["Radio","mundo","radio",.35],["Altura","mundo","altoCuerpo",2],["Escalón","mundo","escalon",.45]],
+        "Mundo":[["Gravedad","mundo","gravedad",-20],["Salto","mundo","salto",7],["Capa del jugador","mundo","capa",1],["Máscara del jugador","mundo","mascara",65535]],
+        "Físicas":[["Radio","mundo","radio",.35],["Altura","mundo","altoCuerpo",2],["Escalón","mundo","escalon",.45],["Gravedad del mundo","mundo","gravedad",-20]],
         "Jugabilidad":[["Velocidad del tiempo","mundo","escalaTiempo",1],["Límite de caída","mundo","caidaLimite",-20]],
         "Iluminación":[["Brillo solar","","solNativo",1.5],["Sombras","vista","sombras",true],["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],
         "Cielo":[["Color del fondo","vista","fondo","#232b39"]],

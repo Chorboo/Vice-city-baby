@@ -36,6 +36,13 @@ extern "C" {
 int crear();
 void quitar(int);
 void config(int,float,float,float,float,float,float,int,int,float,float,float,float);
+void cuerpoOpciones(int,int,int,int,int);
+void activarCuerpo(int,int);
+void personajeCapas(int,int);
+const int MAXC=32768;
+struct CuerpoVista { float x,y,z,w,h,d; bool activo,dinamico,solido,trigger,visible; int capa,mascara; };
+const CuerpoVista &cuerpoVista(int);
+void lanzar(int,float,float,float);
 void reiniciar();
 void colocar(float,float,float);
 void moverCuerpo(int,float,float,float);
@@ -151,6 +158,16 @@ public:
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+    Q_INVOKABLE QVariantList collisionState(){
+        QVariantList out;
+        for(int i=0;i<MAXC;i++){
+            auto &b=cuerpoVista(i);
+            if(!b.activo)continue;
+            out<<QVariantMap{{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},
+                {"dinamico",b.dinamico},{"trigger",b.trigger},{"capa",b.capa},{"mascara",b.mascara}};
+        }
+        return out;
+    }
     Q_INVOKABLE QString pickModel(QString currentFile){
         auto base=current.isEmpty()?QString():QFileInfo(current).absolutePath();
         return QFileDialog::getOpenFileName(nullptr,"Elegir modelo del personaje",base,
@@ -451,6 +468,8 @@ public:
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
         capsula(settings.value("radio",.35).toFloat(),settings.value("altoCuerpo",2).toFloat(),settings.value("escalon",.45).toFloat());
+        personajeCapas(settings.value("capa",1).toInt(),settings.value("mascara",0xffff).toInt());
+        auto collision=settings["colision"].toMap();
         int i=-1;
         for(auto v:scene["objetos"].toList()){
             ++i;
@@ -459,21 +478,44 @@ public:
             auto type=o["tipo"].toString();
             float x=o["x"].toFloat(),y=o["y"].toFloat(),z=o["z"].toFloat();
             if(type=="jugador"){playerIndex=i;colocar(x,y-1,z);}
-            else if(type!="camara" && (o.value("solido",true).toBool()||o["dinamico"].toBool())){
+            else if(type!="camara" && (o.value("solido",true).toBool()||o["dinamico"].toBool()
+                || o["colision"].toMap().value("activa",true).toBool())){
+                auto col=o["colision"].toMap();
+                bool solido=col.value("solido",o.value("solido",true).toBool()).toBool();
+                bool dyn=col.value("dinamico",o["dinamico"].toBool()).toBool();
                 int id=crear();
                 if(id<0){emit notice("Máximo de cuerpos superado");stop();return false;}
                 bodies<<id;
-                bool dyn=o["dinamico"].toBool();
-                config(id,x,y,z,o.value("ancho",1).toFloat(),o.value("alto",1).toFloat(),o.value("fondo",1).toFloat(),
-                    dyn,o.value("solido",true).toBool(),o.value("gravedad",1).toFloat(),o.value("rebote",0).toFloat(),
-                    o.value("friccion",4).toFloat(),o.value("masa",1).toFloat());
+                config(id,x,y,z,
+                    col.value("ancho",o.value("ancho",1)).toFloat(),
+                    col.value("alto",o.value("alto",1)).toFloat(),
+                    col.value("fondo",o.value("fondo",1)).toFloat(),
+                    dyn,solido,col.value("gravedad",o.value("gravedad",1)).toFloat(),
+                    col.value("rebote",o.value("rebote",0)).toFloat(),
+                    col.value("friccion",o.value("friccion",4)).toFloat(),
+                    col.value("masa",o.value("masa",1)).toFloat());
+                cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
+                    col.value("trigger",false).toBool(),col.value("visible",true).toBool());
+                if(!col.value("activa",true).toBool())activarCuerpo(id,false);
+                auto vel=col["velocidad"].toList();
+                if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
                 if(dyn)dynamic[i]=id;
-                if(o["modelo"].toString().isEmpty()||dyn)colliders[i]=id;
+                auto shape=col.value("forma","caja").toString();
+                if(shape=="caja"||dyn)colliders[i]=id;
                 else {
                     QVector<float> mesh;
-                    bool ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
+                    bool ok=false;
+                    if(shape=="malla")ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
                         if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
                     });
+                    else {
+                        auto spec=QVariantMap(o);
+                        spec["forma"]=shape=="esfera"?"esfera":shape=="cilindro"?"cilindro":shape=="cono"?"cono":"caja";
+                        spec["modelo"]=QString();spec.remove("pieza");
+                        ok=geometry(spec,{},[&](auto a,auto b,auto c,QColor){
+                            for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
+                        });
+                    }
                     int count=(mesh.size()/9+63)/64*64;
                     auto dst=ok&&count?mallaIni(id,count):nullptr;
                     if(!dst){emit notice("Colisión de malla no disponible: "+o["nombre"].toString());stop();return false;}

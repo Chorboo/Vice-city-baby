@@ -83,6 +83,27 @@ ApplicationWindow {
     property string section: "Mundo"
     property int revision: 0
     property int modelRevision:0
+    property var colliderShapes:[]
+    function collision(k,v){
+        if(!obj||playing)return
+        const current=Object.assign({},obj.colision||{})
+        if(v===undefined){delete current[k];if(!Object.keys(current).length){setProp("colision",undefined);return}}
+        else current[k]=v
+        setProp("colision",current)
+    }
+    function collisionToggle(enabled){
+        if(enabled){
+            collision("activa",true);setProp("solido",true)
+        }else{
+            let current=Object.assign({},obj.colision||{},{activa:false,solido:false})
+            setProp("colision",current)
+        }
+    }
+    function refreshColliders(){
+        colliderShapes=playing?motor.collisionState():[]
+    }
+    Connections {target:win;function onPlayingChanged(){refreshColliders()}}
+    FrameAnimation {running:playing&&collisions;onTriggered:refreshColliders()}
     Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
     property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
@@ -682,13 +703,24 @@ ApplicationWindow {
                                     }
                                 }
                             }
+                            property var debugBody:playing&&collisions?win.colliderShapes.find(b=>Math.abs(b.x/100-spec.x)<.03&&Math.abs(b.z/100-spec.z)<.03):null
                             Loader3D{
-                                active:collisions&&page===0&&!!entity.spec.solido
+                                active:collisions&&page===0&&(spec.colision?.activa!==false&&(spec.solido||spec.dinamico||spec.colision?.activa))
                                 sourceComponent:Component {
                                     Model{
-                                        source:"#Cube";scale:Qt.vector3d(entity.spec.ancho,entity.spec.alto,entity.spec.fondo).times(1.015)
-                                        materials:DefaultMaterial{diffuseColor:"#22ffad";opacity:.28;lighting:DefaultMaterial.NoLighting}
+                                        property bool trig:!!entity.spec.colision?.trigger
+                                        property bool dyn:!!entity.spec.colision?.dinamico||!!entity.spec.dinamico
+                                        source:({esfera:"#Sphere",cilindro:"#Cylinder",cono:"#Cone"})[entity.spec.colision?.forma]||"#Cube"
+                                        scale:Qt.vector3d(entity.spec.colision?.ancho??entity.spec.ancho,entity.spec.colision?.alto??entity.spec.alto,entity.spec.colision?.fondo??entity.spec.fondo).times(1.015)
+                                        materials:DefaultMaterial{diffuseColor:trig?"#ffb454":dyn?"#ff6e8c":"#22ffad";opacity:.28;lighting:DefaultMaterial.NoLighting}
                                     }
+                                }
+                            }
+                            Loader3D{
+                                active:playing&&collisions&&!!entity.debugBody
+                                sourceComponent:Component{
+                                    Model{source:"#Cube";scale:Qt.vector3d(entity.debugBody.w,entity.debugBody.h,entity.debugBody.d).times(1.02)
+                                        materials:DefaultMaterial{diffuseColor:"#ffe16b";opacity:.24;lighting:DefaultMaterial.NoLighting}}
                                 }
                             }
                             property var audioPlayer:null

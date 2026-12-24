@@ -7,7 +7,7 @@ struct Cuerpo {
     float gravedad, rebote, friccion, masa;
     bool activo, dinamico, solido, trigger, visible;
     int capa, mascara;
-    float vx0, vy0, vz0;
+    float vx0, vy0, vz0;                 // velocidad inicial conservada al reconfigurar
     int ini, n;                          // triángulos (colisión exacta)
 };
 const int MAXT = 4000000;
@@ -58,7 +58,7 @@ static float mayor(float a, float b) { return a > b ? a : b; }
 static void soltar(int i);
 
 static bool capasChoque(const Cuerpo& o) {
-    return (capaPersonaje & o.mascara) && (o.capa & mascaraPersonaje);
+    return !o.n && (capaPersonaje & o.mascara) && (o.capa & mascaraPersonaje);
 }
 static bool solapa(float x, float y, float z, float w, float h, float d, const Cuerpo& o) {
     const float e = 0.001f;   // tocarse no es chocar
@@ -288,7 +288,7 @@ static void moverPersonaje(int eje, float v, float dt) {
     for (int j = 0; j < tope; j++) {
         if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
         Cuerpo& o = c[j];
-        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o)) continue;
+        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o) || o.trigger) continue;
         float cima = o.y + o.h/2;
         if (suelo && !o.dinamico && cima - py <= ESCALON) { py = cima; continue; }
         float centro = eje == 0 ? o.x : o.z, tam = eje == 0 ? o.w : o.d;
@@ -321,7 +321,7 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     suelo = false;
     for (int j = 0; j < tope; j++) {
         if (!(j%L) && descartar(j,px,py+ALTO/2,pz,2*R,ALTO,2*R)) { j+=L-1; continue; }
-        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, c[j])) continue;
+        if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, c[j]) || c[j].trigger) continue;
         if (pvy < 0) { py = c[j].y + c[j].h/2; suelo = true; }
         else py = c[j].y - c[j].h/2 - ALTO;
         pvy = 0;
@@ -350,6 +350,13 @@ EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
 }
 #endif
 EXPORTAR void reiniciar() { px = py = pz = pvy = 0; suelo = true; }
-EXPORTAR void lanzar(int i, float x, float y, float z) { c[i].vx = x; c[i].vy = y; c[i].vz = z; }
+struct CuerpoVista { float x,y,z,w,h,d; bool activo,dinamico,solido,trigger,visible; int capa,mascara; };
+EXPORTAR const CuerpoVista& cuerpoVista(int i) {
+    static const CuerpoVista vacio{};
+    if (i < 0 || i >= MAXC) return vacio;
+    const auto& o = c[i];
+    return *reinterpret_cast<const CuerpoVista*>(&o);
+}
+EXPORTAR void lanzar(int i, float x, float y, float z) { c[i].vx = x; c[i].vy = y; c[i].vz = z; c[i].vx0 = x; c[i].vy0 = y; c[i].vz0 = z; }
 EXPORTAR void impulso(float v) { pvy = v; suelo = false; }
 EXPORTAR void colocar(float x, float y, float z) { px = x; py = y; pz = z; pvy = 0; }
