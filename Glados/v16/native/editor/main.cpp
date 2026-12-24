@@ -29,6 +29,9 @@ bool geometry(const QVariantMap&,const QString&,const std::function<void(QVector
 QString convertModel(const QString&,const QString&);
 QVariantMap partInfo(const QString&,int);
 void clearParts();
+bool largeCharacter(const QString &path);
+QString characterCache(const QString &path);
+int prepareCharacter(const QString &path);
 extern "C" {
 int crear();
 void quitar(int);
@@ -448,6 +451,10 @@ signals:
 };
 
 int main(int argc,char **argv){
+    if(argc==3&&QByteArray(argv[1])=="--prepare-character"){
+        QCoreApplication app(argc,argv);
+        return prepareCharacter(QFileInfo(app.arguments().last()).canonicalFilePath());
+    }
     QApplication app(argc,argv);
     app.setApplicationName("Glados");
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);

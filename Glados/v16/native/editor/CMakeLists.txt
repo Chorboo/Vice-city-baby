@@ -6,7 +6,7 @@ find_package(Qt6 6.11 REQUIRED COMPONENTS Widgets Quick QuickControls2 Quick3D S
 find_package(SDL3 REQUIRED)
 find_package(Vulkan REQUIRED)
 find_package(assimp 6 REQUIRED)
-qt_add_executable(Glados main.cpp geometry.cpp ../../resources/app/fisicas.cpp)
+qt_add_executable(Glados main.cpp geometry.cpp character.cpp meshoptimizer/simplifier.cpp ../../resources/app/fisicas.cpp)
 qt_add_shaders(Glados fsr PREFIX "/" NOGLSL NOHLSL NOMSL FILES easu.frag rcas.frag)
 qt_add_resources(Glados editor PREFIX "/" FILES Editor.qml BarButton.qml Toolbar.qml Assets.qml SettingsPanel.qml Tree.qml Gizmo.qml Glyph.qml Entry.qml Inspector.qml templates.json forms.bin)
 target_link_libraries(Glados PRIVATE Qt6::Widgets Qt6::Quick Qt6::QuickControls2 Qt6::Quick3D Qt6::Network SDL3::SDL3 Vulkan::Vulkan assimp::assimp)
