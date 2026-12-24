@@ -509,17 +509,16 @@ public:
                 auto vel=col["velocidad"].toList();
                 if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
                 if(dyn)dynamic[i]=id;
-                auto shape=col.value("forma","caja").toString();
-                if(shape=="caja"||dyn)colliders[i]=id;
+                if(shapeName=="caja"||shapeName=="esfera"||shapeName=="cilindro"||shapeName=="cono"||dyn)colliders[i]=id;
                 else {
                     QVector<float> mesh;
                     bool ok=false;
-                    if(shape=="malla")ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
+                    if(shapeName=="malla")ok=geometry(o,renderAsset(o),[&](auto a,auto b,auto c,QColor){
                         if(mesh.size()<=36000000)for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();
                     });
                     else {
                         auto spec=QVariantMap(o);
-                        spec["forma"]=shape=="esfera"?"esfera":shape=="cilindro"?"cilindro":shape=="cono"?"cono":"caja";
+                        spec["forma"]=shapeName;
                         spec["modelo"]=QString();spec.remove("pieza");
                         ok=geometry(spec,{},[&](auto a,auto b,auto c,QColor){
                             for(auto p:{a,b,c})mesh<<p.x()<<p.y()<<p.z();

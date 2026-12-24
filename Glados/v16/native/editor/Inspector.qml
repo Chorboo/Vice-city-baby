@@ -202,19 +202,20 @@ ScrollView {
                 RowLayout {
                     BarButton {text:"Trigger";symbol:"trigger";lit:!!obj?.colision?.trigger;onClicked:win.collision("trigger",!obj?.colision?.trigger)}
                     BarButton {text:"Ver colisiones";lit:win.collisions;onClicked:win.collisions=!win.collisions}
+                    BarButton {text:"Modelar colisión";symbol:"cube";lit:colliderEdit;onClicked:colliderEdit=!colliderEdit}
                 }
                 RowLayout {
                     Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
                     BarButton {
                         property var shapes:["caja","esfera","cilindro","cono","malla"]
                         text:(obj?.colision?.forma||(obj?.modelo?"malla":"caja"))+"    ▾";Layout.preferredWidth:145
-                        onClicked:toolbar.show(this,shapes,k=>win.collision("forma",k))
+                        onClicked:toolbar.show(this,shapes,k=>setCollider("forma",k))
                     }
                 }
                 RowLayout {
-                    Label{text:"Dimensiones";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
+                    Label{text:"Tamaño de la colisión";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
                     BarButton{symbol:"focus";flat:true;hint:"Igualar colisión al tamaño visual"
-                        onClicked:win.collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)}
+                        onClicked:collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)}
                 }
                 RowLayout {
                     Repeater {
@@ -225,8 +226,46 @@ ScrollView {
                             text:String(obj?.colision?.[modelData]??obj?.[modelData]??1)
                             onEditingFinished:{
                                 let v=Number(text.replace(",","."))
-                                if(obj&&isFinite(v)&&text.trim())win.collision(modelData,Math.max(.001,v))
+                                if(obj&&isFinite(v)&&text.trim())setCollider(modelData,Math.max(.001,v))
                                 text=Qt.binding(()=>String(obj?.colision?.[modelData]??obj?.[modelData]??1))
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Label{text:"Desplazamiento";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
+                    BarButton{symbol:"rotate";flat:true;hint:"Centrar colisión en el objeto";onClicked:setCollider("pos",undefined)}
+                }
+                RowLayout {
+                    Repeater {
+                        model:3
+                        Entry {
+                            required property int index
+                            Layout.fillWidth:true;placeholderText:"XYZ"[index]
+                            text:String(obj?.colision?.pos?.[index]??0)
+                            onEditingFinished:{
+                                let v=Number(text.replace(",","."))
+                                if(obj&&isFinite(v)&&text.trim())collisionOffset(index,v)
+                                text=Qt.binding(()=>String(obj?.colision?.pos?.[index]??0))
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Label{text:"Giro de la colisión °";Layout.fillWidth:true;color:"#9fadc4";font.weight:Font.DemiBold}
+                    BarButton{symbol:"rotate";flat:true;hint:"Quitar giro";onClicked:setCollider("rot",undefined)}
+                }
+                RowLayout {
+                    Repeater {
+                        model:3
+                        Entry {
+                            required property int index
+                            Layout.fillWidth:true;placeholderText:"XYZ"[index]
+                            text:String(+((obj?.colision?.rot?.[index]||0)*180/Math.PI).toFixed(2))
+                            onEditingFinished:{
+                                let v=Number(text.replace(",","."))
+                                if(obj&&isFinite(v)&&text.trim())collisionRot(index,v)
+                                text=Qt.binding(()=>String(+((obj?.colision?.rot?.[index]||0)*180/Math.PI).toFixed(2)))
                             }
                         }
                     }

@@ -110,6 +110,11 @@ ApplicationWindow {
         setProp("colision",current)
     }
     function collisionDimensions(w,h,d){collision("ancho",w);collision("alto",h);collision("fondo",d)}
+    function collisionMode(){
+        if(playing){collisions=!collisions;return}
+        colliderEdit=!colliderEdit
+        if(colliderEdit)status="Editor de colisiones: elige un volumen y modela sus cuadros"
+    }
     function collisionRot(axis,degrees){
         let c=Object.assign({},obj?.colision||{})
         let r=(c.rot||[0,0,0]).slice();r[axis]=degrees*Math.PI/180;c.rot=r
@@ -122,7 +127,7 @@ ApplicationWindow {
     }
     function collisionToggle(enabled){
         if(enabled){
-            collision("activa",true);setProp("solido",true)
+            setCollider("activa",true);setProp("solido",true)
         }else{
             let current=Object.assign({},obj.colision||{},{activa:false,solido:false})
             setProp("colision",current)
@@ -566,7 +571,7 @@ ApplicationWindow {
                         property bool small:arena.width<715
                         property var modes:["Sombreado","Alambre","Color base","Normales","Metal","Rugosidad"]
                         property var names:["2D","Luces","Audio","Efectos","Rejilla","Gizmos","Colisiones","Estadísticas","Captura"]
-                        property var toggles:[win.flat,lights,sound,win.effects,showGrid,gizmos,collisions,stats,false]
+                        property var toggles:[win.flat,lights,sound,win.effects,showGrid,gizmos,collisions||colliderEdit,stats,false]
                         function toggle(i){
                             switch(i){
                             case 0:win.flat=!win.flat;break
@@ -575,7 +580,7 @@ ApplicationWindow {
                             case 3:win.effects=!win.effects;break
                             case 4:showGrid=!showGrid;break
                             case 5:gizmos=!gizmos;break
-                            case 6:collisions=!collisions;break
+                            case 6:collisionMode();break
                             case 7:stats=!stats;break
                             case 8:win.capture();break
                             }
@@ -732,25 +737,9 @@ ApplicationWindow {
                                     }
                                 }
                             }
-                            property var debugBody:playing&&collisions?win.colliderShapes.find(b=>Math.abs(b.x/100-spec.x)<.03&&Math.abs(b.z/100-spec.z)<.03):null
-                            Loader3D{
-                                active:collisions&&page===0&&(spec.colision?.activa!==false&&(spec.solido||spec.dinamico||spec.colision?.activa))
-                                sourceComponent:Component {
-                                    Model{
-                                        property bool trig:!!entity.spec.colision?.trigger
-                                        property bool dyn:!!entity.spec.colision?.dinamico||!!entity.spec.dinamico
-                                        source:({esfera:"#Sphere",cilindro:"#Cylinder",cono:"#Cone"})[entity.spec.colision?.forma]||"#Cube"
-                                        scale:Qt.vector3d(entity.spec.colision?.ancho??entity.spec.ancho,entity.spec.colision?.alto??entity.spec.alto,entity.spec.colision?.fondo??entity.spec.fondo).times(1.015)
-                                        materials:DefaultMaterial{diffuseColor:trig?"#ffb454":dyn?"#ff6e8c":"#22ffad";opacity:.28;lighting:DefaultMaterial.NoLighting}
-                                    }
-                                }
-                            }
-                            Loader3D{
-                                active:playing&&collisions&&!!entity.debugBody
-                                sourceComponent:Component{
-                                    Model{source:"#Cube";scale:Qt.vector3d(entity.debugBody.w,entity.debugBody.h,entity.debugBody.d).times(1.02)
-                                        materials:DefaultMaterial{diffuseColor:"#ffe16b";opacity:.24;lighting:DefaultMaterial.NoLighting}}
-                                }
+                            ColliderView {
+                                spec:entity.spec;index:entity.index
+                                visible:collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){
