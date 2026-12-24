@@ -1,0 +1,159 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+Rectangle {
+    id:dock;color:"#292929";clip:true
+    property int clipIndex:0
+    property var track:obj?.anims?.[clipIndex]||null
+    property real time:0
+    property bool preview:false
+    property var source:obj
+    onSourceChanged:{preview=false;time=0;if(clipIndex>=(obj?.anims?.length||0))clipIndex=0}
+    function activate(n){
+        let p=folder+n
+        if(n.endsWith("/")){folder=p;refresh();return}
+        if(/\.(js|txt)$/i.test(n)){codePage(p);return}
+        if(/\.json$/i.test(n)){
+            try{
+                const value=JSON.parse(motor.text(p))
+                if(value.objetos)win.load(motor.url(p).toLocalFile())
+                else if(value.prefab)insert(Object.assign({},value.prefab,{uid:motor.uid()}))
+                else if(value.material&&obj)for(let k in value.material)setProp(k,value.material[k])
+                else codePage(p)
+            }catch(e){win.status=String(e)}
+            return
+        }
+        if(/\.glb$/i.test(n))add(n,p)
+        else if(/\.(png|jpe?g|webp)$/i.test(n)&&obj)setProp("imagenNativa",p)
+        else if(/\.(wav|ogg|mp3)$/i.test(n)&&obj)setProp("audio",{clip:p,alIniciar:true,volumen:1})
+        else win.status="Selecciona un objeto para aplicar el recurso"
+    }
+    function create(k){
+        if(!file&&!save(false))return
+        let n=motor.input("Nombre",k==="Carpeta"?"Nueva carpeta":"Script")
+        if(!n||n.includes("/"))return
+        if(k==="Script")n+=".js"
+        if(motor.store(folder+n,"",k==="Carpeta",false)){refresh();if(k==="Script")codePage(folder+n)}
+    }
+    function change(values){
+        const clips=(obj.anims||[]).slice()
+        clips[clipIndex]=Object.assign({},track,values);setProp("anims",clips)
+    }
+    function key(){
+        const keys=track.claves.filter(k=>Math.abs(k.t-time)>.005)
+        keys.push({t:time,x:obj.x,y:obj.y,z:obj.z,rot:obj.rot||[0,0,0],ancho:obj.ancho,alto:obj.alto,fondo:obj.fondo,suave:"lineal"})
+        keys.sort((a,b)=>a.t-b.t);change({claves:keys})
+    }
+    function sample(index,c,t){
+        if(!c?.claves?.length)return
+        let n=nodes.objectAt(index)
+        if(!n)return
+        let a=c.claves[0],b=a
+        for(let key of c.claves){b=key;if(key.t>=t)break;a=key}
+        let f=a===b?0:Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t)))
+        const mix=(x,y)=>x+(y-x)*f
+        n.position=Qt.vector3d(mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z)).times(100)
+        n.turn([0,1,2].map(i=>mix(a.rot[i],b.rot[i])))
+        const o=items[index]
+        n.scale=Qt.vector3d(mix(a.ancho,b.ancho)/(o.ancho||1),mix(a.alto,b.alto)/(o.alto||1),mix(a.fondo,b.fondo)/(o.fondo||1))
+    }
+    FrameAnimation {
+        running:dock.preview&&editing&&bottom===3&&!!dock.track
+        onTriggered:{dock.time=(dock.time+frameTime)%Math.max(.01,dock.track.duracion);dock.sample(selected,dock.track,dock.time)}
+    }
+    ColumnLayout {
+        anchors.fill:parent;spacing:2
+        Rectangle {
+            Layout.fillWidth:true;height:24;color:"#191919"
+            Row {Repeater {
+                model:["▱  Proyecto","▤  Consola","⌁  Rendimiento","▷  Animator"]
+                BarButton {required property int index;required property string modelData;text:modelData;tab:true;lit:bottom===index;onClicked:bottom=index}
+            }}
+        }
+        RowLayout{
+            visible:bottom===0;Layout.fillWidth:true;Layout.leftMargin:5;Layout.rightMargin:5;spacing:5
+            BarButton{text:"＋ Crear";onClicked:toolbar.show(this,["Carpeta","Script"],k=>dock.create(k))}
+            BarButton{text:"Importar";onClicked:toolbar.execute("Archivo","Importar archivos…")}
+            TextField{id:filter;placeholderText:"Buscar en el proyecto";Layout.fillWidth:true;Layout.preferredHeight:22}
+            Slider{id:zoom;from:58;to:140;value:76;Layout.preferredWidth:100}
+        }
+        RowLayout{
+            visible:bottom===0;Layout.fillHeight:true;Layout.fillWidth:true;spacing:1
+            Rectangle{
+                color:"#383838";Layout.preferredWidth:Math.min(win.width*.2,sizes[0]);Layout.fillHeight:true
+                ListView{
+                    anchors.fill:parent;clip:true;model:["Proyecto"].concat(folder?[".."]:[]).concat(files.filter(f=>f.endsWith("/")))
+                    delegate:Rectangle{
+                        required property string modelData;required property int index
+                        width:ListView.view.width;height:20;color:index===0?"#325f85":"transparent"
+                        Label{anchors.centerIn:undefined;leftPadding:index?17:4;text:"▱  "+modelData.replace(/\/$/,"")}
+                        MouseArea{anchors.fill:parent;onClicked:{folder=index===0?"":modelData===".."?folder.replace(/[^/]+\/$/,""):folder+modelData;refresh()}}
+                    }
+                }
+            }
+            ColumnLayout{
+                Layout.fillWidth:true;Layout.fillHeight:true
+                Label{Layout.fillWidth:true;leftPadding:7;text:"Proyecto   "+folder;verticalAlignment:Text.AlignVCenter;height:22}
+                GridView{
+                    id:grid;Layout.fillWidth:true;Layout.fillHeight:true;clip:true
+                    model:files.filter(f=>f.toLowerCase().includes(filter.text.toLowerCase()))
+                    cellWidth:zoom.value;cellHeight:zoom.value+10
+                    ScrollBar.vertical:ScrollBar{}
+                    delegate:Rectangle{
+                        required property string modelData
+                        width:grid.cellWidth;height:grid.cellHeight;color:hover.hovered?"#404040":"transparent"
+                        HoverHandler{id:hover}
+                        Text {anchors.centerIn:parent;anchors.verticalCenterOffset:-10;color:"#dadada";font.pixelSize:zoom.value*.52
+                            text:modelData.endsWith("/")?"▱":modelData.endsWith(".js")?"{}":modelData.endsWith(".glb")?"⬡":"▤"}
+                        Label{width:parent.width-8;x:4;anchors.bottom:parent.bottom;anchors.bottomMargin:7;text:modelData.replace(/\/$/,"");elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter}
+                        MouseArea{
+                            anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton
+                            onDoubleClicked:dock.activate(modelData)
+                            onClicked:m=>{
+                                win.status=folder+modelData
+                                if(m.button===Qt.RightButton){
+                                    let name=folder+modelData
+                                    if(/\.glb$/i.test(name))toolbar.show(this,["Añadir modelo","Separar en piezas"],(_,i)=>i?splitAsset(name):add(modelData,name))
+                                    if(/\.js$/i.test(name)&&obj)toolbar.show(this,["Asignar al objeto","Quitar del objeto"],(_,i)=>setProp("scripts",i?(obj.scripts||[]).filter(s=>s!==name):Array.from(new Set((obj.scripts||[]).concat([name])))))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        ScrollView{
+            visible:bottom===1;Layout.fillWidth:true;Layout.fillHeight:true
+            TextArea{readOnly:true;text:consoleText;selectByMouse:true;font.family:"monospace";wrapMode:TextEdit.Wrap}
+        }
+        Label{
+            visible:bottom===2;Layout.fillHeight:true;Layout.fillWidth:true;padding:14;font.family:"monospace";lineHeight:1.55
+            text:gpu+"\n"+view.renderStats.fps+" FPS   ·   "+view.renderStats.frameTime.toFixed(2)+" ms\nResolución: "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+"    ·    "+(fsr?"FSR 1":"Vulkan")+"\nObjetos: "+items.length+"    ·    Llamadas de dibujo: "+view.renderStats.drawCallCount
+        }
+        ColumnLayout {
+            visible:bottom===3;Layout.fillWidth:true;Layout.fillHeight:true;Layout.margins:9
+            Label{text:obj?"Animación de transformación · "+obj.nombre:"Selecciona un objeto para animar"}
+            RowLayout {
+                enabled:!!obj
+                BarButton{text:"＋ Animación";onClicked:{
+                    let name=motor.input("Nombre de la animación","Animación "+((obj.anims||[]).length+1))
+                    if(name){let a=(obj.anims||[]).concat([{nombre:name,duracion:2,modo:"bucle",inicio:"jugar",claves:[]}]);setProp("anims",a);dock.clipIndex=a.length-1;dock.key()}
+                }}
+                ComboBox{Layout.preferredWidth:150;model:(obj?.anims||[]).map(c=>c.nombre);currentIndex:dock.clipIndex;onActivated:dock.clipIndex=currentIndex}
+                BarButton{text:"◆ Guardar clave";enabled:!!dock.track;onClicked:dock.key()}
+                BarButton{text:dock.preview?"■ Detener":"▷ Reproducir";enabled:!!dock.track;onClicked:{dock.preview=!dock.preview;if(!dock.preview)nodes.objectAt(selected).reset()}}
+                BarButton{text:"Duración";enabled:!!dock.track;onClicked:{let t=Number(motor.input("Duración en segundos",String(dock.track.duracion)));if(t>0)dock.change({duracion:t})}}
+            }
+            RowLayout {
+                Label{text:dock.time.toFixed(2)+" s"}
+                Slider{Layout.fillWidth:true;enabled:!!dock.track;from:0;to:dock.track?.duracion||2;value:dock.time;onMoved:{dock.time=value;dock.sample(selected,dock.track,value)}}
+            }
+            Row{
+                spacing:4
+                Repeater{model:dock.track?.claves||[];BarButton{required property var modelData;text:"◆ "+modelData.t.toFixed(2);onClicked:{dock.time=modelData.t;dock.sample(selected,dock.track,dock.time)}}}
+            }
+            Item{Layout.fillHeight:true}
+        }
+    }
+}

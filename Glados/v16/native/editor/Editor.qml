@@ -169,6 +169,8 @@ ApplicationWindow {
     property bool fsr: !!project.fsrNativo && factor*(playing?adaptive:1)<.999
     property var beforePlay
     property var locals: []
+    property var animated: []
+    property real playTime:0
     property string message: ""
     Connections { target: motor; function onNotice(text){win.status=text;console.log(text)} }
     onClosing: close => { if(dirty && !prueba && !motor.discard())close.accepted=false }
@@ -262,6 +264,8 @@ ApplicationWindow {
             focusPoint=Qt.vector3d(p.x,p.y,p.z)
         }else{focusPoint=Qt.vector3d(c.x,c.y,c.z);distance=0}
         locals=[];for(let i=0;i<items.length;i++)if(items[i].acciones)locals.push(i)
+        playTime=0;animated=[]
+        items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
     }
     function code(k){
@@ -276,6 +280,8 @@ ApplicationWindow {
         if(pad[13]&&!startHeld)paused=!paused
         startHeld=!!pad[13]
         if(paused)return
+        dt*=Math.max(.01,Math.min(3,project.mundo?.escalaTiempo??1))
+        playTime+=dt
         const pressed=b=>!!keys[b[0]]||(b[1]>=0&&!!pad[b[1]+4])
         const map=Object.assign({},bindings,project.entrada?.acciones||{},items[player]?.acciones||{})
         let a={}
@@ -296,6 +302,11 @@ ApplicationWindow {
             if(row[4])node.turn(row[4])
             if(row.length>5)node.visible=row[5]
         }
+        for(let pair of animated){
+            let c=pair[1],d=Math.max(.01,c.duracion)
+            assets.sample(pair[0],c,c.modo==="una"?Math.min(playTime,d):c.modo==="vaiven"?d-Math.abs(playTime%(2*d)-d):playTime%d)
+        }
+        if(focusPoint.y<(project.mundo?.caidaLimite??-20)&&player>=0)motor.respawn(items[player])
         for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
             message=items[i].mensaje;paused=true;break
         }
@@ -424,6 +435,11 @@ ApplicationWindow {
                     environment:ExtendedSceneEnvironment {
                         glowEnabled:effects&&!!project.efectos?.bloom
                         glowStrength:project.efectos?.fuerza??.5
+                        fog:Fog {
+                            enabled:effects&&(project.vista?.niebla||0)>0
+                            density:project.vista?.niebla||0;color:project.vista?.nieblaColor||"#596575"
+                            depthEnabled:true;depthNear:(project.vista?.nieblaCerca??10)*100;depthFar:(project.vista?.nieblaLejos??120)*100
+                        }
                         debugSettings:DebugSettings {
                             wireframeEnabled:shade===1&&page===0
                             materialOverride:page!==0?DebugSettings.None:[DebugSettings.None,DebugSettings.None,DebugSettings.BaseColor,DebugSettings.Normals,DebugSettings.Metalness,DebugSettings.Roughness][shade]
@@ -458,30 +474,74 @@ ApplicationWindow {
                         delegate:Node {
                             id:entity;required property int index
                             property var spec:items[index]||({})
+                            property bool split:!!spec.modelo&&spec.pieza>=0
+                            property var part:split?motor.part(spec.modelo,spec.pieza):null
+                            property bool layerOff:layers.includes(spec.capa||"Default")
+                            onLayerOffChanged:reset()
                             property int objectIndex:index
                             property bool marker:spec.tipo==="camara"
                             function turn(r){eulerRotation=Qt.vector3d(r[0]*57.29578,r[1]*57.29578,r[2]*57.29578)}
                             function reset(){
                                 position=Qt.vector3d((spec.x||0)*100,(spec.y||0)*100,(spec.z||0)*100)
                                 turn(spec.rot||[0,0,0])
-                                visible=spec.activo!==false&&spec.visible!==false&&!spec.oculto
+                                scale=Qt.vector3d(1,1,1)
+                                visible=spec.activo!==false&&spec.visible!==false&&!spec.oculto&&!layerOff
                             }
                             onSpecChanged:reset()
                             Component.onCompleted:reset()
                             Model {
                                 motionVectorEnabled:quality===3
-                                visible:!entity.spec.modelo&&(!entity.marker||!playing)&&entity.spec.forma!=="vacio"
+                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
-                                source:({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
-                                scale:entity.marker?Qt.vector3d(.45,.32,.6):Qt.vector3d(entity.spec.ancho||1,entity.spec.alto||1,entity.spec.fondo||1)
+                                source:entity.split?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
+                                geometry:entity.part?.geometry||null
+                                scale:entity.marker?Qt.vector3d(.45,.32,.6):Qt.vector3d(entity.spec.ancho||1,entity.spec.alto||1,entity.spec.fondo||1).times(entity.split?100:1)
                                 materials:PrincipledMaterial {
-                                    baseColor:entity.spec.color||"#829adc"
+                                    baseColor:entity.spec.colorNativo||entity.part?.color||entity.spec.color||"#829adc"
+                                    cullMode:Material.NoCulling
+                                    baseColorMap:image.source.toString()?image:null
+                                    property Texture image:Texture {source:entity.spec.imagenNativa?motor.url(entity.spec.imagenNativa):(entity.part?.texture||"")}
                                     metalness:entity.spec.metalico||0;roughness:entity.spec.rugosidad??.65
-                                    emissiveFactor:!playing&&selected===entity.index?Qt.vector3d(.08,.15,.25):Qt.vector3d(0,0,0)
+                                    emissiveFactor:(entity.part?.emissive||Qt.vector3d(0,0,0)).plus(editing&&selection.includes(entity.index)?Qt.vector3d(.08,.15,.25):Qt.vector3d(0,0,0))
                                 }
                             }
                             Loader3D {
-                                active:!!entity.spec.modelo
+                                active:entity.spec.luz>0&&lights
+                                sourceComponent:Component {PointLight{brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"}}
+                            }
+                            Loader3D {
+                                active:!!entity.spec.particulas&&effects
+                                sourceComponent:Component {
+                                    ParticleSystem3D {
+                                        property var p:entity.spec.particulas
+                                        paused:win.paused
+                                        SpriteParticle3D{id:sparks;maxAmount:Math.min(3000,p.cantidad);color:p.color;particleScale:p.tamano*100}
+                                        ParticleEmitter3D {
+                                            particle:sparks;emitRate:sparks.maxAmount/Math.max(.1,p.vida);lifeSpan:p.vida*1000
+                                            velocity:VectorDirection3D {direction:Qt.vector3d(0,p.velocidad*100,0);directionVariation:Qt.vector3d(p.dispersion*300,60,p.dispersion*300)}
+                                        }
+                                        Gravity3D{magnitude:Math.abs(p.gravedad)*100;direction:Qt.vector3d(0,Math.sign(p.gravedad),0)}
+                                    }
+                                }
+                            }
+                            Loader3D{
+                                active:collisions&&page===0&&!!entity.spec.solido
+                                sourceComponent:Component {
+                                    Model{
+                                        source:"#Cube";scale:Qt.vector3d(entity.spec.ancho,entity.spec.alto,entity.spec.fondo).times(1.015)
+                                        materials:DefaultMaterial{diffuseColor:"#22ffad";opacity:.28;lighting:DefaultMaterial.NoLighting}
+                                    }
+                                }
+                            }
+                            property var audioPlayer:null
+                            function syncAudio(){
+                                if(!playing||!spec.audio?.clip||!spec.audio.alIniciar){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
+                                if(!audioPlayer)audioPlayer=soundClip.createObject(entity,{source:motor.url(spec.audio.clip),loops:spec.audio.bucle?-1:1,level:spec.audio.volumen??1})
+                                if(win.paused)audioPlayer.pause();else audioPlayer.play()
+                            }
+                            Connections {target:win;function onPlayingChanged(){entity.syncAudio()}function onPausedChanged(){entity.syncAudio()}}
+                            Loader3D {
+                                active:!!entity.spec.modelo&&!entity.split
                                 sourceComponent:Component {
                                     RuntimeLoader {
                                         source:motor.url(entity.spec.modelo)
@@ -572,7 +632,7 @@ ApplicationWindow {
                                 }
                             }
                             Heading {text:"MATERIAL Y FÍSICA"}
-                            Field {caption:"Color HEX";field:"color";numeric:false}
+                            Field {caption:"Color HEX";field:obj?.pieza>=0?"colorNativo":"color";numeric:false}
                             Field {caption:"Metal";field:"metalico"}
                             Field {caption:"Rugosidad";field:"rugosidad"}
                             Field {caption:"Luz";field:"luz"}
@@ -602,6 +662,13 @@ ApplicationWindow {
         }
     }
     function frameObject(){if(obj){focusPoint=Qt.vector3d(obj.x,obj.y,obj.z);distance=2.5*Math.max(obj.ancho||1,obj.alto||1,obj.fondo||1)}}
+    Component {
+        id:soundClip
+        MediaPlayer {
+            property real level:1
+            audioOutput:AudioOutput {muted:!sound;volume:parent.level*(project.audio?.volumen??1)}
+        }
+    }
     Dialog {
         id:graphics;title:"Gráficos Vulkan";modal:true;anchors.centerIn:parent;width:400;standardButtons:Dialog.Close
         ColumnLayout {

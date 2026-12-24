@@ -70,6 +70,9 @@ class Motor : public QObject {
         for(auto v:scene["objetos"].toList()){
             auto o=v.toMap();
             if(!o["modelo"].toString().isEmpty()) files.insert(o["modelo"].toString());
+            if(!o["imagenNativa"].toString().isEmpty())files.insert(o["imagenNativa"].toString());
+            auto clip=o["audio"].toMap()["clip"].toString();
+            if(!asset(clip).isEmpty())files.insert(clip);
             for(auto s:o["scripts"].toStringList()) if(s!="scripts/controlador-jugador.js") files.insert(s);
         }
         for(auto name:files){
@@ -252,6 +255,7 @@ public:
         for(auto it=bodies.crbegin();it!=bodies.crend();++it)quitar(*it);
         bodies.clear();dynamic.clear();colliders.clear();scripts.clear();playerIndex=-1;reiniciar();
     }
+    Q_INVOKABLE void respawn(QVariantMap o){colocar(o["x"].toFloat(),o["y"].toFloat()-1,o["z"].toFloat());}
     Q_INVOKABLE bool previewOk(){return preview.state()==QProcess::NotRunning && preview.exitCode()==0 && preview.readAllStandardOutput().contains("READY");}
     Q_INVOKABLE QStringList modes(){
         QStringList list={"Nativa","75 %","50 %","FSR 3.1 · Calidad","FSR 3.1 · Equilibrado","FSR 3.1 · Rendimiento"};
