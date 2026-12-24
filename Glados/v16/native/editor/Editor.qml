@@ -4,16 +4,18 @@ import QtQuick.Layouts
 import QtQuick3D
 import QtQuick3D.Helpers
 import QtQuick3D.AssetUtils
+import QtQuick3D.Particles3D
+import QtMultimedia
 
 ApplicationWindow {
     id: win
-    width: 1380; height: 830; minimumWidth: 960; minimumHeight: 600
-    visible: true; color: "#101217"
+    width: 1498; height: 902; minimumWidth: 960; minimumHeight: 600
+    visible: true; color: "#191919"
     title: (dirty?"* ":"")+"Glados 16   /   "+(file||"Sin guardar")+"   ·   Vulkan"
-    palette.window: "#20242c"; palette.windowText: "#e1e6f0"; palette.base: "#13161d"
-    palette.button: "#303643"; palette.buttonText: "#e5ebf5"; palette.text: "#edf0f7"
-    palette.highlight: "#436895"; palette.highlightedText: "white"; palette.placeholderText: "#929bad"
-    font.pixelSize: 13
+    palette.window: "#383838"; palette.windowText: "#d8d8d8"; palette.base: "#292929"
+    palette.button: "#505050"; palette.buttonText: "#ededed"; palette.text: "#eeeeee"
+    palette.highlight: "#315e86"; palette.highlightedText: "white"; palette.placeholderText: "#aaa"
+    font.pixelSize: 12
     property string gpu: ""
     property string file: ""
     property var project: ({version:3,objetos:[]})
@@ -30,6 +32,132 @@ ApplicationWindow {
     property real distance: 14
     property vector3d focusPoint: Qt.vector3d(0,0,0)
     property var history: []
+    property var future: []
+    property var clipboard: []
+    property var extra: []
+    property var selection: selected<0?[]:[selected].concat(extra.filter(i=>i!==selected&&i<items.length))
+    property var folded: ({})
+    property var layers: []
+    property int tool: 1
+    property int side: 0
+    property int page: 0
+    property int bottom: 0
+    property int layoutIndex: 0
+    property var sizes: [[230,330,240],[180,270,150],[220,460,240],[230,330,420],[0,0,0]][layoutIndex]
+    property bool snap: false
+    property bool globalAxes: true
+    property bool centered: true
+    property bool locked: false
+    property bool showGrid: true
+    property bool gizmos: true
+    property bool collisions: false
+    property bool stats: false
+    property bool lights: true
+    property bool effects: true
+    property bool sound: true
+    property bool flat: false
+    property int shade: 0
+    property string folder: ""
+    property var files: []
+    property string scriptFile: ""
+    property string consoleText: ""
+    property string section: "Mundo"
+    property int revision: 0
+    property bool editing: !playing&&!soloJuego
+    property var cameraObject: items.find(o=>o.tipo==="camara")
+    property var playerObject: items.find(o=>o.tipo==="jugador")
+    onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
+    onSelectedChanged:{extra=[];if(selected>=0)side=0}
+    onPlayingChanged:if(playing)page=1;else page=0
+    function select(i,ctrl){
+        if(locked)return
+        let keep=selection.slice()
+        if(ctrl&&keep.includes(i)){keep=keep.filter(n=>n!==i);selected=keep.shift()??-1;extra=keep}
+        else{selected=i;extra=ctrl?keep:[]}
+    }
+    function refresh(){files=motor.list(folder);revision++}
+    function editCopy(list){
+        remember();project=Object.assign({},project,{objetos:list})
+    }
+    function copyItems(){
+        clipboard=selection.map(i=>items[i]).filter(o=>!["jugador","camara"].includes(o.tipo))
+    }
+    function paste(count,kind){
+        if(!clipboard.length||!editing)return
+        let a=items.slice()
+        for(let k=1;k<=count;k++){
+            let ids={}
+            for(let o of clipboard)ids[o.uid]=motor.uid()
+            for(let o of clipboard){
+                let angle=2*Math.PI*k/count
+                let x=kind==="circulo"?4*Math.cos(angle):kind==="azar"?Math.random()*12-6:k*(o.ancho||1)
+                let z=kind==="circulo"?4*Math.sin(angle):kind==="azar"?Math.random()*12-6:0
+                a.push(Object.assign({},o,{uid:ids[o.uid],padre:ids[o.padre]||o.padre||"",x:o.x+x,z:o.z+z,nombre:o.nombre+" copia"}))
+            }
+        }
+        editCopy(a);selected=a.length-1
+    }
+    function organize(action){
+        if(!obj||!editing)return
+        let a=items.slice(),s=selection.slice(),key=action.slice(-1).toLowerCase()
+        let parent=motor.uid()
+        if(action==="Agrupar")a.push({uid:parent,nombre:"Grupo",forma:"vacio",x:obj.x,y:obj.y,z:obj.z,solido:false})
+        if(action.startsWith("Distribuir"))s.sort((i,j)=>a[i][key]-a[j][key])
+        for(let n=0;n<s.length;n++){
+            let i=s[n],o=Object.assign({},a[i])
+            if(action==="Agrupar")o.padre=parent
+            else if(action==="Desagrupar")o.padre=""
+            else if(action==="Suelo")o.y=o.alto/2
+            else if(action==="Rejilla")for(let k of ["x","y","z"])o[k]=Math.round(o[k])
+            else if(action==="Color")o.color="#"+Math.floor(Math.random()*16777216).toString(16).padStart(6,"0")
+            else if(action.startsWith("Alinear"))o[key]=obj[key]
+            else if(s.length>1)o[key]=a[s[0]][key]+(a[s[s.length-1]][key]-a[s[0]][key])*n/(s.length-1)
+            a[i]=o
+        }
+        editCopy(a)
+    }
+    function importAsset(split){
+        if(!file&&!save(false))return
+        let name=motor.importModel()
+        if(!name)return
+        if(split)splitAsset(name)
+        else add("Modelo",name)
+        folder="modelos/";bottom=0;refresh()
+    }
+    function splitAsset(name){
+        let n=motor.part(name,-1).count
+        if(!n){status="Modelo sin piezas compatibles";return}
+        let a=items.slice(),uid=motor.uid()
+        a.push({uid:uid,nombre:name.split("/").pop(),forma:"vacio",solido:false,x:0,y:0,z:0})
+        for(let i=0;i<n;i++){
+            let p=motor.part(name,i)
+            a.push({uid:motor.uid(),nombre:p.nombre||"Pieza "+i,padre:uid,modelo:name,pieza:i,forma:"caja",x:p.x,y:p.y,z:p.z,
+                ancho:p.ancho,alto:p.alto,fondo:p.fondo,rot:[0,0,0],solido:true,visible:true,activo:true,colision:"malla"})
+        }
+        editCopy(a);selected=a.length-n-1;status=n+" piezas importadas"
+    }
+    function codePage(name){
+        if(!name&&!obj){status="Selecciona un objeto o abre un script del proyecto";return}
+        scriptFile=name||"";sourceText.text=name?motor.text(name):(obj.codigoNativo||"");page=2
+    }
+    function applyCode(){
+        if(scriptFile){if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return}}
+        else setProp("codigoNativo",sourceText.text)
+        status="Código guardado"
+    }
+    function capture(){
+        let path=motor.capture()
+        if(path)view.grabToImage(result=>status=result.saveToFile(path)?"Captura guardada: "+path:"No se pudo guardar la captura")
+    }
+    function command(name){
+        if(name==="Proyecto"||name==="Consola"||name==="Rendimiento panel"||name==="Animator"){
+            if(layoutIndex===4)layoutIndex=0
+            bottom=["Proyecto","Consola","Rendimiento panel","Animator"].indexOf(name)
+        }else if(name==="Entrada"){inputDialog.local=false;inputDialog.open()}
+        else if(name==="Gráficos"||name==="Render RTX")graphics.open()
+        else if(name==="Inspector"||name==="IA")side=name==="IA"?2:0
+        else {side=1;section=name}
+    }
     property var keys: ({})
     property var previous: ({})
     property var bindings: ({avanzar:["KeyW",12],retroceder:["KeyS",13],izquierda:["KeyA",14],derecha:["KeyD",15],saltar:["Space",0],correr:["ShiftLeft",1],usar:["KeyE",2]})
@@ -46,18 +174,31 @@ ApplicationWindow {
     onClosing: close => { if(dirty && !prueba && !motor.discard())close.accepted=false }
     onActiveChanged: if(!active){ keys={}; if(playing&&!prueba)paused=true }
     function remember(){
+        future=[]
         history.push(JSON.stringify(project))
         if(history.length>30)history.shift()
         dirty=true
     }
-    function undo(){
-        if(!playing&&history.length){selected=-1;project=JSON.parse(history.pop());dirty=true}
+    function undo(redo){
+        let from=redo?future:history,to=redo?history:future
+        if(!playing&&from.length){to.push(JSON.stringify(project));selected=-1;project=JSON.parse(from.pop());dirty=true}
     }
     function setProp(k,v){
         if(!obj || playing || obj[k]===v)return
         remember()
         const copy=items.slice()
         copy[selected]=Object.assign({},obj,{[k]:v})
+        if(["x","y","z"].includes(k)){
+            let parents=new Set([obj.uid])
+            for(let n=0;n<items.length;n++){
+                let added=false
+                for(let i=0;i<items.length;i++)if(items[i].padre&&parents.has(items[i].padre)&&!parents.has(items[i].uid)){
+                    parents.add(items[i].uid);added=true
+                    copy[i]=Object.assign({},items[i],{[k]:items[i][k]+v-obj[k]})
+                }
+                if(!added)break
+            }
+        }
         project=Object.assign({},project,{objetos:copy})
     }
     function setting(k,v){
@@ -73,27 +214,32 @@ ApplicationWindow {
             x:0,y:floor?-.1:person?1:cam?4:.5,z:cam?8:0,ancho:floor?25:person?.7:1,alto:floor?.2:person?2:1,fondo:floor?25:person?.7:1,
             rot:[0,0,0],color:floor?"#596372":person?"#ef9754":cam?"#78d8ba":"#739ad6",
             activo:true,visible:true,solido:!person&&!cam&&!model,dinamico:false,modelo:model||"",pieza:-1,props:{}}
-        insert(v)
+        const presets={"Vacío":{forma:"vacio",solido:false},"Luz puntual":{luz:3,y:3,colorLuz:"#ffdfaa",forma:"vacio",solido:false},
+            "Fuente de partículas":{forma:"vacio",solido:false,particulas:{cantidad:300,tamano:.12,color:"#66bbff",vida:1.5,velocidad:5,dispersion:.6,gravedad:-6}},
+            "Pelota":{forma:"esfera",dinamico:true,y:4,rebote:.85},"Cubo físico":{dinamico:true,y:3},
+            "Plataforma":{ancho:6,alto:.4,fondo:6},"Muro":{ancho:6,alto:3,fondo:.4,y:1.5},
+            "Cartel":{mensaje:"Bienvenido",ancho:2,fondo:.2,y:1.4}}
+        insert(Object.assign(v,presets[kind]||{}))
     }
     function insert(v){
         remember();project=Object.assign({},project,{objetos:items.concat([v])});selected=items.length-1
     }
     function remove(){
         if(!obj||playing)return
-        remember();let a=items.slice();a.splice(selected,1); selected=-1
+        remember();let gone=new Set(selection),a=items.filter((o,i)=>!gone.has(i)); selected=-1
         project=Object.assign({},project,{objetos:a})
     }
     function load(f){
         if(dirty&&!motor.discard())return
         const data=motor.open(f)
         if(!data.objetos){if(soloJuego)Qt.exit(3);return}
-        selected=-1;file=motor.path();project=data;history=[];dirty=false
+        selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
         status="Abierto · "+file
     }
     function save(as){
         if(playing)return false
         if(!motor.save(project,as))return false
-        dirty=false;file=motor.path();status="Guardado · "+file;return true
+        dirty=false;file=motor.path();refresh();status="Guardado · "+file;return true
     }
     function run(){
         if(playing){
@@ -173,10 +319,7 @@ ApplicationWindow {
             adaptive=Math.min(1,Math.max(.6,adaptive+(fps<48?-.08:fps>=58?.04:0)))
         }
     }
-    component Tool: Button {
-        implicitHeight: 32; horizontalPadding: 13
-        background: Rectangle { radius: 5; color: parent.down?"#456bab":parent.hovered?"#3b4557":"#2a303d" }
-    }
+    component Tool: BarButton {}
     component Heading: Label {
         color:"#9aaec9";font.bold:true;font.pixelSize:11;font.letterSpacing:1.2
         topPadding:10;bottomPadding:5
@@ -209,89 +352,82 @@ ApplicationWindow {
     Shortcut {sequence:"Ctrl+S";enabled:!playing;onActivated:save(false)}
     Shortcut {sequence:"Ctrl+O";enabled:!playing;onActivated:load("")}
     Shortcut {sequence:"Ctrl+Z";enabled:!playing;onActivated:undo()}
+    Shortcut {sequence:"Ctrl+Y";enabled:editing;onActivated:undo(true)}
+    Shortcut {sequence:"Ctrl+D";enabled:editing;onActivated:{copyItems();paste(1,"")}}
+    Shortcut {sequence:"Ctrl+G";enabled:editing;onActivated:organize("Agrupar")}
+    Shortcut {sequence:"Ctrl+K";enabled:editing;onActivated:toolbar.search()}
+    Shortcut {sequence:"Delete";enabled:editing&&arena.activeFocus;onActivated:remove()}
     Shortcut {sequence:"F5";enabled:!soloJuego;onActivated:run()}
     Shortcut {sequence:"Esc";enabled:playing;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
     ColumnLayout {
         anchors.fill:parent;spacing:1
-        Rectangle {
-            visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:54;color:"#1c2029"
-            RowLayout {
-                anchors.fill:parent;anchors.margins:10;spacing:7
-                Label {text:"GLADOS";font.bold:true;font.letterSpacing:2;font.pixelSize:16;color:"#8fbaff";rightPadding:10}
-                Tool {
-                    text:"Archivo  ▾";enabled:!playing;onClicked:files.popup()
-                    Menu {
-                        id:files
-                        MenuItem { text:"Nuevo proyecto vacío";onTriggered:{
-                            if(dirty&&!motor.discard())return
-                            motor.clear();file="";selected=-1;project={version:3,objetos:[]};dirty=false;history=[];status="Proyecto vacío"
-                        } }
-                        MenuItem {text:"Abrir proyecto…    Ctrl+O";onTriggered:load("")}
-                        MenuItem {text:"Guardar como…";onTriggered:save(true)}
-                        MenuItem {text:"Exportar juego Linux…";onTriggered:{
-                            if(items.some(o=>o.tipo==="camara"&&o.activo!==false))motor.exportGame(project,"")
-                            else status="Añade una cámara para exportar"
-                        }}
-                    }
-                }
-                Tool {text:"Guardar";enabled:!playing;onClicked:save(false)}
-                Tool {
-                    text:"+ Crear";enabled:!playing;onClicked:createMenu.popup()
-                    Menu {
-                        id:createMenu
-                        Repeater {
-                            model:["Cubo","Esfera","Cilindro","Cono","Suelo","Jugador","Cámara"]
-                            MenuItem {required property string modelData;text:modelData;onTriggered:add(modelData)}
-                        }
-                    }
-                }
-                Tool {text:"Importar";enabled:!playing;onClicked:{
-                    if(!file&&!save(false))return
-                    const m=motor.importModel()
-                    if(m)add("Modelo",m)
-                }}
-                Tool {text:"Deshacer";enabled:!playing;onClicked:undo()}
-                Item {Layout.fillWidth:true}
-                Tool {text:playing?"■  Detener":"▶  Jugar";palette.buttonText:playing?"#ffab98":"#80e5bc";onClicked:run()}
-                Tool {text:"Controles";enabled:!playing;onClicked:{inputDialog.local=false;inputDialog.open()}}
-                Tool {text:"Gráficos";onClicked:graphics.open()}
-            }
-        }
+        Toolbar {id:toolbar;visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:57}
         RowLayout {
-            Layout.fillWidth:true;Layout.fillHeight:true;spacing:1
-            Rectangle {
-                visible:!playing;Layout.preferredWidth:204;Layout.fillHeight:true;color:"#1b1f27"
+            Layout.fillWidth:true;Layout.fillHeight:true;spacing:5
+            ColumnLayout {
+              Layout.fillWidth:true;Layout.fillHeight:true;spacing:4
+              RowLayout {
+                Layout.fillWidth:true;Layout.fillHeight:true;spacing:4
+                Tree {visible:editing&&sizes[0]>0;Layout.preferredWidth:Math.min(win.width*.2,sizes[0]);Layout.fillHeight:true}
                 ColumnLayout {
-                    anchors.fill:parent;anchors.margins:10
-                    Heading {text:"JERARQUÍA   /   "+items.length}
-                    TextField {id:filter;placeholderText:"Buscar objeto";Layout.fillWidth:true}
-                    ListView {
-                        Layout.fillWidth:true;Layout.fillHeight:true;clip:true;model:items
-                        ScrollBar.vertical:ScrollBar{}
-                        delegate:Rectangle {
-                            required property var modelData
-                            required property int index
-                            width:ListView.view.width
-                            visible:(modelData.nombre||"").toLowerCase().includes(filter.text.toLowerCase())
-                            height:visible?32:0;radius:4
-                            color:selected===index?"#344f79":hover.hovered?"#2b313c":"transparent"
-                            HoverHandler {id:hover}
-                            Label {anchors.fill:parent;leftPadding:7;verticalAlignment:Text.AlignVCenter;text:"◇   "+(modelData.nombre||"Objeto");elide:Text.ElideRight}
-                            MouseArea {anchors.fill:parent;onClicked:selected=index;onDoubleClicked:frameObject()}
-                        }
+                  Layout.fillWidth:true;Layout.fillHeight:true;spacing:0
+                  Row {
+                    visible:editing;spacing:1
+                    Repeater {
+                        model:["▦  Escena","▷  Juego","‹›  Código"]
+                        Tool {required property int index;required property string modelData;text:modelData;tab:true;lit:page===index
+                            onClicked:if(index===2)codePage("");else if(index===1&&!cameraObject)status="Añade una cámara para previsualizar";else page=index}
                     }
-                    Tool {text:"Encuadrar selección";enabled:!!obj;Layout.fillWidth:true;onClicked:frameObject()}
-                }
-            }
+                  }
+                  Rectangle {
+                    Layout.fillWidth:true;Layout.preferredHeight:28;color:"#393939";visible:editing&&page===0
+                    Flickable {
+                      anchors.fill:parent;clip:true;contentWidth:sceneTools.width;contentHeight:height
+                      Row {
+                        id:sceneTools;spacing:3;y:2
+                        ComboBox {width:win.width>1300?145:105;height:23;model:["Sombreado","Alambre","Color base","Normales","Metal","Rugosidad"];onActivated:shade=currentIndex}
+                        Tool {text:"2D";lit:flat;onClicked:flat=!flat}
+                        Tool {text:"Luces";lit:lights;onClicked:lights=!lights}
+                        Tool {text:sound?"♫":"×";hint:"Audio";lit:sound;onClicked:sound=!sound}
+                        Tool {text:"Efectos";lit:effects;onClicked:effects=!effects}
+                        Item {width:Math.max(0,arena.width-(win.width>1300?706:666));height:1}
+                        Tool {text:"Vista";onClicked:toolbar.views(this)}
+                        Tool {text:"Rejilla";lit:showGrid;onClicked:showGrid=!showGrid}
+                        Tool {text:"Gizmos";lit:gizmos;onClicked:gizmos=!gizmos}
+                        Tool {text:"Colisiones";lit:collisions;onClicked:collisions=!collisions}
+                        Tool {text:"Estadísticas";lit:stats;onClicked:stats=!stats}
+                        Tool {text:"Captura";onClicked:capture()}
+                      }
+                    }
+                  }
+                  Rectangle {
+                    visible:editing&&page===2;Layout.fillWidth:true;Layout.fillHeight:true;color:"#242424"
+                    ColumnLayout{
+                        anchors.fill:parent;anchors.margins:5
+                        RowLayout {
+                            Label {text:scriptFile||obj?.nombre||"Código";Layout.fillWidth:true}
+                            Tool {text:"Aplicar código";onClicked:applyCode()}
+                            Tool {text:"Escena";onClicked:page=0}
+                        }
+                        ScrollView {Layout.fillWidth:true;Layout.fillHeight:true;TextArea {id:sourceText;font.family:"monospace";selectByMouse:true}}
+                    }
+                  }
             Item {
                 id:arena;Layout.fillWidth:true;Layout.fillHeight:true;clip:true;focus:true
+                visible:page!==2||playing
                 Keys.onPressed:e=>{if(playing&&!e.isAutoRepeat&&code(e.key)){keys[code(e.key)]=true;e.accepted=true}}
                 Keys.onReleased:e=>{if(!e.isAutoRepeat)keys[code(e.key)]=false}
                 View3D {
-                    id:view;anchors.fill:parent;camera:cam
+                    id:view;anchors.fill:parent;camera:flat&&page===0?ortho:cam
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
-                    environment:SceneEnvironment {
+                    environment:ExtendedSceneEnvironment {
+                        glowEnabled:effects&&!!project.efectos?.bloom
+                        glowStrength:project.efectos?.fuerza??.5
+                        debugSettings:DebugSettings {
+                            wireframeEnabled:shade===1&&page===0
+                            materialOverride:page!==0?DebugSettings.None:[DebugSettings.None,DebugSettings.None,DebugSettings.BaseColor,DebugSettings.Normals,DebugSettings.Metalness,DebugSettings.Roughness][shade]
+                        }
                         backgroundMode:SceneEnvironment.Color
                         clearColor:project.vista?.fondo||"#232b39"
                         antialiasingMode:quality===0||quality===3?SceneEnvironment.NoAA:SceneEnvironment.MSAA
@@ -299,18 +435,21 @@ ApplicationWindow {
                         temporalAAEnabled:quality===3
                         temporalAAMode:SceneEnvironment.TAAMotionVector
                         tonemapMode:SceneEnvironment.TonemapModeAces
-                        aoStrength:quality>=2?28:0;aoDistance:200;aoDither:true
-                        InfiniteGrid {visible:!playing;gridInterval:100;gridAxes:true}
+                        aoStrength:effects&&quality>=2?28:0;aoDistance:200;aoDither:true
+                        InfiniteGrid {visible:editing&&page===0&&showGrid;gridInterval:100;gridAxes:true}
                     }
                     Node {
-                        position:focusPoint.times(100);eulerRotation:Qt.vector3d(pitch,yaw,0)
+                        property bool preview:page===1&&!playing&&!!cameraObject
+                        position:preview?Qt.vector3d(cameraObject.x,cameraObject.y,cameraObject.z).times(100):focusPoint.times(100)
+                        eulerRotation:preview?Qt.vector3d((cameraObject.rot?.[0]||0)*57.29578,(cameraObject.rot?.[1]||0)*57.29578,0):Qt.vector3d(pitch,yaw,0)
+                        OrthographicCamera {id:ortho;z:distance*100;horizontalMagnification:6/distance;verticalMagnification:6/distance;clipFar:500000}
                         PerspectiveCamera {
-                            id:cam;z:distance*100;clipNear:5;clipFar:Math.max(10000,(project.vista?.far||1000)*100)
+                            id:cam;z:parent.preview?0:distance*100;clipNear:5;clipFar:Math.max(10000,(project.vista?.far||1000)*100)
                             fieldOfView:project.fov||60;frustumCullingEnabled:true
                         }
                     }
                     DirectionalLight {
-                        eulerRotation:Qt.vector3d(-48,-34,0);brightness:1.5;ambientColor:"#656c7a"
+                        eulerRotation:Qt.vector3d(-48,-34,0);brightness:lights?(project.solNativo??1.5):0;ambientColor:lights?"#656c7a":"white"
                         castsShadow:quality>0&&project.vista?.sombras!==false;shadowMapFar:12000
                         shadowMapQuality:quality>1?Light.ShadowMapQualityHigh:Light.ShadowMapQualityMedium
                     }
@@ -385,9 +524,7 @@ ApplicationWindow {
                     }
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }
-                Label {visible:!playing;anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;text:"PERSPECTIVA   /   VULKAN";color:"#a6bfdf";font.pixelSize:11}
-                Label {anchors.right:parent.right;anchors.top:parent.top;anchors.margins:14;visible:!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"#a8c9ea"}
-                Label {visible:!playing;anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.margins:16;color:"#bac5d7";text:"Derecho: orbitar    ·    Central: desplazar    ·    Rueda: zoom"}
+                Label {anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;visible:stats&&!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"white"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
                     MouseArea {anchors.fill:parent}
@@ -400,17 +537,30 @@ ApplicationWindow {
                     }
                 }
             }
+                }
+              }
+              Assets {id:assets;Layout.fillWidth:true;Layout.preferredHeight:Math.min(sizes[2],win.height*.45);visible:editing&&sizes[2]>0}
+            }
             Rectangle {
-                visible:!playing;Layout.preferredWidth:270;Layout.fillHeight:true;color:"#1b1f27"
+                visible:editing&&sizes[1]>0;Layout.preferredWidth:Math.min(sizes[1],win.width*.32);Layout.fillHeight:true;color:"#383838"
+                Rectangle {
+                    height:24;width:parent.width;color:"#1b1b1b"
+                    Row {Repeater {model:["Inspector","Escena","IA"]
+                        Tool {required property int index;required property string modelData;text:modelData;tab:true;lit:side===index;onClicked:side=index}
+                    }}
+                    Tool {anchors.right:parent.right;text:locked?"▣":"▢";hint:"Bloquear selección";lit:locked;onClicked:locked=!locked}
+                }
+                SettingsPanel {anchors.fill:parent;anchors.topMargin:25;visible:side!==0}
                 ScrollView {
-                    anchors.fill:parent;anchors.margins:12;contentWidth:availableWidth;clip:true
+                    anchors.fill:parent;anchors.margins:9;anchors.topMargin:31;visible:side===0;contentWidth:availableWidth;clip:true
                     ColumnLayout {
                         width:parent.width;spacing:5
-                        Heading {text:"INSPECTOR"}
-                        Label {text:"Selecciona un objeto";visible:!obj;color:"#8e9aaf"}
+                        Label {text:"Selecciona un objeto, un archivo o un ajuste en la jerarquía.";visible:!obj;color:"#aaa";wrapMode:Text.Wrap;Layout.fillWidth:true}
                         ColumnLayout {
                             visible:!!obj;Layout.fillWidth:true;spacing:4
                             Field {caption:"Nombre";field:"nombre";numeric:false}
+                            Field {caption:"Capa";field:"capa";numeric:false}
+                            Field {caption:"Etiqueta";field:"etiqueta";numeric:false}
                             Heading {text:"TRANSFORMACIÓN"}
                             Repeater {
                                 model:["x","y","z","ancho","alto","fondo","rx","ry","rz"]
@@ -425,8 +575,12 @@ ApplicationWindow {
                             Field {caption:"Color HEX";field:"color";numeric:false}
                             Field {caption:"Metal";field:"metalico"}
                             Field {caption:"Rugosidad";field:"rugosidad"}
+                            Field {caption:"Luz";field:"luz"}
+                            Field {caption:"Color de luz";field:"colorLuz";numeric:false}
                             Flag {text:"Sólido";field:"solido"}
                             Flag {text:"Dinámico";field:"dinamico"}
+                            Field {caption:"Rebote";field:"rebote"}
+                            Field {caption:"Fricción";field:"friccion"}
                             Flag {text:"Oculto";field:"oculto"}
                             Field {caption:"Mensaje";field:"mensaje";numeric:false}
                             Tool {text:"Acciones del objeto";Layout.fillWidth:true;onClicked:{inputDialog.local=true;inputDialog.open()}}
@@ -439,11 +593,11 @@ ApplicationWindow {
             }
         }
         Rectangle {
-            visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:30;color:"#202733"
+            visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:21;color:"#3a3a3a"
             RowLayout {
                 anchors.fill:parent;anchors.leftMargin:14;anchors.rightMargin:14
                 Label {text:status;Layout.fillWidth:true;elide:Text.ElideRight;color:"#cedbeb";font.pixelSize:12}
-                Label {text:"Vulkan   ·   "+gpu;color:"#80d9bd";font.pixelSize:12}
+                Label {text:items.length+" objetos, "+selection.length+" seleccionado(s)    "+file;color:"#ddd";font.pixelSize:12}
             }
         }
     }

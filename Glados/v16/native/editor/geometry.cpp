@@ -3,6 +3,13 @@
 #include <QVariantMap>
 #include <QColor>
 #include <QFile>
+#include <QQuick3DGeometry>
+#include <QQmlEngine>
+#include <QTemporaryDir>
+#include <QUrl>
+#include <QFileInfo>
+#include <QDateTime>
+#include <QRegularExpression>
 #include <memory>
 #include <array>
 #include <functional>
@@ -25,6 +32,108 @@ QString convertModel(const QString &source,const QString &target){
 using Point=QVector3D;
 using Triangle=std::function<void(Point,Point,Point,QColor)>;
 
+namespace {
+struct Piece {
+    QVariantMap fields;
+    QVector<Point> points;
+    QVector<quint32> indices;
+    std::unique_ptr<QQuick3DGeometry> mesh;
+};
+struct ModelData {
+    QTemporaryDir images;
+    std::vector<Piece> pieces;
+    qint64 modified=0;
+};
+QHash<QString,std::shared_ptr<ModelData>> cache;
+ModelData &readParts(const QString &path){
+    auto &entry=cache[path];
+    auto modified=QFileInfo(path).lastModified().toMSecsSinceEpoch();
+    if(entry&&entry->modified==modified)return *entry;
+    entry=std::make_shared<ModelData>();
+    auto &out=*entry;
+    out.modified=modified;
+    Assimp::Importer loader;
+    auto scene=loader.ReadFile(QFile::encodeName(path).constData(),
+        aiProcess_Triangulate|aiProcess_GenSmoothNormals|aiProcess_ValidateDataStructure);
+    if(!scene)return out;
+    std::function<void(aiNode*,aiMatrix4x4)> visit=[&](aiNode* node,aiMatrix4x4 transform){
+        transform*=node->mTransformation;
+        auto normalMatrix=aiMatrix3x3(transform).Inverse().Transpose();
+        for(unsigned j=0;j<node->mNumMeshes;j++){
+            auto source=scene->mMeshes[node->mMeshes[j]];
+            auto material=scene->mMaterials[source->mMaterialIndex];
+            auto &piece=out.pieces.emplace_back();
+            Point low(1e30,1e30,1e30),high=-low;
+            for(unsigned k=0;k<source->mNumVertices;k++){
+                auto p=transform*source->mVertices[k];
+                auto &v=piece.points.emplace_back(p.x,p.y,p.z);
+                for(int d=0;d<3;d++){low[d]=qMin(low[d],v[d]);high[d]=qMax(high[d],v[d]);}
+            }
+            auto size=high-low,center=(high+low)*.5;
+            for(int d=0;d<3;d++)if(size[d]<1e-7f)size[d]=1;
+            QVector<float> vertices;
+            vertices.reserve(piece.points.size()*8);
+            for(int k=0;k<piece.points.size();k++){
+                auto &p=piece.points[k];
+                p=(p-center)/size;
+                auto n=source->HasNormals()?normalMatrix*source->mNormals[k]:aiVector3D(0,1,0);
+                auto uv=source->HasTextureCoords(0)?source->mTextureCoords[0][k]:aiVector3D();
+                auto nn=(Point(n.x,n.y,n.z)*size).normalized();
+                vertices<<p.x()<<p.y()<<p.z()<<nn.x()<<nn.y()<<nn.z()<<uv.x<<uv.y;
+            }
+            for(unsigned k=0;k<source->mNumFaces;k++){
+                auto &face=source->mFaces[k];
+                if(face.mNumIndices==3)for(int v=0;v<3;v++)piece.indices<<face.mIndices[v];
+            }
+            piece.mesh=std::make_unique<QQuick3DGeometry>();
+            auto g=piece.mesh.get();
+            QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
+            using A=QQuick3DGeometry::Attribute;
+            g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Triangles);
+            g->setBounds(Point(-.5,-.5,-.5),Point(.5,.5,.5));g->setStride(32);
+            g->addAttribute(A::PositionSemantic,0,A::F32Type);
+            g->addAttribute(A::NormalSemantic,12,A::F32Type);
+            g->addAttribute(A::TexCoord0Semantic,24,A::F32Type);
+            g->addAttribute(A::IndexSemantic,0,A::U32Type);
+            g->setVertexData(QByteArray(reinterpret_cast<const char*>(vertices.constData()),vertices.size()*4));
+            g->setIndexData(QByteArray(reinterpret_cast<const char*>(piece.indices.constData()),piece.indices.size()*4));
+            aiColor3D diffuse(1,1,1), emission(0,0,0);
+            material->Get(AI_MATKEY_COLOR_DIFFUSE,diffuse);
+            material->Get(AI_MATKEY_COLOR_EMISSIVE,emission);
+            float strength=1;
+            material->Get(AI_MATKEY_EMISSIVE_INTENSITY,strength);
+            auto &f=piece.fields;
+            f={{"geometry",QVariant::fromValue(g)},{"nombre",QString::fromUtf8(node->mName.C_Str())},
+               {"ancho",size.x()},{"alto",size.y()},{"fondo",size.z()},{"x",center.x()},{"y",center.y()},{"z",center.z()},
+               {"color",QColor::fromRgbF(sqrtf(diffuse.r),sqrtf(diffuse.g),sqrtf(diffuse.b)).name()},
+               {"emissive",Point(emission.r,emission.g,emission.b)*strength}};
+            aiString texture;
+            if(material->GetTexture(aiTextureType_DIFFUSE,0,&texture)==AI_SUCCESS){
+                auto image=scene->GetEmbeddedTexture(texture.C_Str());
+                if(image&&image->mHeight==0&&out.images.isValid()){
+                    auto file=out.images.filePath(QString::number(quintptr(image))+"."+QString::fromLatin1(image->achFormatHint).remove(QRegularExpression("[^a-zA-Z0-9]")));
+                    QFile dst(file);
+                    if(!dst.exists()&&dst.open(QIODevice::WriteOnly))dst.write(image->pcData?reinterpret_cast<const char*>(image->pcData):"",image->mWidth);
+                    f["texture"]=QUrl::fromLocalFile(file);
+                }
+            }
+        }
+        for(unsigned k=0;k<node->mNumChildren;k++)visit(node->mChildren[k],transform);
+    };
+    visit(scene->mRootNode,aiMatrix4x4());
+    qInfo()<<"Piezas cargadas:"<<QFileInfo(path).fileName()<<out.pieces.size();
+    return out;
+}
+}
+void clearParts(){cache.clear();}
+QVariantMap partInfo(const QString &path,int index){
+    if(path.isEmpty())return {};
+    auto &parts=readParts(path).pieces;
+    if(index<0)return {{"count",int(parts.size())}};
+    if(size_t(index)>=parts.size())return {};
+    return parts[index].fields;
+}
+
 // Project coordinates are metres; the Qt viewport uses centimetres.
 bool geometry(const QVariantMap &o,const QString &path,const Triangle &emitFace) {
     QMatrix4x4 model;
@@ -36,6 +145,16 @@ bool geometry(const QVariantMap &o,const QString &path,const Triangle &emitFace)
     QColor color(o.value("color","#829adc").toString());
     if(!o["modelo"].toString().isEmpty()){
         if(path.isEmpty())return false;
+        int index=o.value("pieza",-1).toInt();
+        if(index>=0){
+            auto &parts=readParts(path).pieces;
+            if(size_t(index)>=parts.size())return false;
+            auto &p=parts[index];
+            auto point=[&](int i){return model.map(p.points[p.indices[i]]);};
+            for(int i=0;i+2<p.indices.size();i+=3)
+                emitFace(point(i),point(i+1),point(i+2),QColor(p.fields["color"].toString()));
+            return true;
+        }
         Assimp::Importer loader;
         auto raw=loader.ReadFile(QFile::encodeName(path).constData(),
             aiProcess_Triangulate|aiProcess_PreTransformVertices|aiProcess_ValidateDataStructure);

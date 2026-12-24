@@ -14,11 +14,18 @@
 #include <QThread>
 #include <QUuid>
 #include <QMatrix4x4>
+#include <QDesktopServices>
+#include <QDirIterator>
+#include <QInputDialog>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <vulkan/vulkan.h>
 #include <SDL3/SDL.h>
 
 bool geometry(const QVariantMap&,const QString&,const std::function<void(QVector3D,QVector3D,QVector3D,QColor)>&);
 QString convertModel(const QString&,const QString&);
+QVariantMap partInfo(const QString&,int);
+void clearParts();
 extern "C" {
 int crear();
 void quitar(int);
@@ -44,6 +51,7 @@ class Motor : public QObject {
     QHash<int,int> dynamic, colliders;
     int playerIndex=-1;
     QJSEngine js;
+    QNetworkAccessManager network;
     struct Script { int index; QJSValue fn, object; };
     QList<Script> scripts;
 
@@ -84,13 +92,80 @@ public:
         });
     }
     ~Motor(){
+        clearParts();
         if(preview.state()!=QProcess::NotRunning){preview.terminate();preview.waitForFinished(1000);}
         if(pad) SDL_CloseGamepad(pad);
         SDL_Quit();
     }
     Q_INVOKABLE QString uid(){ return QUuid::createUuid().toString(QUuid::WithoutBraces); }
     Q_INVOKABLE QString path(){return current;}
-    Q_INVOKABLE void clear(){current.clear();}
+    Q_INVOKABLE void clear(){current.clear();clearParts();}
+    Q_INVOKABLE QVariantMap part(QString file,int index){return partInfo(asset(file),index);}
+    Q_INVOKABLE QStringList list(QString folder){
+        if(current.isEmpty())return {};
+        auto base=QFileInfo(current).canonicalPath();
+        auto path=QFileInfo(base+"/"+folder).canonicalFilePath();
+        if(path!=base&&!path.startsWith(base+"/"))return {};
+        QDir dir(path);
+        auto names=dir.entryInfoList(QDir::Dirs|QDir::Files|QDir::NoDotAndDotDot|QDir::NoSymLinks,QDir::DirsFirst|QDir::Name);
+        QStringList result;
+        for(auto &entry:names)
+            if(entry.absoluteFilePath()!=current)result<<entry.fileName()+(entry.isDir()?"/":"");
+        return result;
+    }
+    Q_INVOKABLE QStringList projects(){
+        QDir base(QDir::homePath()+"/Documentos/MiMotor");
+        QStringList files;
+        for(auto dir:base.entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+            auto path=base.filePath(dir+"/proyecto.json");
+            if(QFile::exists(path))files<<path;
+        }
+        return files;
+    }
+    Q_INVOKABLE void reveal(){if(!current.isEmpty())QDesktopServices::openUrl(QUrl::fromLocalFile(QFileInfo(current).absolutePath()));}
+    Q_INVOKABLE QString input(QString title,QString initial){
+        return QInputDialog::getText(nullptr,"Glados",title,QLineEdit::Normal,initial).trimmed();
+    }
+    Q_INVOKABLE QString capture(){return QFileDialog::getSaveFileName(nullptr,"Captura de pantalla","escena.png","PNG (*.png)");}
+    Q_INVOKABLE QString text(QString file){
+        QFile f(asset(file));
+        if(f.size()<4000000&&f.open(QIODevice::ReadOnly))return QString::fromUtf8(f.readAll());
+        return {};
+    }
+    Q_INVOKABLE bool store(QString name,QString data,bool folder,bool replace){
+        if(current.isEmpty()||name.isEmpty()||name.contains("..")||name.startsWith("/"))return false;
+        auto base=QFileInfo(current).canonicalPath();
+        QFileInfo dest(base+"/"+name);
+        auto parent=dest.canonicalPath();
+        if((parent!=base&&!parent.startsWith(base+"/"))||dest.isSymLink()||dest.absoluteFilePath()==current)return false;
+        if(!replace&&dest.exists()){emit notice("Ese nombre ya existe");return false;}
+        if(folder)return QDir().mkdir(dest.filePath());
+        if(!QStringList{"js","txt","json"}.contains(dest.suffix().toLower()))return false;
+        return write(dest.filePath(),data.toUtf8());
+    }
+    Q_INVOKABLE void importFiles(){
+        if(current.isEmpty())return;
+        for(auto src:QFileDialog::getOpenFileNames(nullptr,"Importar recursos",{},"Recursos (*.js *.txt *.json *.png *.jpg *.jpeg *.webp *.glb *.wav *.ogg *.mp3)")){
+            if(!QFile::copy(src,QFileInfo(current).canonicalPath()+"/"+QFileInfo(src).fileName()))
+                emit notice("No se pudo copiar "+src+" (comprueba si ya existe)");
+        }
+    }
+    Q_INVOKABLE void ask(QString key,QString model,QString message){
+        if(key.isEmpty()||message.isEmpty()){emit answer("Introduce tu clave y una consulta.");return;}
+        QNetworkRequest req(QUrl("https://api.anthropic.com/v1/messages"));
+        req.setHeader(QNetworkRequest::ContentTypeHeader,"application/json");
+        req.setRawHeader("x-api-key",key.toUtf8());
+        req.setRawHeader("anthropic-version","2023-06-01");req.setTransferTimeout(60000);
+        QJsonObject data{{"model",model},{"max_tokens",2048},{"messages",QJsonArray{QJsonObject{{"role","user"},{"content",message}}}}};
+        auto reply=network.post(req,QJsonDocument(data).toJson());
+        connect(reply,&QNetworkReply::finished,this,[this,reply]{
+            auto obj=QJsonDocument::fromJson(reply->readAll()).object();
+            auto result=obj["error"].toObject()["message"].toString();
+            for(auto block:obj["content"].toArray())result+=block.toObject()["text"].toString();
+            emit answer(result.isEmpty()?reply->errorString():result);
+            reply->deleteLater();
+        });
+    }
     Q_INVOKABLE bool discard(){
         return QMessageBox::question(nullptr,"Glados","¿Descartar los cambios sin guardar?",
           QMessageBox::Yes|QMessageBox::No,QMessageBox::No)==QMessageBox::Yes;
@@ -103,6 +178,7 @@ public:
             auto obj=QJsonDocument::fromJson(f.readAll()).object();
             if(obj["objetos"].isArray()){
                 for(auto v:obj["objetos"].toArray()) if(!v.isObject()){emit notice("Objeto inválido");return {};}
+                if(current!=QFileInfo(f).absoluteFilePath())clearParts();
                 current=QFileInfo(f).absoluteFilePath();
                 return obj.toVariantMap();
             }
@@ -320,6 +396,7 @@ public:
     }
 signals:
     void notice(QString text);
+    void answer(QString text);
 };
 
 int main(int argc,char **argv){
@@ -338,6 +415,7 @@ int main(int argc,char **argv){
     context->setContextProperty("motor",&motor);
     context->setContextProperty("soloJuego",motor.game);
     context->setContextProperty("prueba",motor.test);
+    context->setContextProperty("uiTest",args.contains("--ui-test"));
     context->setContextProperty("rutaInicial",motor.startFile);
     context->setContextProperty("destinoPrueba",qEnvironmentVariable("GLADOS_TEST_DIR"));
     engine.load(QUrl("qrc:/Editor.qml"));
@@ -366,6 +444,10 @@ int main(int argc,char **argv){
             window->grabWindow().scaledToWidth(720).save(qEnvironmentVariable("GLADOS_CAPTURE"));
         });
     }
+    if(args.contains("--ui-test"))QTimer::singleShot(3200,window,[window]{
+        if(!window->grabWindow().save(qEnvironmentVariable("GLADOS_CAPTURE")))QCoreApplication::exit(12);
+        else QCoreApplication::quit();
+    });
     return app.exec();
 }
 #include "main.moc"
