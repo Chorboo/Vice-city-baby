@@ -190,7 +190,7 @@ public:
             inds.append(reinterpret_cast<const char*>(&i),4);
             inds.append(reinterpret_cast<const char*>(&j),4);
         }
-        auto g=new QQuick3DGeometry(this);
+        auto g=new QQuick3DGeometry();
         QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
         using A=QQuick3DGeometry::Attribute;
         g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Lines);
@@ -498,7 +498,6 @@ public:
     }
     Q_INVOKABLE bool begin(QVariantMap scene){
         stop();
-        qWarning()<<"begin iniciado"<<scene["objetos"].toList().size();
         auto settings=scene["mundo"].toMap();
         mundo(settings.value("gravedad",-20).toFloat(),settings.value("salto",7).toFloat());
         capsula(settings.value("radio",.35).toFloat(),settings.value("altoCuerpo",2).toFloat(),settings.value("escalon",.45).toFloat());
@@ -592,7 +591,6 @@ public:
             if(!o.contains("visible"))o["visible"]=true;
             scripts.push_back({i,fn,js.toScriptValue(o)});
         }
-        qWarning()<<"begin listo"<<bodies.size()<<"cuerpos";
         return true;
     }
     Q_INVOKABLE QVariantList tick(double dt,double vx,double vz,bool jump,QVariantMap actions,QVariantMap prev){

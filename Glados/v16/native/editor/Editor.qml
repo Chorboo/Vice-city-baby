@@ -94,8 +94,10 @@ ApplicationWindow {
     }
     function colliderBox(o){
         let c=colData(o)||{}
-        let legacy=o?.colision==="malla"&&!c.ancho
-        return {w:legacy?0.001:c.ancho??o.ancho??1,h:legacy?0.001:c.alto??o.alto??1,d:legacy?0.001:c.fondo??o.fondo??1,
+        let has=c.ancho!==undefined||c.alto!==undefined||c.fondo!==undefined
+        return {w:has?(c.ancho??o.ancho??1):(o.ancho??1),
+                h:has?(c.alto??o.alto??1):(o.alto??1),
+                d:has?(c.fondo??o.fondo??1):(o.fondo??1),
                 x:c.pos?.[0]??0,y:c.pos?.[1]??0,z:c.pos?.[2]??0,
                 rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
     }
@@ -1041,11 +1043,8 @@ ApplicationWindow {
             }
             if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));frameObject();distance=Math.max(distance,14)}
             if(Qt.application.arguments.includes("--verify")){
-                const hits=nodes.count
                 run()
-                console.log("Verificación de mapa",hits,"objetos","colisiones",motor.collisionState().length,"suelo",focusPoint.y,"playing",playing,"consola",consoleText.slice(-600))
                 if(motor.collisionState().length<100){Qt.exit(21);return}
-                run()
             }
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
