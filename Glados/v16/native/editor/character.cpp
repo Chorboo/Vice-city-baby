@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QSaveFile>
+#include <QSet>
 #include <QStandardPaths>
 #include <QtEndian>
 #include "meshoptimizer/meshoptimizer.h"
@@ -64,24 +65,44 @@ struct Builder {
     QByteArray unpack(int id){
         auto a=oldAccess.at(id).toObject();
         int v=a["bufferView"].toInt(-1),n=a["count"].toInt(),w=stride(a);
-        require(v>=0&&!a.contains("sparse")&&n>0&&n<=12000000);
-        auto b=read(v);
-        int step=oldViews.at(v)["byteStride"].toInt(w),off=a["byteOffset"].toInt();
-        require(step>=w&&off>=0&&off+qint64(n-1)*step+w<=b.size());
-        if(step==w)return b.sliced(off,n*w);
-        QByteArray packed(n*w,Qt::Uninitialized);
-        for(int i=0;i<n;++i)memcpy(packed.data()+i*w,b.constData()+off+i*step,w);
+        require(n>0&&n<=12000000&&qint64(n)*w<=128*MB);
+        QByteArray packed;
+        if(v>=0){
+            auto b=read(v);
+            int step=oldViews.at(v)["byteStride"].toInt(w),off=a["byteOffset"].toInt();
+            require(step>=w&&off>=0&&off+qint64(n-1)*step+w<=b.size());
+            if(step==w)packed=b.sliced(off,n*w);
+            else{
+                packed.resize(n*w);
+                for(int i=0;i<n;++i)memcpy(packed.data()+i*w,b.constData()+off+i*step,w);
+            }
+        }else packed=QByteArray(n*w,0);
+        if(a.contains("sparse")){
+            auto sp=a["sparse"].toObject(),ix=sp["indices"].toObject(),val=sp["values"].toObject();
+            int count=sp["count"].toInt(),type=ix["componentType"].toInt();
+            int bytes=type==5121?1:type==5123?2:type==5125?4:0;
+            auto ids=read(ix["bufferView"].toInt(-1)),data=read(val["bufferView"].toInt(-1));
+            int start=ix["byteOffset"].toInt(),off=val["byteOffset"].toInt();
+            require(count>0&&count<=n&&bytes&&start>=0&&off>=0&&
+                    start+qint64(count)*bytes<=ids.size()&&off+qint64(count)*w<=data.size());
+            for(int i=0;i<count;i++){
+                auto src=ids.constData()+start+i*bytes;
+                unsigned x=bytes==4?qFromLittleEndian<quint32>(src):bytes==2?qFromLittleEndian<quint16>(src):quint8(*src);
+                require(x<unsigned(n));
+                memcpy(packed.data()+x*w,data.constData()+off+i*w,w);
+            }
+        }
         return packed;
     }
     int store(Obj a,const QByteArray &bytes){
-        a.remove("byteOffset");a["bufferView"]=append(bytes);a["count"]=bytes.size()/stride(a);
+        a.remove("sparse");a.remove("byteOffset");a["bufferView"]=append(bytes);a["count"]=bytes.size()/stride(a);
         access.append(a);return access.size()-1;
     }
     int retain(int id){
         if(!shared.contains(id))shared[id]=store(oldAccess.at(id).toObject(),unpack(id));
         return shared.value(id);
     }
-    Obj primitive(Obj p){
+    Obj primitive(Obj p,const QList<int> &shapes){
         auto attrs=p["attributes"].toObject();
         int pos=attrs["POSITION"].toInt(-1),idx=p["indices"].toInt(-1);
         auto pa=oldAccess.at(pos).toObject(),ia=oldAccess.at(idx).toObject();
@@ -132,7 +153,28 @@ struct Builder {
             }
             attrs[key]=store(a,out);
         }
-        p["attributes"]=attrs;p.remove("targets");return p;
+        p["attributes"]=attrs;
+        Arr targets;
+        for(int shape:shapes){
+            int id=p["targets"].toArray().at(shape)["POSITION"].toInt(-1);
+            auto a=oldAccess.at(id).toObject();
+            require(a["count"]==n&&a["type"]=="VEC3"&&a["componentType"]==5126);
+            auto data=unpack(id);
+            QByteArray out(order.size()*12,Qt::Uninitialized);
+            float lo[3]={},hi[3]={};
+            for(size_t i=0;i<order.size();i++){
+                float delta[3];memcpy(delta,data.constData()+order[i]*12,12);
+                memcpy(out.data()+i*12,delta,12);
+                for(int k=0;k<3;k++){
+                    lo[k]=i?std::min(lo[k],delta[k]):delta[k];
+                    hi[k]=i?std::max(hi[k],delta[k]):delta[k];
+                }
+            }
+            a["min"]=Arr{lo[0],lo[1],lo[2]};a["max"]=Arr{hi[0],hi[1],hi[2]};
+            targets.append(Obj{{"POSITION",store(a,out)}});
+        }
+        if(targets.isEmpty())p.remove("targets");else p["targets"]=targets;
+        return p;
     }
     void images(){
         Arr output;
@@ -157,24 +199,140 @@ struct Builder {
         }
         if(!output.isEmpty())root["images"]=output;
     }
+    // Blender puede exportar un segundo esqueleto con mallas de referencia.
+    // Sólo fusionar el sufijo si toda la jerarquía tiene un equivalente y
+    // el modelo principal sólo contiene una pose de reposo.
+    bool bindMotion(){
+        auto nodes=root["nodes"].toArray(),skins=root["skins"].toArray(),meshes=root["meshes"].toArray();
+        auto scenes=root["scenes"].toArray(),clips=root["animations"].toArray();
+        if(scenes.size()!=1||skins.size()!=2||clips.size()!=2)return false;
+        auto scene=scenes.first().toObject();auto roots=scene["nodes"].toArray();
+        if(roots.size()!=2||clips.at(0)["name"]!="Default")return false;
+        int mainRoot=roots[0].toInt(-1),proxy=roots[1].toInt(-1);
+        if(mainRoot<0||proxy!=nodes.size()-1||mainRoot>=proxy)return false;
+        const auto suffix=QStringLiteral(".001");
+        if(nodes.at(proxy)["name"]!=nodes.at(mainRoot)["name"].toString()+suffix)return false;
+        for(auto k:{"scale","translation","rotation","matrix"})if(nodes.at(mainRoot)[k]!=nodes.at(proxy)[k])return false;
+        auto joints=skins.at(0)["joints"].toArray(),other=skins.at(1)["joints"].toArray();
+        if(joints.isEmpty()||joints.size()!=other.size())return false;
+        QHash<int,int> map{{proxy,mainRoot}};
+        for(int i=0;i<joints.size();i++){
+            int a=joints[i].toInt(-1),b=other[i].toInt(-1);
+            if(a<0||a>=mainRoot||b<=mainRoot||b>=proxy||nodes.at(a)["name"]!=nodes.at(b)["name"])return false;
+            map[b]=a;
+        }
+        int firstMesh=meshes.size();
+        for(int i=mainRoot+1;i<proxy;i++){
+            if(map.contains(i))continue;
+            int m=nodes.at(i)["mesh"].toInt(-1);
+            if(m<0||m>=meshes.size()||nodes.at(i)["skin"]!=1)return false;
+            firstMesh=std::min(firstMesh,m);
+            for(int j=0;j<mainRoot;j++){
+                int dest=nodes.at(j)["mesh"].toInt(-1);
+                if(dest<0||nodes.at(j)["skin"]!=0||nodes.at(i)["name"]!=nodes.at(j)["name"].toString()+suffix)continue;
+                if(meshes.at(m)["extras"]["targetNames"]!=meshes.at(dest)["extras"]["targetNames"])return false;
+                map[i]=j;break;
+            }
+            if(!map.contains(i))return false;
+        }
+        if(firstMesh==meshes.size())return false;
+        for(int i=0;i<=mainRoot;i++){
+            if(nodes.at(i)["mesh"].toInt(-1)>=firstMesh||nodes.at(i)["skin"]==1)return false;
+            for(auto child:nodes.at(i)["children"].toArray())if(child.toInt()>mainRoot)return false;
+        }
+        for(auto j:other){
+            Arr children;
+            for(auto c:nodes.at(j.toInt())["children"].toArray())children.append(map.value(c.toInt(),-1));
+            if(children!=nodes.at(map.value(j.toInt()))["children"].toArray())return false;
+        }
+        for(QJsonValue s:clips.at(0)["samplers"].toArray())if(oldAccess.at(s["input"].toInt(-1))["count"].toInt()>2)return false;
+        auto motion=clips.at(1).toObject();Arr channels;
+        for(auto c:motion["channels"].toArray()){
+            auto channel=c.toObject(),target=channel["target"].toObject();
+            int dest=map.value(target["node"].toInt(-1),-1);if(dest<0)return false;
+            target["node"]=dest;channel["target"]=target;channels.append(channel);
+        }
+        motion["channels"]=channels;scene["nodes"]=Arr{mainRoot};
+        while(nodes.size()>mainRoot+1)nodes.removeLast();
+        while(meshes.size()>firstMesh)meshes.removeLast();
+        root["nodes"]=nodes;root["meshes"]=meshes;root["scenes"]=Arr{scene};
+        root["skins"]=Arr{skins.first()};root["animations"]=Arr{motion};
+        return true;
+    }
+    using Shapes=QHash<int,QList<int>>;
+    Shapes facialShapes(){
+        auto meshes=root["meshes"].toArray(),nodes=root["nodes"].toArray();
+        QHash<int,QVector<float>> scores;
+        for(int m=0;m<meshes.size();m++){
+            auto prim=meshes.at(m)["primitives"].toArray();require(!prim.isEmpty());
+            int count=prim.at(0)["targets"].toArray().size();
+            if(count)scores[m].resize(count);
+        }
+        auto initial=[&](int mesh,Arr weights){
+            if(weights.isEmpty())return;
+            auto &score=scores[mesh];require(score.size()==weights.size());
+            for(int i=0;i<score.size();i++)if(weights[i].toDouble()!=0)score[i]=1e6f;
+        };
+        for(int m:scores.keys())initial(m,meshes.at(m)["weights"].toArray());
+        for(QJsonValue node:nodes)initial(node["mesh"].toInt(-1),node["weights"].toArray());
+        for(QJsonValue clip:root["animations"].toArray())for(QJsonValue channel:clip["channels"].toArray()){
+            auto target=channel["target"].toObject();if(target["path"]!="weights")continue;
+            int mesh=nodes.at(target["node"].toInt(-1))["mesh"].toInt(-1);
+            auto &score=scores[mesh];require(!score.empty());
+            auto sampler=clip["samplers"].toArray().at(channel["sampler"].toInt(-1));
+            int id=sampler["output"].toInt(-1);
+            require(oldAccess.at(id)["componentType"]==5126&&oldAccess.at(id)["type"]=="SCALAR");
+            auto data=unpack(id);require(data.size()%(4*score.size())==0);
+            auto values=reinterpret_cast<const float*>(data.constData());
+            for(int i=0;i<data.size()/4;i++){
+                auto &peak=score[i%score.size()];peak=std::max(peak,std::abs(values[i]));
+            }
+        }
+        Shapes selected;
+        for(int m:scores.keys()){
+            const auto &score=scores[m];auto &ids=selected[m];
+            for(int i=0;i<score.size();i++)if(score[i]>0)ids.append(i);
+            std::stable_sort(ids.begin(),ids.end(),[&](int a,int b){return score[a]>score[b];});
+            if(ids.size()>8)ids.resize(8);
+            std::sort(ids.begin(),ids.end());
+        }
+        return selected;
+    }
+    static Arr subset(Arr values,const QList<int> &ids){
+        Arr out;for(int id:ids)out.append(values.at(id));return out;
+    }
+    void clips(const Shapes &selected){
+        auto nodes=root["nodes"].toArray(),meshes=root["meshes"].toArray();Arr animations;
+        for(auto v:root["animations"].toArray()){
+            auto anim=v.toObject();Arr samplers,channels;
+            for(auto c:anim["channels"].toArray()){
+                auto channel=c.toObject(),target=channel["target"].toObject();
+                auto s=anim["samplers"].toArray().at(channel["sampler"].toInt(-1)).toObject();
+                int output=s["output"].toInt(-1);
+                if(target["path"]=="weights"){
+                    int m=nodes.at(target["node"].toInt(-1))["mesh"].toInt(-1);
+                    auto ids=selected.value(m);if(ids.isEmpty())continue;
+                    int width=meshes.at(m)["primitives"].toArray().at(0)["targets"].toArray().size();
+                    auto src=unpack(output);QByteArray data;
+                    for(int i=0;i<src.size();i+=4*width)for(int id:ids)data.append(src.constData()+i+4*id,4);
+                    auto a=oldAccess.at(output).toObject();a.remove("min");a.remove("max");
+                    s["output"]=store(a,data);
+                }else s["output"]=retain(output);
+                s["input"]=retain(s["input"].toInt(-1));channel["sampler"]=samplers.size();
+                samplers.append(s);channels.append(channel);
+            }
+            if(channels.isEmpty())continue;
+            anim["samplers"]=samplers;anim["channels"]=channels;animations.append(anim);
+        }
+        if(animations.isEmpty())root.remove("animations");else root["animations"]=animations;
+    }
     void build(const QString &dest){
         require(root["buffers"].toArray().size()==1&&!root["buffers"].toArray().first().toObject().contains("uri"));
         for(auto e:root["extensionsUsed"].toArray())
             require(!e.toString().startsWith("EXT_mesh")&&e!="KHR_draco_mesh_compression"&&e!="KHR_animation_pointer");
-        for(auto v:root["nodes"].toArray())for(auto w:v.toObject()["weights"].toArray())require(w.toDouble()==0,"Pesos faciales activos");
-        Arr animations,skins,meshes;
-        for(auto v:root["animations"].toArray()){
-            auto anim=v.toObject();
-            for(auto c:anim["channels"].toArray())
-                require(c.toObject().value("target")["path"]!="weights","Este personaje usa animación facial; se conserva el original");
-            Arr samplers;
-            for(auto t:anim["samplers"].toArray()){
-                auto s=t.toObject();
-                for(auto key:{"input","output"})s[key]=retain(s[key].toInt(-1));
-                samplers.append(s);
-            }
-            anim["samplers"]=samplers;animations.append(anim);
-        }
+        bool linked=bindMotion();
+        auto selected=facialShapes();clips(selected);
+        Arr skins,meshes;
         for(auto v:root["skins"].toArray()){
             auto skin=v.toObject();
             if(skin.contains("inverseBindMatrices"))skin["inverseBindMatrices"]=retain(skin["inverseBindMatrices"].toInt(-1));
@@ -182,21 +340,29 @@ struct Builder {
         }
         for(auto v:root["meshes"].toArray()){
             auto mesh=v.toObject();
-            for(auto w:mesh["weights"].toArray())require(w.toDouble()==0,"Pesos faciales activos");
-            mesh.remove("weights");
-            auto extra=mesh["extras"].toObject();extra.remove("targetNames");
+            auto ids=selected.value(meshes.size());
+            if(ids.empty())mesh.remove("weights");
+            else if(mesh.contains("weights"))mesh["weights"]=subset(mesh["weights"].toArray(),ids);
+            auto extra=mesh["extras"].toObject();
+            if(ids.empty())extra.remove("targetNames");
+            else if(extra.contains("targetNames"))extra["targetNames"]=subset(extra["targetNames"].toArray(),ids);
             if(extra.isEmpty())mesh.remove("extras");else mesh["extras"]=extra;
             Arr list;
-            for(auto t:mesh["primitives"].toArray())list.append(primitive(t.toObject()));
+            for(auto t:mesh["primitives"].toArray())list.append(primitive(t.toObject(),ids));
             mesh["primitives"]=list;meshes.append(mesh);
         }
         Arr nodes;
-        for(auto v:root["nodes"].toArray()){auto node=v.toObject();node.remove("weights");nodes.append(node);}
+        for(auto v:root["nodes"].toArray()){
+            auto node=v.toObject();auto ids=selected.value(node["mesh"].toInt(-1));
+            if(ids.empty())node.remove("weights");
+            else if(node.contains("weights"))node["weights"]=subset(node["weights"].toArray(),ids);
+            nodes.append(node);
+        }
+        if(linked)qInfo()<<"Movimiento vinculado al personaje";
         root["nodes"]=nodes;
         require(kept>0);
         images();
         root["meshes"]=meshes;root["skins"]=skins;
-        if(!animations.isEmpty())root["animations"]=animations;
         root["bufferViews"]=views;root["accessors"]=access;root["buffers"]=Arr{Obj{{"byteLength",bin.size()}}};
         auto info=root["asset"].toObject();info["generator"]="Glados16 LOD1";root["asset"]=info;
         auto json=QJsonDocument(root).toJson(QJsonDocument::Compact);
@@ -220,7 +386,7 @@ bool largeCharacter(const QString &path){
 QString characterCache(const QString &path){
     QFileInfo f(path);
     auto key=path.toUtf8()+'\0'+QByteArray::number(f.size())+':'+QByteArray::number(f.lastModified().toMSecsSinceEpoch());
-    auto dir=QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)+"/glados/characters-v1/";
+    auto dir=QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation)+"/glados/characters-v2/";
     return dir+QCryptographicHash::hash(key,QCryptographicHash::Sha256).toHex()+".glb";
 }
 int prepareCharacter(const QString &path){
