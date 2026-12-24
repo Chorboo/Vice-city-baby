@@ -206,6 +206,25 @@ ScrollView {
                     BarButton {text:"Modelar colisión";symbol:"cube";lit:colliderEdit;onClicked:colliderEdit=!colliderEdit}
                 }
                 RowLayout {
+                    BarButton {
+                        text:"Poner Box Collider";symbol:"cube";lit:(colData(obj)?.forma||"")=="caja"
+                        onClicked:{
+                            win.collision("activa",true)
+                            win.collision("solido",true)
+                            win.collision("forma","caja")
+                            if(colData(obj)?.ancho===undefined&&colData(obj)?.alto===undefined&&colData(obj)?.fondo===undefined)
+                                win.collisionDimensions(obj.ancho||1,obj.alto||1,obj.fondo||1)
+                            win.colliderEdit=true
+                            win.frameObject()
+                            win.status="Box collider: ajusta tamaño, desplazamiento y giro en el Inspector"
+                        }
+                    }
+                    BarButton {
+                        text:"Quitar collider";flat:true
+                        onClicked:{win.collision("activa",false);win.status="Colisión desactivada en este objeto"}
+                    }
+                }
+                RowLayout {
                     Label{text:"Forma";Layout.fillWidth:true;color:"#9fadc4"}
                     BarButton {
                         property var shapes:["caja","esfera","cilindro","cono","malla"]

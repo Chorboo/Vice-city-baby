@@ -36,4 +36,24 @@ Node {
             lighting:DefaultMaterial.NoLighting
         }
     }
+
+    // Manijas visuales para moldear el tamaño (ejes X/Y/Z).
+    Node {
+        visible:root.colliderSelected&&!playing
+        Model {
+            source:"#Cube";position:Qt.vector3d(root.shown.w*50,0,0)
+            scale:Qt.vector3d(.08,.08,.08)
+            materials:DefaultMaterial{diffuseColor:"#ff899c";lighting:DefaultMaterial.NoLighting}
+        }
+        Model {
+            source:"#Cube";position:Qt.vector3d(0,root.shown.h*50,0)
+            scale:Qt.vector3d(.08,.08,.08)
+            materials:DefaultMaterial{diffuseColor:"#70dfaf";lighting:DefaultMaterial.NoLighting}
+        }
+        Model {
+            source:"#Cube";position:Qt.vector3d(0,0,root.shown.d*50)
+            scale:Qt.vector3d(.08,.08,.08)
+            materials:DefaultMaterial{diffuseColor:"#81afff";lighting:DefaultMaterial.NoLighting}
+        }
+    }
 }
