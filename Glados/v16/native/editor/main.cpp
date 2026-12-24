@@ -173,11 +173,7 @@ public:
     Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *scene,float w,float h,float d){
         static QHash<QString,QQuick3DGeometry*> cache;
         auto key=QString::number(w, 'g', 4)+','+QString::number(h, 'g', 4)+','+QString::number(d, 'g', 4);
-        if(cache.contains(key)){
-            auto g=cache.value(key);
-            if(scene&&g->parentItem()!=scene)g->setParentItem(scene);
-            return g;
-        }
+        if(cache.contains(key))return cache.value(key);
         float x=w*50,y=h*50,z=d*50;
         float v[24][3]={
             {-x,-y,-z},{x,-y,-z},{x,y,-z},{-x,y,-z},
@@ -560,7 +556,7 @@ public:
                     }
                     int count=(mesh.size()/9+63)/64*64;
                     auto dst=ok&&count?mallaIni(id,count):nullptr;
-                    if(!dst){emit notice("Colisión de malla no disponible: "+o["nombre"].toString());stop();return false;}
+                    if(!dst){emit notice("Colisión de malla no disponible: "+o["nombre"].toString());continue;}
                     std::copy(mesh.begin(),mesh.end(),dst);
                     for(int j=mesh.size();j<count*9;j++)dst[j]=dst[j-9];
                     mallaFin(id);

@@ -77,7 +77,22 @@ ApplicationWindow {
         if(c)return c.activa!==false&&(c.solido??o.solido??true)&&!c.trigger
         return !!o.solido
     }
-    function colliderBox(o){
+    property var partCache:({})
+    function meshBox(name){
+        if(!name||partCache[name])return partCache[name]||null
+        let count=motor.part(name,-1).count
+        if(!count||count>1500)return null
+        let lo=[1e9,1e9,1e9],hi=[-1e9,-1e9,-1e9]
+        for(let i=0;i<count;i++){
+            let p=motor.part(name,i)
+            for(let k=0;k<3;k++){lo[k]=Math.min(lo[k],p[k]);hi[k]=Math.max(hi[k],p[k])}
+        }
+        let box={w:hi[0]-lo[0],h:hi[1]-lo[1],d:hi[2]-lo[2],
+                 cx:(hi[0]+lo[0])/2,cy:(hi[1]+lo[1])/2,cz:(hi[2]+lo[2])/2}
+        partCache=Object.assign({},partCache,{[name]:box})
+        return box
++    }
++    function colliderBox(o){
         let c=colData(o)||{}
         let legacy=o?.colision==="malla"&&!c.ancho
         return {w:legacy?0.001:c.ancho??o.ancho??1,h:legacy?0.001:c.alto??o.alto??1,d:legacy?0.001:c.fondo??o.fondo??1,
@@ -1024,7 +1039,14 @@ ApplicationWindow {
                 console.log("Cambio de personaje correcto:",actors.length,"actores")
                 run()
             }
-            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));frameObject()}
+            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));frameObject();distance=Math.max(distance,14)}
+            if(Qt.application.arguments.includes("--verify")){
+                const hits=nodes.count
+                run()
+                console.log("Verificación de mapa",hits,"objetos","colisiones",motor.collisionState().length,"suelo",focusPoint.y)
+                if(motor.collisionState().length<100){Qt.exit(21);return}
+                run()
+            }
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}
