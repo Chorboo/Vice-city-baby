@@ -18,11 +18,13 @@ def run(exe, *args, mode='--test', **env):
                             stderr=subprocess.PIPE, text=True, timeout=25)
     print(result.stderr)
     assert result.returncode == 0, result.returncode
+    assert 'Failed to load' not in result.stderr
     assert 'Vulkan:' in result.stderr
-    if mode == '--ui-test':
+    if mode == '--ui-test' and '--panels' in args:
         assert 'Paneles comprobados 4' in result.stderr
     for msg in ('Failed to load', 'ReferenceError', 'TypeError', 'Cannot assign', 'Shader baking failed'):
         assert msg not in result.stderr
+    return result.stderr
 
 
 with tempfile.TemporaryDirectory() as tmp:
@@ -34,6 +36,19 @@ with tempfile.TemporaryDirectory() as tmp:
     assert len(scene['objetos']) == 4 and scene['fsrNativo']
     run(editor, '--panels', folder / 'escena.json', mode='--ui-test', GLADOS_CAPTURE=str(folder / 'editor.png'))
     assert scene == json.loads((folder / 'escena.json').read_text())
+
+    # Roles de actores y cambio de personaje controlado.
+    cast = json.loads((folder / 'escena.json').read_text())
+    heavy = dict(cast['objetos'][-1], nombre='Camila', tipo='jugador', modelo='prueba.glb', pieza=-1, solido=False)
+    cast['objetos'] = [heavy,
+                       dict(heavy, uid='enemy', nombre='Enemigo', tipo='enemigo', comportamiento='enemigo', x=2, solido=False),
+                       dict(heavy, uid='npc', nombre='NPC', tipo='npc', x=-2, solido=False),
+                       dict(heavy, uid='cam', nombre='Cámara', tipo='camara', x=0, y=2, z=8, solido=False)]
+    actors = folder / 'actores.json'
+    actors.write_text(json.dumps(cast))
+    log = run(editor, '--inspect', '--play', actors, mode='--ui-test',
+              GLADOS_CAPTURE=str(folder / 'actores.png'))
+    assert 'Cambio de personaje correcto: 3 actores' in log
     assert set(p.name for p in game.iterdir()) == {'proyecto.json', 'Juego', 'native'}
     run(game / 'Juego')
 

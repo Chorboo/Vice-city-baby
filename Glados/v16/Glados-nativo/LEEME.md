@@ -28,8 +28,27 @@ requiere las mismas bibliotecas de sistema que el editor.
 5. **F5** inicia o termina la prueba. WASD mueve, espacio salta, Mayús corre,
    E abre mensajes cercanos y Esc pausa. SDL3 usa el primer mando disponible.
    Cambia las acciones en **Editar → Teclado y mando** o **Acciones del objeto**.
-6. **Archivo → Exportar juego Linux** crea `Juego-Glados/Juego` en el destino.
+   En **Juego**, `Tab` cambia entre los personajes jugador, enemigo y NPC.
+   La barra superior muestra quién tienes bajo control.
+6. Se incluye **meshoptimizer** (licencia MIT en `native/MESHOPTIMIZER-LICENSE`).
+7. **Archivo → Exportar juego Linux** crea `Juego-Glados/Juego` en el destino.
    Copia toda la carpeta para distribuirlo. No sobrescribe una carpeta existente.
+
+## Personajes y modelos grandes
+
+En **Crear** hay jugadores, enemigos y NPCs. Selecciona un objeto y usa
+**Inspector → Personaje y acciones → Asignar modelo** para elegir un GLB u
+otro formato compatible. El modelo se copia a `modelos/` dentro del proyecto.
+Puedes cambiar el rol con **Jugador**, **Enemigo** o **NPC**, y activar
+**Comportamiento → enemigo** para que persiga al personaje controlado.
+
+Los GLB de personaje mayores de 96 MiB con esqueleto y sin animación facial
+se reducen automáticamente: se genera una copia ligera en la caché del
+sistema, sin tocar el archivo original. Se conservan los huesos, la animación
+y las texturas hasta 1024 px. Si el personaje usa deformaciones faciales o
+un formato no compatible, el editor mantiene el original y avisa en el
+inspector. La primera preparación tarda unos segundos y se reutiliza al
+reabrir el proyecto. Al exportar, la copia ligera se incluye en el juego.
 
 ## Espacio de trabajo
 
