@@ -368,7 +368,7 @@ ApplicationWindow {
         clearEditor();selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
         if(!soloJuego){
             let first=items.find(o=>o.modelo&&o.pieza>=0)
-            if(first){
+            if(first&&!colliderEdit){
                 let group=items.filter(o=>o.modelo===first.modelo)
                 let min=Math.min(...group.map(o=>o.y-o.alto/2))
                 let tops=group.map(o=>o.y+o.alto/2).sort((a,b)=>a-b)
@@ -763,7 +763,6 @@ ApplicationWindow {
                             ColliderView {
                                 spec:entity.spec;index:entity.index
                                 visible:!!entity.layerOn&&!!collisionHas(entity.spec)&&((colliderEdit&&page===0)||(playing&&collisions))
-                                onHandleDrag:(axis,delta,push)=>{if(selection.includes(index))win.collisionDrag(axis,delta,push)}
                             }
                             property var audioPlayer:null
                             function syncAudio(contact=false){
@@ -1024,7 +1023,7 @@ ApplicationWindow {
                 console.log("Cambio de personaje correcto:",actors.length,"actores")
                 run()
             }
-            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=0}
+            if(Qt.application.arguments.includes("--colliders")){colliderEdit=true;selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));frameObject()}
             if(Qt.application.arguments.includes("--frame")){frameObject();focusPoint.y+=.9;yaw=8;pitch=-5}
             if(Qt.application.arguments.includes("--small")){win.width=960;win.height=600;command("Render")}
             if(Qt.application.arguments.includes("--menu"))toolbar.openGroup(toolbar,"Ventana")}

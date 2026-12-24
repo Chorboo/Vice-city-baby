@@ -170,6 +170,39 @@ public:
         }
         return out;
     }
+    Q_INVOKABLE QQuick3DGeometry *wireBox(QQuick3DObject *scene,float w,float h,float d){
+        static QHash<QString,QQuick3DGeometry*> cache;
+        auto key=QString::number(w, 'g', 4)+','+QString::number(h, 'g', 4)+','+QString::number(d, 'g', 4);
+        if(cache.contains(key)){
+            auto g=cache.value(key);
+            if(scene&&g->parentItem()!=scene)g->setParentItem(scene);
+            return g;
+        }
+        float x=w*50,y=h*50,z=d*50;
+        float v[24][3]={
+            {-x,-y,-z},{x,-y,-z},{x,y,-z},{-x,y,-z},
+            {-x,-y,z},{x,-y,z},{x,y,z},{-x,y,z}
+        };
+        static const int e[12][2]={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        QByteArray verts,inds;
+        for(auto &edge:e){
+            int start=verts.size()/12;
+            for(int k=0;k<2;k++)verts.append(reinterpret_cast<const char*>(v[edge[k]]),12);
+            int i=qToLittleEndian(start),j=qToLittleEndian(start+1);
+            inds.append(reinterpret_cast<const char*>(&i),4);
+            inds.append(reinterpret_cast<const char*>(&j),4);
+        }
+        auto g=new QQuick3DGeometry(scene);
+        QQmlEngine::setObjectOwnership(g,QQmlEngine::CppOwnership);
+        using A=QQuick3DGeometry::Attribute;
+        g->setPrimitiveType(QQuick3DGeometry::PrimitiveType::Lines);
+        g->setBounds(QVector3D(-x,-y,-z),QVector3D(x,y,z));g->setStride(12);
+        g->addAttribute(A::PositionSemantic,0,A::F32Type);
+        g->addAttribute(A::IndexSemantic,0,A::U32Type);
+        g->setVertexData(verts);g->setIndexData(inds);
+        if(cache.size()>128)qDeleteAll(cache),cache.clear();
+        cache.insert(key,g);return g;
+    }
     Q_INVOKABLE QString pickModel(QString currentFile){
         auto base=current.isEmpty()?QString():QFileInfo(current).absolutePath();
         return QFileDialog::getOpenFileName(nullptr,"Elegir modelo del personaje",base,
