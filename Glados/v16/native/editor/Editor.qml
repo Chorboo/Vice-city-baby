@@ -907,7 +907,7 @@ ApplicationWindow {
                         if(playing||m.button!==Qt.LeftButton||tool===0||page!==0)return
                         let node=view.pick(m.x,m.y).objectHit
                         while(node&&node.objectIndex===undefined)node=node.parent
-                        win.select(node?node.objectIndex:-1,m.modifiers&Qt.ControlModifier)
+                        win.select(node?node.objectIndex:-1,!!(m.modifiers&(Qt.ShiftModifier|Qt.ControlModifier)))
                     }
                     onWheel:e=>{if(!playing)distance=Math.min(3000,Math.max(.4,distance*Math.exp(-e.angleDelta.y*.001)))}
                 }

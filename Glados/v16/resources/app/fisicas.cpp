@@ -84,9 +84,15 @@ static bool solapa(float x, float y, float z, float w, float h, float d, const C
         r = (dx*dx)/(o.w*o.w/4*cy*cy + 1e-4f) + (dz*dz)/(o.d*o.d/4*cy*cy + 1e-4f);
         return r < 1.0f;
     }
-    return x + w/2 > o.x - o.w/2 && x - w/2 < o.x + o.w/2 &&
+    // Box colliders are local to the object.  The old implementation treated
+    // every rotated box as a world-aligned box, filling doors and corridors
+    // with an oversized invisible wall.  Test the player's AABB in the
+    // collider's local X/Z plane (the usual Unity BoxCollider case).
+    float cs=__builtin_cosf(o.ry), sn=__builtin_sinf(o.ry);
+    float lx=dx*cs+dz*sn, lz=-dx*sn+dz*cs;
+    return __builtin_fabsf(lx) < (o.w+w)/2 &&
         y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2 &&
-        z + d/2 > o.z - o.d/2 && z - d/2 < o.z + o.d/2;
+        __builtin_fabsf(lz) < (o.d+d)/2;
 }
 
 EXPORTAR int crear() {
@@ -322,8 +328,22 @@ static void moverPersonaje(int eje, float v, float dt) {
         if (!solapa(px, py + ALTO/2, pz, 2*R, ALTO, 2*R, o) || o.trigger) continue;
         float cima = o.y + o.h/2;
         if (suelo && !o.dinamico && cima - py <= ESCALON) { py = cima; continue; }
-        float centro = eje == 0 ? o.x : o.z, tam = eje == 0 ? o.w : o.d;
-        p = centro - (v > 0 ? 1 : -1) * (tam/2 + R);
+        float sn=__builtin_sinf(o.ry), cs=__builtin_cosf(o.ry);
+        if (__builtin_fabsf(sn)>0.001f) {
+            // Separate against the nearest face in collider-local space,
+            // instead of pushing to the world AABB (which sealed openings).
+            float lx=(px-o.x)*cs+(pz-o.z)*sn;
+            float lz=-(px-o.x)*sn+(pz-o.z)*cs;
+            float pxn=o.w/2+R-__builtin_fabsf(lx);
+            float pzn=o.d/2+R-__builtin_fabsf(lz);
+            if(pxn<pzn) lx=(lx>=0?1:-1)*(o.w/2+R);
+            else lz=(lz>=0?1:-1)*(o.d/2+R);
+            px=o.x+lx*cs-lz*sn;
+            pz=o.z+lx*sn+lz*cs;
+        } else {
+            float centro = eje == 0 ? o.x : o.z, tam = eje == 0 ? o.w : o.d;
+            p = centro - (v > 0 ? 1 : -1) * (tam/2 + R);
+        }
         if (o.dinamico) (eje == 0 ? o.vx : o.vz) = v / o.masa;  // empujar
     }
 }
