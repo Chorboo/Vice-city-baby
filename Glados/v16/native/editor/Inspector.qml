@@ -296,16 +296,44 @@ ScrollView {
                 title:"Material";symbol:"material"
                 Field {caption:"Color base";field:obj?.pieza>=0?"colorNativo":"color";numeric:false;swatch:true
                     fallback:obj?.pieza>=0?String(nodes.objectAt(selected)?.part?.color||obj?.color||"#829adc"):"#829adc"}
-                Field {caption:"Metal";field:"metalico"}
-                Field {caption:"Rugosidad";field:"rugosidad";fallback:.65}
+                Field {caption:"Metal";field:"metalico";val.raw:nodes.objectAt(selected)?.surface?.metalness??0}
+                Field {caption:"Rugosidad";field:"rugosidad";val.raw:nodes.objectAt(selected)?.surface?.roughness??.65}
                 Field {caption:"Opacidad";field:"opacidad";fallback:1}
-                Field {caption:"Emisión";field:"emision";numeric:false}
+                Field {caption:"Emisión";field:"emision";numeric:false;swatch:true;fallback:"#000000"}
+                Field {caption:"Intensidad";field:"brilloEmision";fallback:1}
+                BarButton {text:"Proyectar sombras";Layout.fillWidth:true;lit:obj?.sombra!==false;onClicked:setProp("sombra",!lit)}
+            }
+            Section {
+                title:"Superficie PBR";symbol:"layers";expanded:false
+                BarButton {visible:obj?.pieza>=0;text:"Mapas del GLB";Layout.fillWidth:true;lit:obj?.usarPBR!==false;onClicked:setProp("usarPBR",!lit)}
+                Repeater {
+                    model:[["Color","imagenNativa"],["Normales","mapaNormal"],["ORM","mapaORM"],["Emisión","mapaEmision"]]
+                    RowLayout {
+                        id:maps
+                        required property var modelData
+                        property string key:modelData[1]
+                        property string path:obj?.[key]||""
+                        Layout.fillWidth:true
+                        Label {text:maps.modelData[0];Layout.preferredWidth:80;color:"#abbad0"}
+                        BarButton {Layout.fillWidth:true;text:maps.path?"Sustituir":"Asignar";hint:maps.path||"Elegir textura";onClicked:win.importMap(maps.key)}
+                        BarButton {visible:!!maps.path;symbol:"delete";hint:"Quitar mapa";onClicked:setProp(maps.key,"")}
+                    }
+                }
+                Label {text:"ORM · R: oclusión, G: rugosidad, B: metal";color:"#90a5bf";font.pixelSize:10;wrapMode:Text.Wrap;Layout.fillWidth:true}
+                Field {caption:"Normal";field:"intensidadNormal";fallback:1}
+                Field {caption:"Barniz";field:"barniz"}
+                Field {caption:"Aspereza";field:"rugosidadBarniz";fallback:.16}
+                Field {caption:"Transmisión";field:"transmision"}
+                Field {caption:"Refracción";field:"ior";fallback:1.5}
             }
             Section {
                 title:"Iluminación";symbol:"sun"
                 Field {caption:"Intensidad";field:"luz"}
                 Field {caption:"Color de luz";field:"colorLuz";numeric:false;swatch:true;fallback:"#ffdfaa"}
-                Field {caption:"Sombras";field:"sombra";numeric:false}
+                Field {caption:"Alcance (m)";field:"alcanceLuz";visible:obj?.luz>0}
+                Flag {text:"Foco dirigido";field:"foco";visible:obj?.luz>0}
+                Field {caption:"Cono (°)";field:"conoLuz";fallback:55;visible:obj?.luz>0&&!!obj?.foco}
+                Flag {text:"Sombras de la luz";field:"sombraLuz";visible:obj?.luz>0}
             }
             Section {
                 title:"Visibilidad y datos";symbol:"layers"

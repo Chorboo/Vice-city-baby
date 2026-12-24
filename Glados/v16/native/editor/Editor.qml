@@ -225,7 +225,6 @@ ApplicationWindow {
     property var playerObject: items.find(o=>o.tipo==="jugador")
     onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
     onSelectedChanged:{boxDraft=null;colliderEdit=false;extra=[];if(selected>=0)side=0}
-    onPlayingChanged:{colliderEdit=false;page=playing?1:0}
     function select(i,ctrl){
         if(locked||ctrl&&i<0)return
         let keep=selection.slice()
@@ -404,6 +403,11 @@ ApplicationWindow {
         remember()
         const copy=items.slice()
         copy[selected]=Object.assign({},obj,{[k]:v})
+        if((k==="metalico"||k==="rugosidad")&&obj.pieza>=0){
+            const mat=nodes.objectAt(selected)?.surface
+            if(mat?.legacy)Object.assign(copy[selected],{metalico:mat.metalness,rugosidad:mat.roughness,[k]:v})
+            copy[selected].pbrEditado=true
+        }
         if(["x","y","z"].includes(k)){
             let parents=new Set([obj.uid])
             for(let n=0;n<items.length;n++){
@@ -757,11 +761,11 @@ ApplicationWindow {
                                 groundHorizonColor:skyHorizonColor
                                 groundBottomColor:win.look===4?"#100e21":"#414052"
                                 sunColor:win.sunlight[win.look];sunEnergy:win.look===4?0:3
-                                sunLatitude:Math.max(0,Math.min(90,project.vista?.elevacion??[48,48,55,14,32][win.look]))
+                                sunLatitude:win.sunAngle
                                 sunLongitude:project.vista?.azimut??-34
                             }
                         }
-                        probeExposure:Math.max(0,project.vista?.ambiente??[.6,.47,.68,.52,.4][win.look])
+                        probeExposure:win.ambientPower
                         probeOrientation:Qt.vector3d(0,project.vista?.giroHDR??0,0)
                         specularAAEnabled:quality>=2
                         ditheringEnabled:win.effects&&quality>0
@@ -794,7 +798,7 @@ ApplicationWindow {
                             wireframeEnabled:shade===1&&page===0
                             materialOverride:page!==0?DebugSettings.None:[DebugSettings.None,DebugSettings.None,DebugSettings.BaseColor,DebugSettings.Normals,DebugSettings.Metalness,DebugSettings.Roughness][shade]
                         }
-                        backgroundMode:win.useProbe&&(project.vista?.mostrarCielo??(win.look>=2||!!project.entornoHDR))?SceneEnvironment.SkyBox:SceneEnvironment.Color
+                        backgroundMode:win.useProbe&&win.skyVisible?SceneEnvironment.SkyBox:SceneEnvironment.Color
                         clearColor:project.vista?.fondo||"#232b39"
                         antialiasingMode:quality===0||quality===3?SceneEnvironment.NoAA:SceneEnvironment.MSAA
                         antialiasingQuality:quality===1?SceneEnvironment.Medium:SceneEnvironment.High
@@ -822,13 +826,15 @@ ApplicationWindow {
                         }
                     }
                     DirectionalLight {
-                        eulerRotation:Qt.vector3d(-Math.max(0,Math.min(90,project.vista?.elevacion??[48,48,55,14,32][win.look])),project.vista?.azimut??-34,0)
+                        eulerRotation:Qt.vector3d(-win.sunAngle,project.vista?.azimut??-34,0)
                         color:win.sunlight[win.look]
-                        brightness:lights?(project.solNativo??[1.5,1.25,1.7,1.35,.46][win.look]):0
+                        brightness:lights?win.sunPower:0
                         ambientColor:!lights?"white":win.useProbe?"#171a22":"#656c7a"
                         castsShadow:lights&&quality>0&&project.vista?.sombras!==false
                         shadowMapFar:Math.max(5,Math.min(1000,project.vista?.distanciaSombras??120))*100
                         lockShadowmapTexels:true
+                        shadowBias:Math.max(0,project.vista?.sesgoSombra??12)
+                        pcfFactor:Math.max(.1,project.vista?.suavidadSombra??2)
                         csmNumSplits:quality>=2&&project.vista?.cascadas!==false?1:0
                         csmSplit1:.18;csmBlendRatio:.1
                         softShadowQuality:quality>=2?Light.PCF8:Light.PCF4
@@ -879,7 +885,27 @@ ApplicationWindow {
                             }
                             Loader3D {
                                 active:entity.spec.luz>0&&lights
-                                sourceComponent:Component {PointLight{brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"}}
+                                sourceComponent:entity.spec.foco?spot:bulb
+                                Component {
+                                    id:bulb
+                                    PointLight {
+                                        brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"
+                                        quadraticFade:entity.spec.alcanceLuz>0?16/Math.pow(entity.spec.alcanceLuz,2):1
+                                        castsShadow:!!entity.spec.sombraLuz&&quality>0
+                                        shadowMapFar:(entity.spec.alcanceLuz||20)*100
+                                    }
+                                }
+                                Component {
+                                    id:spot
+                                    SpotLight {
+                                        brightness:entity.spec.luz;color:entity.spec.colorLuz||"#ffdfaa"
+                                        quadraticFade:entity.spec.alcanceLuz>0?16/Math.pow(entity.spec.alcanceLuz,2):1
+                                        coneAngle:Math.max(1,Math.min(175,entity.spec.conoLuz??55))
+                                        innerConeAngle:coneAngle*.65
+                                        castsShadow:!!entity.spec.sombraLuz&&quality>0
+                                        shadowMapFar:(entity.spec.alcanceLuz||20)*100
+                                    }
+                                }
                             }
                             Loader3D {
                                 active:!!entity.spec.rotulo
@@ -1057,6 +1083,11 @@ ApplicationWindow {
         ColumnLayout {
             anchors.fill:parent
             Label {text:gpu;Layout.fillWidth:true;wrapMode:Text.Wrap;color:"#91ced5"}
+            RowLayout {
+                Layout.fillWidth:true
+                Label {text:"Iluminación";Layout.fillWidth:true}
+                ComboBox {Layout.preferredHeight:26;model:win.looks;currentIndex:win.look;onActivated:setting("perfilLuz",currentIndex)}
+            }
             Label {text:"Antialiasing y sombras"}
             ComboBox {Layout.preferredHeight:26;Layout.fillWidth:true;model:["Bajo · sin sombras","Medio · MSAA 2×","Alto · MSAA 4× + AO","Temporal · TAA + AO"];currentIndex:quality;onActivated:setting("calidadNativa",currentIndex)}
             Label {text:"Resolución interna   "+Math.round(factor*100)+" %"}

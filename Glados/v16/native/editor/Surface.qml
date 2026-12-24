@@ -35,5 +35,8 @@ PrincipledMaterial {
               imported&&data3d?.alphaMode==="BLEND"?PrincipledMaterial.Blend:PrincipledMaterial.Default
     alphaCutoff:data3d?.cutoff??.5
     emissiveMap:win.textureFor(spec.mapaEmision?motor.url(spec.mapaEmision):imported?data3d?.emissionMap:null)
-    emissiveFactor:emission.times(win.emissionGain).plus(win.editing&&win.selection.includes(ownerNode.index)?Qt.vector3d(.08,.15,.25):Qt.vector3d(0,0,0))
+    // Comprimir los picos antes del bloom sin recortar cada canal por separado.
+    readonly property real peak:Math.max(emission.x,emission.y,emission.z)*win.emissionGain
+    readonly property real gain:win.emissionGain/(win.look===0?1:1+Math.max(0,peak-1)*.25)
+    emissiveFactor:emission.times(gain).plus(win.editing&&win.selection.includes(ownerNode.index)?Qt.vector3d(.08,.15,.25):Qt.vector3d(0,0,0))
 }
