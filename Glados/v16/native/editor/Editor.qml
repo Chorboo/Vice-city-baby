@@ -234,13 +234,49 @@ ApplicationWindow {
         }
         editCopy(a);selected=a.length-n-1;status=n+" piezas importadas"
     }
+    function scriptComponents(o){
+        if(!o)return []
+        let rows=[]
+        if(isActor(o))rows.push({kind:"control",title:"Control del personaje",path:o.controlJS||""})
+        if(o.comportamientoJS||(o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ)
+            rows.push({kind:"comportamiento",title:"Comportamiento · "+(o.comportamiento||"movimiento"),path:o.comportamientoJS||""})
+        if(o.codigoNativo)rows.push({kind:"inline",title:"Código del objeto",path:""})
+        for(let path of o.scripts||[])if(path!=="scripts/controlador-jugador.js")
+            rows.push({kind:"script",title:path.split("/").pop(),path})
+        return rows
+    }
+    function openComponent(row,external){
+        if(!obj||!editing)return
+        if(codeChanged){page=2;status="Aplica o descarta el código pendiente";return}
+        let path=row.path
+        if(!path){
+            if(row.kind==="inline"&&!external){codePage("");return}
+            if(!file&&!save(false))return
+            path=row.kind==="attach"?motor.attachScript():motor.createScript(row.kind,obj.nombre||"objeto",row.kind==="inline"?obj.codigoNativo:"")
+            if(!path)return
+            const change={}
+            if(["control","comportamiento"].includes(row.kind))change[row.kind+"JS"]=path
+            else{
+                if((obj.scripts||[]).includes(path)){status="Este script ya está vinculado";return}
+                change.scripts=(obj.scripts||[]).concat([path])
+                if(row.kind==="inline")change.codigoNativo=""
+            }
+            const list=items.slice();list[selected]=Object.assign({},obj,change);editCopy(list);refresh()
+            status="Script vinculado · Ctrl+S para guardar el proyecto"
+        }
+        if(external)motor.openCode(path)
+        else codePage(path)
+    }
     function codePage(name){
         if(codeChanged){page=2;status="Aplica o descarta los cambios del código abierto";return}
         if(!name&&!obj){status="Selecciona un objeto o abre un script del proyecto";return}
         scriptUid=name?"":obj.uid;scriptFile=name||"";originalCode=name?motor.text(name):(obj.codigoNativo||"");sourceText.text=originalCode;page=2
     }
     function applyCode(){
-        if(scriptFile){if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return false}}
+        if(scriptFile){
+            if(motor.text(scriptFile)!==originalCode){status="El archivo cambió fuera de Glados. Copia tus cambios y recarga el archivo.";return false}
+            if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return false}
+        }
         else {
             if(!scriptTarget){status="El objeto original ya no existe";return false}
             let a=items.slice()
@@ -285,7 +321,10 @@ ApplicationWindow {
     property string message: ""
     Connections { target: motor; function onNotice(text){win.status=text;console.log(text)} }
     onClosing: close => { if((dirty||codeChanged) && !prueba && !motor.discard())close.accepted=false }
-    onActiveChanged: if(!active){ keys={}; if(playing&&!prueba)paused=true }
+    onActiveChanged: {
+        if(!active){keys={};if(playing&&!prueba)paused=true}
+        else if(scriptFile&&!codeChanged&&editing&&page===2)codePage(scriptFile)
+    }
     function remember(){
         future=[]
         history.push(JSON.stringify(project))
@@ -443,7 +482,7 @@ ApplicationWindow {
     function behaviors(dt){
         if(!interactive.length)return
         for(let state of interactive){
-            const i=state.index,o=items[i],n=nodes.objectAt(i),c=o.comportamiento
+            const i=state.index,o=items[i],n=nodes.objectAt(i)
             if(!n||!n.visible||i===player)continue
             let pos=n.position.times(.01),delta=focusPoint.minus(pos)
             let near=player>=0&&Math.abs(delta.x)<o.ancho/2+.5&&Math.abs(delta.z)<o.fondo/2+.5&&Math.abs(delta.y)<o.alto/2+1.1
@@ -534,7 +573,9 @@ ApplicationWindow {
         onTriggered: {
             let fps=view.renderStats.fps
             if(fps<=0)return
-            adaptive=Math.min(1,Math.max(.6,adaptive+(fps<48?-.08:fps>=58?.04:0)))
+            const goal=Math.max(24,Math.min(240,project.fpsObjetivo??60))
+            const minimum=Math.max(.5,Math.min(1,(project.resolucionMinima??60)/100))
+            adaptive=Math.min(1,Math.max(minimum,adaptive+(fps<goal*.8?-.08:fps>=goal*.96?.04:0)))
         }
     }
     component Tool: BarButton {}
@@ -619,7 +660,8 @@ ApplicationWindow {
                         anchors.fill:parent;anchors.margins:5
                         RowLayout {
                             Label {text:(scriptFile||scriptTarget?.nombre||"Código")+(codeChanged?" *":"");Layout.fillWidth:true;elide:Text.ElideRight}
-                            Tool {text:"Descartar";visible:codeChanged;onClicked:sourceText.text=originalCode}
+                            Tool {text:"VS Code";visible:scriptFile.endsWith(".js");onClicked:if(!codeChanged||applyCode())motor.openCode(scriptFile)}
+                            Tool {text:"Descartar";visible:codeChanged;onClicked:{sourceText.text=originalCode;if(scriptFile)codePage(scriptFile)}}
                             Tool {text:"Aplicar código";onClicked:applyCode()}
                             Tool {text:"Escena";onClicked:page=0}
                         }
@@ -666,7 +708,8 @@ ApplicationWindow {
                         temporalAAEnabled:quality===3
                         temporalAAMode:SceneEnvironment.TAAMotionVector
                         tonemapMode:SceneEnvironment.TonemapModeAces
-                        aoStrength:win.effects&&quality>=2?28:0;aoDistance:200;aoDither:true
+                        aoStrength:win.effects&&quality>=2?Math.max(0,Math.min(100,project.vista?.ao??28)):0
+                        aoDistance:Math.max(1,(project.vista?.radioAO??2)*100);aoDither:true
                     }
                     Model {
                         visible:editing&&page===0&&showGrid;castsShadows:false;receivesShadows:false
@@ -687,7 +730,12 @@ ApplicationWindow {
                     }
                     DirectionalLight {
                         eulerRotation:Qt.vector3d(-48,-34,0);brightness:lights?(project.solNativo??1.5):0;ambientColor:lights?"#656c7a":"white"
-                        castsShadow:quality>0&&project.vista?.sombras!==false;shadowMapFar:12000
+                        castsShadow:lights&&quality>0&&project.vista?.sombras!==false
+                        shadowMapFar:Math.max(5,Math.min(1000,project.vista?.distanciaSombras??120))*100
+                        lockShadowmapTexels:true
+                        csmNumSplits:quality>=2&&project.vista?.cascadas!==false?1:0
+                        csmSplit1:.18;csmBlendRatio:.1
+                        softShadowQuality:quality>=2?Light.PCF8:Light.PCF4
                         shadowMapQuality:quality>1?Light.ShadowMapQualityHigh:Light.ShadowMapQualityMedium
                     }
                     Node {id:meshRoot}
@@ -985,6 +1033,31 @@ ApplicationWindow {
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
         onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
+            if(Qt.application.arguments.includes("--script-components")&&destinoPrueba&&file===destinoPrueba+"/componentes.json"){
+                selected=1
+                openComponent({kind:"control"},false)
+                sourceText.text=sourceText.text.replace("KeyW","KeyI")
+                if(!applyCode()){Qt.exit(51);return}
+                selected=3;setProp("comportamiento","flotar")
+                openComponent({kind:"comportamiento"},false)
+                sourceText.text=sourceText.text.replace("0.5 * Math.sin","1.5 * Math.sin")
+                if(!applyCode()){Qt.exit(52);return}
+                openComponent({kind:"script"},false)
+                sourceText.text="if (api.pulsada('usar')) objeto.rot[0] = 1;"
+                if(!applyCode()||!save(false)){Qt.exit(53);return}
+                load(file)
+                if(!run()){Qt.exit(54);return}
+                keys={KeyW:true};updateGame(.016)
+                if(Math.abs(focusPoint.z)>.001){Qt.exit(55);return}
+                keys={KeyI:true,KeyE:true}
+                for(let i=0;i<15;i++)updateGame(.016)
+                let n=nodes.objectAt(3)
+                if(focusPoint.z>-.2||n.y<100||n.eulerRotation.x<50){Qt.exit(56);return}
+                run()
+                if(!motor.exportGame(project,destinoPrueba)){Qt.exit(57);return}
+                console.log("Componentes JS comprobados")
+                selected=1
+            }
             if(Qt.application.arguments.includes("--play")){
                 if(!run()){Qt.exit(15);return}
                 if(actors.length<3){Qt.exit(16);return}

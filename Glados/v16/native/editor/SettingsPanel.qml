@@ -10,11 +10,14 @@ Item {
         "Mundo":[["Gravedad","mundo","gravedad",-20],["Salto","mundo","salto",7],["Capa del jugador","mundo","capa",1],["Máscara del jugador","mundo","mascara",65535]],
         "Físicas":[["Radio","mundo","radio",.35],["Altura","mundo","altoCuerpo",2],["Escalón","mundo","escalon",.45],["Gravedad del mundo","mundo","gravedad",-20]],
         "Jugabilidad":[["Velocidad del tiempo","mundo","escalaTiempo",1],["Límite de caída","mundo","caidaLimite",-20]],
-        "Iluminación":[["Brillo solar","","solNativo",1.5],["Sombras","vista","sombras",true],["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],
+        "Iluminación":[["Brillo solar","","solNativo",1.5],["Sombras","vista","sombras",true],
+            ["Cascadas · Alto / TAA","vista","cascadas",true],["Alcance sombras (m)","vista","distanciaSombras",120],
+            ["Oclusión ambiental","vista","ao",28],["Radio AO (m)","vista","radioAO",2],
+            ["Muestras RTX","raytracing","muestras",1],["Rebotes RTX","raytracing","rebotes",2],["Distancia RTX","raytracing","distancia",100],["Reflejos RTX","raytracing","reflejos",true],["Sombras RTX","raytracing","sombras",true]],
         "Cielo":[["Color del fondo","vista","fondo","#232b39"]],
         "Niebla":[["Densidad","vista","niebla",0],["Color","vista","nieblaColor","#596575"],["Inicio","vista","nieblaCerca",10],["Fin","vista","nieblaLejos",120]],
         "Render":[["Bloom","efectos","bloom",false],["Intensidad","efectos","fuerza",.5],["Exposición","vista","exposicion",1],["FXAA","efectos","fxaa",false],["Reflejos SSR","efectos","ssr",false],["Iluminación SSGI","efectos","ssgi",false],["Profundidad de campo","efectos","dof",false],["Foco","efectos","dofFoco",18],["Viñeta","efectos","vineta",false],["Contraste","efectos","contraste",1],["Saturación","efectos","saturacion",1]],
-        "Rendimiento":[["Resolución adaptable","","adaptativa",false],["FSR 1","","fsrNativo",false]],
+        "Rendimiento":[["Resolución adaptable","","adaptativa",false],["FPS objetivo","","fpsObjetivo",60],["Escala mínima (%)","","resolucionMinima",60],["FSR 1","","fsrNativo",false]],
         "Audio":[["Volumen general","audio","volumen",1]]
     })
     ScrollView {

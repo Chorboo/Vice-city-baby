@@ -405,7 +405,7 @@ public:
         if(current.isEmpty()||name.isEmpty()||name.contains("..")||name.startsWith("/"))return false;
         auto base=QFileInfo(current).canonicalPath();
         QFileInfo dest(base+"/"+name);
-        auto parent=dest.canonicalPath();
+        auto parent=dest.dir().canonicalPath();
         if((parent!=base&&!parent.startsWith(base+"/"))||dest.isSymLink()||dest.absoluteFilePath()==current)return false;
         if(!replace&&dest.exists()){emit notice("Ese nombre ya existe");return false;}
         if(folder)return QDir().mkdir(dest.filePath());

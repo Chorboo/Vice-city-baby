@@ -313,6 +313,47 @@ ScrollView {
                 Field {caption:"Mensaje";field:"mensaje";numeric:false}
             }
             Section {
+                title:"Scripts";symbol:"code"
+                Repeater {
+                    model:win.scriptComponents(obj)
+                    ColumnLayout {
+                        id:rowJS
+                        required property var modelData
+                        property string path:modelData.path
+                        property bool disabled:(obj?.scriptsPausados||[]).includes(path)
+                        Layout.fillWidth:true;spacing:2
+                        Label {Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJS.modelData.title;color:rowJS.disabled?"#8895ac":"#70ddc9";font.weight:Font.DemiBold}
+                        Label {visible:!!rowJS.path;Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJS.path;font.pixelSize:11;color:"#9faec8"}
+                        RowLayout {
+                            spacing:3;Layout.fillWidth:true
+                            BarButton {text:"Editar";Layout.fillWidth:true;onClicked:win.openComponent(rowJS.modelData,false)}
+                            BarButton {text:"VS Code";Layout.fillWidth:true;onClicked:win.openComponent(rowJS.modelData,true)}
+                            BarButton {
+                                visible:rowJS.modelData.kind==="script"
+                                text:rowJS.disabled?"Activar":"Pausar"
+                                onClicked:{
+                                    const list=obj.scriptsPausados||[]
+                                    setProp("scriptsPausados",rowJS.disabled?list.filter(p=>p!==rowJS.path):list.concat([rowJS.path]))
+                                }
+                            }
+                            BarButton {
+                                visible:!!rowJS.path;symbol:rowJS.modelData.kind==="script"?"delete":"rotate"
+                                hint:rowJS.modelData.kind==="script"?"Desvincular sin borrar el archivo":"Restaurar función del motor"
+                                onClicked:{
+                                    if(rowJS.modelData.kind==="script")setProp("scripts",obj.scripts.filter(p=>p!==rowJS.path))
+                                    else setProp(rowJS.modelData.kind+"JS","")
+                                }
+                            }
+                        }
+                    }
+                }
+                RowLayout {
+                    Layout.fillWidth:true
+                    BarButton {text:"Nuevo script";symbol:"plus";Layout.fillWidth:true;onClicked:win.openComponent({kind:"script"},false)}
+                    BarButton {text:"Vincular .js";Layout.fillWidth:true;onClicked:win.openComponent({kind:"attach"},false)}
+                }
+            }
+            Section {
                 title:"Comportamiento";symbol:"pulse"
                 BarButton {
                     property var kinds:["ninguno","girar","flotar","moneda","enemigo","peligro","curacion","trampolin","acelerador","portal","teletransporte","checkpoint","puerta","mensaje","meta"]

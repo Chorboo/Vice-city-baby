@@ -33,6 +33,18 @@ with tempfile.TemporaryDirectory() as tmp:
     game = folder / 'Juego-Glados'
     scene = json.loads((game / 'proyecto.json').read_text())
     assert scene == json.loads((folder / 'escena.json').read_text())
+
+    scripts = folder / 'componentes'
+    scripts.mkdir()
+    fixture = scripts / 'componentes.json'
+    fixture.write_text(json.dumps(scene))
+    log = run(editor, '--inspect', '--script-components', fixture, mode='--ui-test',
+              GLADOS_CAPTURE=str(folder / 'componentes.png'), GLADOS_TEST_DIR=str(scripts))
+    assert 'Componentes JS comprobados' in log
+    modified = json.loads(fixture.read_text())['objetos']
+    assert 'KeyI' in (scripts / modified[1]['controlJS']).read_text()
+    for path in [modified[1]['controlJS'], modified[3]['comportamientoJS'], *modified[3]['scripts']]:
+        assert (scripts / path).read_bytes() == (scripts / 'Juego-Glados' / path).read_bytes()
     assert len(scene['objetos']) == 4 and scene['fsrNativo']
     run(editor, '--panels', folder / 'escena.json', mode='--ui-test', GLADOS_CAPTURE=str(folder / 'editor.png'))
     assert scene == json.loads((folder / 'escena.json').read_text())

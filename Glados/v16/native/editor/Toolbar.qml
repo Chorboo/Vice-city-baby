@@ -104,7 +104,7 @@ Rectangle {
         case "Deseleccionar":selected=-1;break
         case "Teclado y mando":command("Entrada");break
         case "Preferencias":command("Interfaz");break
-        case "Añadir script":codePage("");break
+        case "Añadir script":if(obj)win.openComponent({kind:"script"},false);else win.status="Selecciona un objeto";break
         case "Acciones del objeto":if(obj){inputDialog.local=true;inputDialog.open()}break
         case "Cuerpo dinámico":setProp("dinamico",true);break
         case "Box Collider":

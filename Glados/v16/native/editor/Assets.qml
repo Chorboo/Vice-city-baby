@@ -150,7 +150,11 @@ Rectangle {
                                 if(m.button===Qt.RightButton){
                                     let name=folder+modelData
                                     if(/\.glb$/i.test(name))toolbar.show(this,["Añadir modelo","Separar en piezas"],(_,i)=>i?splitAsset(name):add(modelData,name))
-                                    if(/\.js$/i.test(name)&&obj)toolbar.show(this,["Asignar al objeto","Quitar del objeto"],(_,i)=>setProp("scripts",i?(obj.scripts||[]).filter(s=>s!==name):Array.from(new Set((obj.scripts||[]).concat([name])))))
+                                    if(/\.js$/i.test(name))toolbar.show(this,obj?["Abrir en VS Code","Asignar al objeto","Quitar del objeto"]:["Abrir en VS Code"],(_,i)=>{
+                                        if(!i){motor.openCode(name);return}
+                                        if(name==="scripts/controlador-jugador.js"){win.status="Usa Scripts → Control del personaje para editar el controlador actual";return}
+                                        setProp("scripts",i===2?(obj.scripts||[]).filter(s=>s!==name):Array.from(new Set((obj.scripts||[]).concat([name]))))
+                                    })
                                 }
                             }
                         }

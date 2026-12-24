@@ -131,6 +131,12 @@ distintos. **Transformación** abre el editor de claves de posición, giro y esc
 
 ## Renderizado
 
+En **Iluminación** puedes ajustar el alcance de las sombras en metros y el
+radio e intensidad de la oclusión ambiental. En Alto y TAA, las cascadas
+dan más resolución a las sombras cercanas. Desactívalas si necesitas
+reducir el coste de dibujar sombras. En **Rendimiento**, la resolución
+adaptable usa un objetivo de FPS y un mínimo porcentual de la escala elegida.
+
 **Ventana → Gráficos** ofrece MSAA, TAA con vectores de movimiento, sombras, oclusión
 ambiental, resolución adaptable y FSR 1 (EASU y RCAS). Baja la resolución
 interna del 100 % y activa FSR 1 para reconstruir la imagen. La interfaz
@@ -147,14 +153,32 @@ No incluye FSR 4, XeSS ni interpolación de fotogramas.
 
 Prueba los proyectos anteriores sobre copias. Se leen archivos `proyecto.json`
 con `objetos` y rutas relativas. El motor conserva campos desconocidos al
-guardar. Todavía faltan la importación de clips de esqueleto independientes,
-algunos materiales y comportamientos, el generador de bolas, los scripts
+guardar. Todavía faltan algunos materiales y comportamientos, el generador de bolas, los scripts
 globales y parte de la API anterior. Animator reproduce la primera pista
 de transformación con inicio «jugar». Los sonidos se asignan desde archivos
 locales. No se exportan todos los
 recursos antiguos. Usa proyectos de confianza: Jugar ejecuta sus scripts.
 
-En **Editar script**, el código de cada objeto se ejecuta por paso. Por ejemplo:
+## Scripts del Inspector
+
+Selecciona el objeto y despliega **Scripts**. Al pulsar **Editar** o **VS Code**
+en un control o comportamiento integrado, Glados crea un archivo editable en
+`scripts/` del proyecto. Guarda la asociación con Ctrl+S en Glados. Guarda
+también el archivo en VS Code y vuelve a iniciar Jugar para cargar los cambios.
+El botón de restablecer vuelve al script integrado y conserva la copia en disco.
+
+- **Control del personaje** define teclas, botones, movimiento y salto. Cambia
+  `KeyW` por `KeyI` para avanzar con I. Si Entrada tiene una asignación explícita,
+  cámbiala allí o añade `teclas.avanzar = ["KeyI", 12];` después de `Object.assign`.
+  La plantilla antigua `scripts/controlador-jugador.js` se conserva por compatibilidad;
+  edita el archivo indicado en el componente. Tab cambia al control del actor elegido.
+- **Comportamiento** aparece cuando eliges una función como puerta, moneda,
+  enemigo o flotar. Edita `actualizar(objeto, estado, dt)` y devuelve `estado`.
+- **Nuevo script** crea un archivo adicional. **Vincular .js** permite reutilizarlo
+  en otros objetos; los cambios en el mismo archivo afectan a todos sus usuarios.
+  Puedes pausar o desvincular un script sin borrar el archivo.
+
+El código adicional de cada objeto se ejecuta por paso. Por ejemplo:
 
 ```js
 if (api.accion("usar")) objeto.rot[1] += 2 * dt;
