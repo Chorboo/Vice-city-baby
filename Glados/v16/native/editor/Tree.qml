@@ -73,7 +73,11 @@ Rectangle {
                     onClicked:m=>{
                         if(modelData[2]&&m.x<24+14*modelData[1]){folded=Object.assign({},folded,{[entry.uid]:!folded[entry.uid]});return}
                         win.select(idx,m.modifiers&Qt.ControlModifier);arena.forceActiveFocus()
-                        if(m.button===Qt.RightButton)toolbar.show(this,["Duplicar","Borrar","Agrupar","Desagrupar","Añadir script"],k=>toolbar.execute("Herramientas",k))
+                        if(m.button===Qt.RightButton){
+                            let menu=["Duplicar","Borrar","Agrupar","Desagrupar","Añadir script"]
+                            if(modelData[2]||entry.padre==="")menu.push("Box Collider a hijos")
+                            toolbar.show(this,menu,k=>toolbar.execute("Herramientas",k))
+                        }
                     }
                     onDoubleClicked:frameObject()
                 }

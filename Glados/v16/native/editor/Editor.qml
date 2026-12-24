@@ -217,6 +217,30 @@ ApplicationWindow {
     function organize(action){
         if(!obj||!editing)return
         let a=items.slice(),s=selection.slice(),key=action.slice(-1).toLowerCase()
+        if(action==="Box Collider a hijos"){
+            let roots=new Set(selection.map(i=>items[i]?.uid).filter(Boolean))
+            let changed=0
+            for(let i=0;i<a.length;i++){
+                let p=a[i].padre, hit=false, guard=0
+                while(p&&guard++<64){
+                    if(roots.has(p)){hit=true;break}
+                    let parentObj=a.find(o=>o.uid===p); p=parentObj?.padre||""
+                }
+                if(!hit)continue
+                let o=Object.assign({},a[i])
+                let col=(o.colision&&typeof o.colision==="object")?Object.assign({},o.colision):{}
+                col.activa=true; col.solido=true; col.forma="caja"
+                if(col.ancho===undefined)col.ancho=o.ancho??1
+                if(col.alto===undefined)col.alto=o.alto??1
+                if(col.fondo===undefined)col.fondo=o.fondo??1
+                o.colision=col; o.solido=true
+                a[i]=o; changed++
+            }
+            if(!changed){status="Ese grupo no tiene hijos";return}
+            editCopy(a);colliderEdit=true
+            status="Box collider aplicado a "+changed+" objetos"
+            return
+        }
         let parent=motor.uid()
         if(action==="Agrupar")a.push({uid:parent,nombre:"Grupo",forma:"vacio",x:obj.x,y:obj.y,z:obj.z,solido:false})
         if(action.startsWith("Distribuir"))s.sort((i,j)=>a[i][key]-a[j][key])
