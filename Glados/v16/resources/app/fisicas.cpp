@@ -5,7 +5,9 @@ struct Cuerpo {
     float x, y, z, w, h, d;              // centro y tamaño
     float vx, vy, vz;
     float gravedad, rebote, friccion, masa;
-    bool activo, dinamico, solido;
+    bool activo, dinamico, solido, trigger, visible;
+    int capa, mascara;
+    float vx0, vy0, vz0;
     int ini, n;                          // triángulos (colisión exacta)
 };
 const int MAXT = 4000000;
@@ -30,9 +32,9 @@ static void actualizar(int inicio) {
     s={1e30f,1e30f,1e30f,-1e30f,-1e30f,-1e30f,false,false,false,false};
     for (int j=inicio;j<inicio+L && j<tope;++j) {
         const auto& o=c[j];
-        if (!o.activo) continue;
+        if (!o.activo || !o.visible) continue;
         s.movil |= o.dinamico;
-        if (!o.solido) continue;
+        if (!o.solido || o.trigger) continue;
         s.mallas |= o.n!=0; s.cajas |= o.n==0;
         if (o.x-o.w/2<s.x0) s.x0=o.x-o.w/2;
         if (o.y-o.h/2<s.y0) s.y0=o.y-o.h/2;
@@ -50,14 +52,18 @@ static bool descartar(int j,float x,float y,float z,float w,float h,float d) {
 static float px, py, pz, pvy;            // personaje (pies)
 static bool suelo = true;
 static float G = -20, SALTO = 7;
+static int capaPersonaje = 1, mascaraPersonaje = 0xffff;
 
 static float mayor(float a, float b) { return a > b ? a : b; }
 static void soltar(int i);
 
+static bool capasChoque(const Cuerpo& o) {
+    return (capaPersonaje & o.mascara) && (o.capa & mascaraPersonaje);
+}
 static bool solapa(float x, float y, float z, float w, float h, float d, const Cuerpo& o) {
     const float e = 0.001f;   // tocarse no es chocar
     w -= e; h -= e; d -= e;
-    return o.activo && o.solido && !o.n &&
+    return o.activo && o.visible && o.solido && !o.trigger && !o.n && capasChoque(o) &&
         x + w/2 > o.x - o.w/2 && x - w/2 < o.x + o.w/2 &&
         y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2 &&
         z + d/2 > o.z - o.d/2 && z - d/2 < o.z + o.d/2;
@@ -150,7 +156,7 @@ template <class F> static void cadaTri(V mi, V ma, F f) {
                 mi.y>s.y1 || ma.y<s.y0))) {j+=L-1;continue;}
         }
         const Cuerpo& o = c[j];
-        if (!o.activo || !o.solido || !o.n) continue;
+        if (!o.activo || !o.visible || !o.solido || !o.n || !capasChoque(o)) continue;
         if (mi.x > o.x + o.w/2 || ma.x < o.x - o.w/2 || mi.y > o.y + o.h/2 || ma.y < o.y - o.h/2 || mi.z > o.z + o.d/2 || ma.z < o.z - o.d/2) continue;
         for (int t = o.ini; t < o.ini + o.n; t++) {
             if (!(t & 63)) {
@@ -225,10 +231,29 @@ EXPORTAR void config(int i, float x, float y, float z, float w, float h, float d
                      float friccion, float masa) {
     sectores[i/L].sucio=true;
     soltar(i);
-    c[i] = { x, y, z, w, h, d, 0, 0, 0, gravedad, rebote, friccion, masa,
-             true, dinamico != 0, solido != 0, 0, 0 };
+    auto old = c[i];
+    c[i] = { x, y, z, w, h, d, old.vx0, old.vy0, old.vz0, gravedad, rebote, friccion, masa,
+             true, dinamico != 0, solido != 0, old.trigger, old.visible, old.capa, old.mascara,
+             old.vx0, old.vy0, old.vz0 };
 }
 EXPORTAR void mundo(float g, float salto) { G = g; SALTO = salto; }
+EXPORTAR void cuerpoOpciones(int i, int capa, int mascara, int trigger, int visible) {
+    c[i].capa = capa ? capa : 1;
+    c[i].mascara = mascara ? mascara : 0xffff;
+    c[i].trigger = trigger != 0;
+    c[i].visible = visible != 0;
+    sectores[i/L].sucio = true;
+}
+EXPORTAR void personajeCapas(int capa, int mascara) {
+    capaPersonaje = capa ? capa : 1;
+    mascaraPersonaje = mascara ? mascara : 0xffff;
+}
+EXPORTAR void activarCuerpo(int i, int activo) {
+    if (c[i].activo == (activo != 0)) return;
+    if (activo) c[i] = c[i]; else { soltar(i); c[i].activo = false; if (i < libre) libre = i; }
+    sectores[i/L].sucio = true;
+}
+EXPORTAR void lanzar(int i, float x, float y, float z);
 
 // Mueve un cuerpo en un eje (0=x, 1=y, 2=z) y resuelve los choques
 static void mover(int i, int eje, float dt) {
@@ -241,7 +266,8 @@ static void mover(int i, int eje, float dt) {
     bool choca = false;
     for (int j = 0; a.solido && j < tope; j++) {
         if (!(j%L) && descartar(j,a.x,a.y,a.z,a.w,a.h,a.d)) { j+=L-1; continue; }
-        if (j == i || !solapa(a.x, a.y, a.z, a.w, a.h, a.d, c[j])) continue;
+        if (j == i || !a.visible || !a.trigger || !(c[j].capa & a.mascara) || !(a.capa & c[j].mascara)
+           || !solapa(a.x, a.y, a.z, a.w, a.h, a.d, c[j])) continue;
         float opos[] = { c[j].x, c[j].y, c[j].z }, otam[] = { c[j].w, c[j].h, c[j].d };
         float mio[] = { a.w, a.h, a.d };
         *pos[eje] = opos[eje] - (v > 0 ? 1 : -1) * (otam[eje] + mio[eje]) / 2;
