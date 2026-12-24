@@ -62,6 +62,24 @@ ApplicationWindow {
     property bool showGrid: true
     property bool gizmos: true
     property bool collisions: false
+    property bool colliderEdit: false
+    function collisionShape(o){
+        return o?.colision?.forma||(o?.modelo?"malla":"caja")
+    }
+    function collisionHas(o){
+        return !!o&&o.activo!==false&&o.tipo!=="camara"&&o.forma!=="vacio"
+            &&(o.colision?.activa!==false)&&(o.solido||o.dinamico||o.colision?.activa||o.colision?.trigger)
+    }
+    function colliderBox(o){
+        let c=o.colision||{}
+        return {w:c.ancho??o.ancho??1,h:c.alto??o.alto??1,d:c.fondo??o.fondo??1,
+                x:c.x??0,y:c.y??0,z:c.z??0,rx:c.rot?.[0]??0,ry:c.rot?.[1]??0,rz:c.rot?.[2]??0}
+    }
+    function setCollider(k,v){
+        if(!obj||playing)return
+        collision(k,v)
+        if(v===undefined&&!Object.keys(obj.colision||{}).length)setProp("colision",undefined)
+    }
     property bool stats: false
     property bool lights: true
     property bool effects: true
@@ -92,6 +110,16 @@ ApplicationWindow {
         setProp("colision",current)
     }
     function collisionDimensions(w,h,d){collision("ancho",w);collision("alto",h);collision("fondo",d)}
+    function collisionRot(axis,degrees){
+        let c=Object.assign({},obj?.colision||{})
+        let r=(c.rot||[0,0,0]).slice();r[axis]=degrees*Math.PI/180;c.rot=r
+        setProp("colision",c)
+    }
+    function collisionOffset(axis,value){
+        let c=Object.assign({},obj?.colision||{})
+        let p=(c.pos||[0,0,0]).slice();p[axis]=value;c.pos=p
+        setProp("colision",c)
+    }
     function collisionToggle(enabled){
         if(enabled){
             collision("activa",true);setProp("solido",true)

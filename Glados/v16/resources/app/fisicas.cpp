@@ -8,6 +8,8 @@ struct Cuerpo {
     bool activo, dinamico, solido, trigger, visible;
     int capa, mascara;
     float vx0, vy0, vz0;                 // velocidad inicial conservada al reconfigurar
+    float ox, oy, oz, rx, ry, rz;        // desplazamiento y giro de la colisión
+    int forma;                           // 0 caja, 1 esfera, 2 cilindro, 3 cono, 4 malla
     int ini, n;                          // triángulos (colisión exacta)
 };
 const int MAXT = 4000000;
@@ -36,6 +38,13 @@ static void actualizar(int inicio) {
         s.movil |= o.dinamico;
         if (!o.solido || o.trigger) continue;
         s.mallas |= o.n!=0; s.cajas |= o.n==0;
+        float diag = o.n ? 0 : __builtin_sqrtf(o.w*o.w + o.h*o.h + o.d*o.d) / 2;
+        if (o.x-diag<s.x0) s.x0=o.x-diag;
+        if (o.x+diag>s.x1) s.x1=o.x+diag;
+        if (o.y-diag<s.y0) s.y0=o.y-diag;
+        if (o.y+diag>s.y1) s.y1=o.y+diag;
+        if (o.z-diag<s.z0) s.z0=o.z-diag;
+        if (o.z+diag>s.z1) s.z1=o.z+diag;
         if (o.x-o.w/2<s.x0) s.x0=o.x-o.w/2;
         if (o.y-o.h/2<s.y0) s.y0=o.y-o.h/2;
         if (o.z-o.d/2<s.z0) s.z0=o.z-o.d/2;
@@ -63,8 +72,19 @@ static bool capasChoque(const Cuerpo& o) {
 static bool solapa(float x, float y, float z, float w, float h, float d, const Cuerpo& o) {
     const float e = 0.001f;   // tocarse no es chocar
     w -= e; h -= e; d -= e;
-    return o.activo && o.visible && o.solido && !o.trigger && !o.n && capasChoque(o) &&
-        x + w/2 > o.x - o.w/2 && x - w/2 < o.x + o.w/2 &&
+    if (!(o.activo && o.visible && o.solido && !o.trigger && !o.n && capasChoque(o))) return false;
+    float dx = x - o.x, dy = y - o.y, dz = z - o.z, r = 0;
+    if (o.forma == 1) { // esfera elipsoidal
+        r = (dx*dx)/(o.w*o.w/4 + 1e-4f) + (dy*dy)/(o.h*o.h/4 + 1e-4f) + (dz*dz)/(o.d*o.d/4 + 1e-4f);
+        return r < 1.0f;
+    }
+    if (o.forma == 2 || o.forma == 3) { // cilindro / cono vertical
+        float cy = o.forma == 2 ? 1.0f : (dy > 0 ? (0.5f - dy/o.h) : 1.0f);
+        if (cy < 0 || cy > 1 || __builtin_fabsf(dy) > o.h/2) return false;
+        r = (dx*dx)/(o.w*o.w/4*cy*cy + 1e-4f) + (dz*dz)/(o.d*o.d/4*cy*cy + 1e-4f);
+        return r < 1.0f;
+    }
+    return x + w/2 > o.x - o.w/2 && x - w/2 < o.x + o.w/2 &&
         y + h/2 > o.y - o.h/2 && y - h/2 < o.y + o.h/2 &&
         z + d/2 > o.z - o.d/2 && z - d/2 < o.z + o.d/2;
 }
@@ -232,16 +252,24 @@ EXPORTAR void config(int i, float x, float y, float z, float w, float h, float d
     sectores[i/L].sucio=true;
     soltar(i);
     auto old = c[i];
-    c[i] = { x, y, z, w, h, d, old.vx0, old.vy0, old.vz0, gravedad, rebote, friccion, masa,
+    c[i] = { x + old.ox, y + old.oy, z + old.oz, w, h, d, old.vx0, old.vy0, old.vz0,
+             gravedad, rebote, friccion, masa,
              true, dinamico != 0, solido != 0, old.trigger, old.visible, old.capa, old.mascara,
-             old.vx0, old.vy0, old.vz0 };
+             old.vx0, old.vy0, old.vz0, old.ox, old.oy, old.oz, old.rx, old.ry, old.rz, old.forma };
 }
 EXPORTAR void mundo(float g, float salto) { G = g; SALTO = salto; }
-EXPORTAR void cuerpoOpciones(int i, int capa, int mascara, int trigger, int visible) {
-    c[i].capa = capa ? capa : 1;
-    c[i].mascara = mascara ? mascara : 0xffff;
-    c[i].trigger = trigger != 0;
-    c[i].visible = visible != 0;
+EXPORTAR void cuerpoOpciones(int i, int capa, int mascara, int trigger, int visible,
+                             float ox, float oy, float oz, float rx, float ry, float rz, int forma) {
+    auto& o = c[i];
+    o.x -= o.ox; o.y -= o.oy; o.z -= o.oz;
+    o.ox = ox; o.oy = oy; o.oz = oz;
+    o.rx = rx; o.ry = ry; o.rz = rz;
+    o.forma = forma;
+    o.x += ox; o.y += oy; o.z += oz;
+    o.capa = capa ? capa : 1;
+    o.mascara = mascara ? mascara : 0xffff;
+    o.trigger = trigger != 0;
+    o.visible = visible != 0;
     sectores[i/L].sucio = true;
 }
 EXPORTAR void personajeCapas(int capa, int mascara) {
@@ -350,7 +378,8 @@ EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
 }
 #endif
 EXPORTAR void reiniciar() { px = py = pz = pvy = 0; suelo = true; }
-struct CuerpoVista { float x,y,z,w,h,d; bool activo,dinamico,solido,trigger,visible; int capa,mascara; };
+struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
+                     bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
 EXPORTAR const CuerpoVista& cuerpoVista(int i) {
     static const CuerpoVista vacio{};
     if (i < 0 || i >= MAXC) return vacio;

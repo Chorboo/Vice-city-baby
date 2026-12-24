@@ -36,11 +36,12 @@ extern "C" {
 int crear();
 void quitar(int);
 void config(int,float,float,float,float,float,float,int,int,float,float,float,float);
-void cuerpoOpciones(int,int,int,int,int);
+void cuerpoOpciones(int,int,int,int,int,float,float,float,float,float,float,int);
 void activarCuerpo(int,int);
 void personajeCapas(int,int);
 const int MAXC=32768;
-struct CuerpoVista { float x,y,z,w,h,d; bool activo,dinamico,solido,trigger,visible; int capa,mascara; };
+struct CuerpoVista { float x,y,z,w,h,d,ox,oy,oz,rx,ry,rz;
+                     bool activo,dinamico,solido,trigger,visible; int capa,mascara,forma; };
 const CuerpoVista &cuerpoVista(int);
 void lanzar(int,float,float,float);
 void reiniciar();
@@ -164,6 +165,7 @@ public:
             auto &b=cuerpoVista(i);
             if(!b.activo)continue;
             out<<QVariantMap{{"x",b.x},{"y",b.y},{"z",b.z},{"w",b.w},{"h",b.h},{"d",b.d},
+                {"ox",b.ox},{"oy",b.oy},{"oz",b.oz},{"rx",b.rx},{"ry",b.ry},{"rz",b.rz},{"forma",b.forma},
                 {"dinamico",b.dinamico},{"trigger",b.trigger},{"capa",b.capa},{"mascara",b.mascara}};
         }
         return out;
@@ -494,8 +496,15 @@ public:
                     col.value("rebote",o.value("rebote",0)).toFloat(),
                     col.value("friccion",o.value("friccion",4)).toFloat(),
                     col.value("masa",o.value("masa",1)).toFloat());
+                auto offset=col["pos"].toList(),crot=col["rot"].toList();
+                auto shapeName=col.value("forma",o["modelo"].toString().isEmpty()||o.value("pieza",-1).toInt()>=0?"caja":"malla").toString();
+                int shape=shapeName=="esfera"?1:shapeName=="cilindro"?2:shapeName=="cono"?3:shapeName=="malla"?4:0;
                 cuerpoOpciones(id,col.value("capa",1).toInt(),col.value("mascara",0xffff).toInt(),
-                    col.value("trigger",false).toBool(),col.value("visible",true).toBool());
+                    col.value("trigger",false).toBool(),col.value("visible",true).toBool(),
+                    offset.size()==3?offset[0].toFloat():0,offset.size()==3?offset[1].toFloat():0,
+                    offset.size()==3?offset[2].toFloat():0,
+                    crot.size()==3?crot[0].toFloat():0,crot.size()==3?crot[1].toFloat():0,
+                    crot.size()==3?crot[2].toFloat():0,shape);
                 if(!col.value("activa",true).toBool())activarCuerpo(id,false);
                 auto vel=col["velocidad"].toList();
                 if(vel.size()==3)lanzar(id,vel[0].toFloat(),vel[1].toFloat(),vel[2].toFloat());
