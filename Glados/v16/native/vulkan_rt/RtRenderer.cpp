@@ -15,6 +15,7 @@
 #include <stdexcept>
 #ifdef GLADOS_DLSS
 #include <nvsdk_ngx_vk.h>
+#include <nvsdk_ngx_helpers.h>
 #include <nvsdk_ngx_helpers_vk.h>
 #include <filesystem>
 #endif
@@ -42,13 +43,21 @@ void RtRenderer::initUpscaler() {
     const wchar_t* path=dir.c_str();
     NVSDK_NGX_FeatureCommonInfo info{};
     info.PathListInfo={&path,1};
+    if(std::getenv("GLADOS_NGX_LOG")) {
+      info.LoggingInfo.MinimumLoggingLevel=NVSDK_NGX_LOGGING_LEVEL_VERBOSE;
+      info.LoggingInfo.LoggingCallback=[](const char* msg,NVSDK_NGX_Logging_Level,NVSDK_NGX_Feature){ std::cerr<<msg<<'\n'; };
+    }
     Upscaler::check(NVSDK_NGX_VULKAN_Init_with_ProjectID("a37fe305-9849-45f2-b2e1-498d5dd39784",
       NVSDK_NGX_ENGINE_TYPE_CUSTOM,"16.0",root.wstring().c_str(),instance_,physicalDevice_,device_,
       vkGetInstanceProcAddr,vkGetDeviceProcAddr,&info),"NGX init");
     Upscaler::check(NVSDK_NGX_VULKAN_GetCapabilityParameters(&upscaler_->params),"capabilities");
     int available=0;
     upscaler_->params->Get(NVSDK_NGX_Parameter_SuperSampling_Available,&available);
-    if(!available) throw std::runtime_error("DLSS Super Resolution no disponible en NGX");
+    if(!available) {
+      int code=0;
+      upscaler_->params->Get(NVSDK_NGX_Parameter_SuperSampling_FeatureInitResult,&code);
+      throw std::runtime_error("DLSS Super Resolution no disponible en NGX: "+std::to_string(unsigned(code)));
+    }
   }
   auto& u=*upscaler_;
   u.quality=config_.dlss==1 ? NVSDK_NGX_PerfQuality_Value_MaxQuality :
@@ -311,13 +320,14 @@ void RtRenderer::selectPhysicalDevice() {
     vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extCount, nullptr);
     std::vector<VkExtensionProperties> ext(extCount);
     vkEnumerateDeviceExtensionProperties(candidate, nullptr, &extCount, ext.data());
-    const std::set<std::string> required = {
+    std::set<std::string> required = {
       VK_KHR_SWAPCHAIN_EXTENSION_NAME,
       VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
       VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME,
       VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
       VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME
     };
+    if(config_.dlss) required.insert({"VK_NVX_binary_import","VK_NVX_image_view_handle","VK_KHR_push_descriptor"});
     bool supported = true;
     for (const auto& name : required)
       supported &= std::any_of(ext.begin(), ext.end(), [&](const auto& e) {
@@ -371,12 +381,16 @@ void RtRenderer::createDevice() {
   sync2.synchronization2 = VK_TRUE;
   bda.pNext = &sync2;
 
-  const std::array<const char*, 5> extensions = {
+  std::vector<const char*> extensions = {
     VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME,
     VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME,
     VK_KHR_BUFFER_DEVICE_ADDRESS_EXTENSION_NAME
   };
+  if(config_.dlss) extensions.insert(extensions.end(),{"VK_NVX_binary_import","VK_NVX_image_view_handle","VK_KHR_push_descriptor"});
   VkDeviceCreateInfo info{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+  VkPhysicalDeviceFeatures enabled{};
+  enabled.shaderStorageImageExtendedFormats=VK_TRUE;
+  info.pEnabledFeatures=&enabled;
   info.pNext = &rt;
   info.queueCreateInfoCount = static_cast<std::uint32_t>(queues.size());
   info.pQueueCreateInfos = queues.data();
@@ -1003,7 +1017,15 @@ void RtRenderer::barrierImage(VkCommandBuffer command, VkImage image,
 
 void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
                              float timeSeconds) {
-  barrierImage(command, outputImage_,
+  if(upscaler_) {
+    for (auto image:{outputImage_,depth_.image,motion_.image})
+      barrierImage(command,image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
+        VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
+        VK_ACCESS_2_MEMORY_READ_BIT,VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    barrierImage(command,resolved_.image,VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_GENERAL,
+      VK_PIPELINE_STAGE_2_TRANSFER_BIT,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+      VK_ACCESS_2_TRANSFER_READ_BIT,VK_ACCESS_2_SHADER_WRITE_BIT);
+  } else barrierImage(command, outputImage_,
                outputInitialized_ ? VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL
                                   : VK_IMAGE_LAYOUT_UNDEFINED,
                VK_IMAGE_LAYOUT_GENERAL,
@@ -1034,13 +1056,29 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
   vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipeline_);
   vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, rtPipelineLayout_,
                           0, 1, &rtSet_, 0, nullptr);
-  std::array<float, 6> push = {config_.enableTemporalDenoiser?timeSeconds:0.f, static_cast<float>(config_.raysPerPixel),
-                               config_.focal, config_.shadows ? 1.f : 0.f,config_.bounces,config_.distance};
+  auto halton=[](unsigned n,unsigned base) {
+    float v=0, factor=1;
+    for(;n;n/=base) { factor/=base; v+=(n%base)*factor; }
+    return v-.5f;
+  };
+  const bool jitter=upscaler_ || config_.enableTemporalDenoiser;
+  float x=jitter?halton(sampleIndex_%32+1,2):0, y=jitter?halton(sampleIndex_%32+1,3):0;
+  std::array<float, 9> push = {timeSeconds, static_cast<float>(config_.raysPerPixel),
+    config_.focal, config_.shadows ? 1.f : 0.f,config_.bounces,config_.distance,x,y,upscaler_?1.f:0.f};
   vkCmdPushConstants(command, rtPipelineLayout_, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0,
                      sizeof(push), push.data());
   pfnCmdTraceRays(command, &raygenRegion_, &missRegion_, &hitRegion_, &callableRegion_,
-                  extent_.width, extent_.height, 1);
-  if (config_.enableTemporalDenoiser) {
+                  internal_.width, internal_.height, 1);
+  if(upscaler_) {
+    for (auto image:{outputImage_,depth_.image,motion_.image})
+      barrierImage(command,image,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+        VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,VK_ACCESS_2_SHADER_READ_BIT);
+    evaluateUpscaler(command,x,y);
+    barrierImage(command,resolved_.image,VK_IMAGE_LAYOUT_GENERAL,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+      VK_ACCESS_2_SHADER_WRITE_BIT,VK_ACCESS_2_TRANSFER_READ_BIT);
+  } else if (config_.enableTemporalDenoiser) {
     barrierImage(command, outputImage_, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL,
                  VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR,
                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -1049,7 +1087,7 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
     vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_COMPUTE, denoisePipeline_);
     vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_COMPUTE,
                             denoisePipelineLayout_, 0, 1, &rtSet_, 0, nullptr);
-    vkCmdDispatch(command, (extent_.width + 7) / 8, (extent_.height + 7) / 8, 1);
+    vkCmdDispatch(command, (internal_.width + 7) / 8, (internal_.height + 7) / 8, 1);
     barrierImage(command, outputImage_, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -1069,19 +1107,21 @@ void RtRenderer::submitTrace(VkCommandBuffer command, std::uint32_t imageIndex,
   // performs the required format conversion and keeps the RT target HDR.
   VkImageBlit blit{};
   blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-  blit.srcOffsets[1] = {static_cast<std::int32_t>(extent_.width),
-                        static_cast<std::int32_t>(extent_.height), 1};
+  const auto src=upscaler_?extent_:internal_;
+  blit.srcOffsets[1] = {static_cast<std::int32_t>(src.width),
+                        static_cast<std::int32_t>(src.height), 1};
   blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
   blit.dstOffsets[1] = {static_cast<std::int32_t>(extent_.width),
                         static_cast<std::int32_t>(extent_.height), 1};
-  vkCmdBlitImage(command, outputImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+  vkCmdBlitImage(command, upscaler_?resolved_.image:outputImage_, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                  swapchainImages_[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                 1, &blit, VK_FILTER_NEAREST);
+                 1, &blit, VK_FILTER_LINEAR);
   barrierImage(command, swapchainImages_[imageIndex], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
                VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, 0);
   swapchainInitialized_[imageIndex] = true;
   outputInitialized_ = true;
+  ++sampleIndex_;
 }
 
 void RtRenderer::drawFrame(float timeSeconds) {
@@ -1144,6 +1184,18 @@ void RtRenderer::destroySceneResources() {
 }
 
 void RtRenderer::destroySwapchainResources() {
+#ifdef GLADOS_DLSS
+  if(upscaler_ && upscaler_->feature) {
+    NVSDK_NGX_VULKAN_ReleaseFeature(upscaler_->feature);
+    upscaler_->feature=nullptr;
+  }
+#endif
+  for(auto t:{&depth_,&motion_,&resolved_}) {
+    if(t->view) vkDestroyImageView(device_,t->view,nullptr);
+    if(t->image) vkDestroyImage(device_,t->image,nullptr);
+    if(t->memory) vkFreeMemory(device_,t->memory,nullptr);
+    *t={};
+  }
   if (outputView_) vkDestroyImageView(device_, outputView_, nullptr);
   if (outputImage_) vkDestroyImage(device_, outputImage_, nullptr);
   if (outputMemory_) vkFreeMemory(device_, outputMemory_, nullptr);

@@ -38,7 +38,8 @@ ed.seleccionar = (lista, sumar = false) => {
   }
   ed.sel = lista;
   // Despliega los padres para que lo seleccionado se vea en la jerarquía
-  for (let o of lista) for (let i = 0; o?.padre && i < 50; i++) { ed.plegados?.delete(o.padre); o = motor.objetos.find(p => p.uid === o.padre); }
+  const padres = lista.some(o=>o.padre) ? new Map(motor.objetos.map(o=>[o.uid,o])) : null;
+  for (let o of lista) for (let i = 0; o?.padre && i < 50; i++) { ed.plegados?.delete(o.padre); o = padres.get(o.padre); }
   if (lista.length) ed.ajuste = null, ed.archivo = null;
   ed.refrescar();
 };
@@ -49,7 +50,7 @@ ed.verAjuste = nombre => {
 };
 ed.verArchivo = ruta => { ed.sel = []; ed.ajuste = null; ed.archivo = ruta; ed.refrescar(); };
 ed.refrescar = () => {
-  ed.sel = ed.sel.filter(o => motor.objetos.includes(o));
+  ed.sel = ed.sel.filter(motor.contiene);
   ed.jerarquia.pintar();
   ed.inspector.pintar();
   ed.escena3d.marcar();
@@ -478,7 +479,7 @@ ed.vistaRTX = async () => {
     if (motor.cargando) throw Error('Espera a que se carguen los modelos.');
     if (!motor.ajustes.raytracing.habilitado || motor.ajustes.raytracing.backend==='Raster fallback') throw Error('Activa Vulkan KHR en Iluminación → Ray tracing.');
     const datos=motor.mallaRT(ed.vistaCentro==='juego'?motor.camara:ed.escena3d.camara);
-    const gpu=await window.disco.vulkan.malla(datos);
+    const gpu=await window.disco.vulkan.malla(datos,motor.ajustes.raytracing.escalador);
     ed.avisar(`${gpu} · ${datos[0]} triángulos · Esc para cerrar`);
   } catch(e) { ed.avisar(e.message); motor.registrar('error',e.message); }
 };
@@ -602,6 +603,7 @@ addEventListener('keydown', e => {
 
 // ---------- Arranque ----------
 ed.tema(prefs.tema);
+ed.escalasRT=(await window.disco?.vulkan?.estado?.().catch(()=>null))?.escalas;
 ed.proyecto = montarProyecto(ed);
 ed.jerarquia = montarJerarquia(ed);
 ed.inspector = montarInspector(ed);

@@ -156,18 +156,24 @@ function enviarEscenaVulkan(escena) {
   return true;
 }
 ipcMain.handle('vulkan-iniciar', () => iniciarVulkan());
-ipcMain.handle('vulkan-malla', async (event, datos) => {
-  const binario=localizarVulkan();
+const dlssLocal=()=>path.join(app.getPath('home'),'.local/share/glados/dlss/glados_vkrt');
+const modosRT=new Map([['Nativa',null],['75 %','--scale-75'],['50 %','--scale-50'],
+  ['DLSS · Calidad','--dlss-quality'],['DLSS · Equilibrado','--dlss-balanced'],['DLSS · Rendimiento','--dlss-performance']]);
+ipcMain.handle('vulkan-malla', async (event, datos, modo='Nativa') => {
+  if (!modosRT.has(modo)) throw Error('Escala de Vulkan no válida.');
+  const dlss=modo.startsWith('DLSS');
+  if(dlss && !fs.existsSync(dlssLocal())) throw Error('Falta el módulo local DLSS. Selecciona Nativa en Iluminación.');
+  const binario=dlss?dlssLocal():localizarVulkan();
   if (!binario) throw Error('No se encontró el ejecutable Vulkan.');
   if (vulkanProcess) throw Error('Cierra la vista Vulkan anterior con Esc.');
   if (!(datos instanceof Float32Array) || datos.length<18 || datos.length>11000007 || datos.length!==7+datos[0]*11)
     throw Error('Malla no válida.');
   return new Promise((resolve,reject)=>{
-    const p=vulkanProcess=spawn(binario,['--mesh'],{env:{...process.env,GLADOS_SHADER_DIR:path.join(path.dirname(binario),'shaders')}});
+    const p=vulkanProcess=spawn(binario,['--mesh',modosRT.get(modo)].filter(Boolean),{env:{...process.env,GLADOS_SHADER_DIR:path.join(path.dirname(binario),'shaders')}});
     let log='';
     const timer=setTimeout(()=>{p.kill();reject(Error('Tiempo agotado al inicializar Vulkan.'));},45000);
     p.stderr.on('data',d=>{log=(log+d).slice(-2000);});
-    p.stdout.on('data',d=>{if(d.toString().includes('READY')) {clearTimeout(timer);resolve(log.match(/Glados Vulkan RT GPU: (.+)/)?.[1] || 'Vulkan KHR');}});
+    p.stdout.on('data',d=>{if(d.toString().includes('READY')) {clearTimeout(timer);resolve(`${log.match(/Glados Vulkan RT GPU: (.+)/)?.[1] || 'Vulkan KHR'} · ${modo}`);}});
     p.on('error',reject);
     p.on('close',()=>{clearTimeout(timer); if(vulkanProcess===p)vulkanProcess=null; reject(Error(log || 'No se pudo iniciar Vulkan'));});
     p.stdin.on('error',()=>{});
@@ -176,6 +182,7 @@ ipcMain.handle('vulkan-malla', async (event, datos) => {
 });
 ipcMain.handle('vulkan-escena', (e, escena) => enviarEscenaVulkan(escena));
 ipcMain.handle('vulkan-estado', () => ({
+  escalas:[...modosRT.keys()].filter(m=>!m.startsWith('DLSS') || fs.existsSync(dlssLocal())),
   activo: !!(vulkanProcess && !vulkanProcess.killed), binario: localizarVulkan(), socket: vulkanSocketPath
 }));
 
