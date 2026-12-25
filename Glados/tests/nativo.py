@@ -29,6 +29,14 @@ def run(exe, *args, mode='--test', **env):
 
 with tempfile.TemporaryDirectory() as tmp:
     folder = Path(tmp)
+    garage = folder / 'garaje'
+    garage.mkdir()
+    opts = dict(mode='--ui-test', GLADOS_TEST_DIR=str(garage), XDG_DATA_HOME=tmp)
+    assert 'Garaje Java comprobado false' in run(editor, '--inspect', '--garage',
+        root / 'ejemplos/Garaje/proyecto.json', **opts)
+    assert (garage / 'Juego-Glados/native/classes/Garaje.class').is_file()
+    assert 'Garaje Java comprobado true' in run(garage / 'Juego-Glados/Juego', '--inspect', '--garage',
+        JAVA_HOME='/usr', HOME=tmp, **opts)
     run(editor, GLADOS_TEST_DIR=tmp)
     game = folder / 'Juego-Glados'
     scene = json.loads((game / 'proyecto.json').read_text())
@@ -40,10 +48,10 @@ with tempfile.TemporaryDirectory() as tmp:
     fixture.write_text(json.dumps(scene))
     log = run(editor, '--inspect', '--script-components', fixture, mode='--ui-test',
               GLADOS_CAPTURE=str(folder / 'componentes.png'), GLADOS_TEST_DIR=str(scripts))
-    assert 'Componentes JS comprobados' in log
+    assert 'Componentes Java comprobados' in log
     modified = json.loads(fixture.read_text())['objetos']
-    assert 'KeyI' in (scripts / modified[1]['controlJS']).read_text()
-    for path in [modified[1]['controlJS'], modified[3]['comportamientoJS'], *modified[3]['scripts']]:
+    assert 'KeyI' in (scripts / modified[1]['controlJava']).read_text()
+    for path in [modified[1]['controlJava'], modified[3]['comportamientoJava'], *modified[3]['scripts']]:
         assert (scripts / path).read_bytes() == (scripts / 'Juego-Glados' / path).read_bytes()
     assert len(scene['objetos']) == 4 and scene['fsrNativo']
     run(editor, '--panels', folder / 'escena.json', mode='--ui-test', GLADOS_CAPTURE=str(folder / 'editor.png'))

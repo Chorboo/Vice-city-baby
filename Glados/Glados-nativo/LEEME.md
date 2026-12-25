@@ -2,7 +2,11 @@
 
 Ejecuta `./Glados` o `./Glados /ruta/proyecto.json`. El editor y los juegos
 usan C++ y Qt Quick 3D sobre Vulkan. QML está integrado en el ejecutable.
-El intérprete de scripts es QJSEngine. No hace falta un navegador ni un servidor.
+Los componentes del juego se escriben exclusivamente en **Java 25 o posterior**.
+Para Jugar y Exportar necesitas un JDK completo con `java`, `javac`, `jdeps` y
+`jlink`. Configura `JAVA_HOME` o instala `jdk25-openjdk`. También se busca en
+`~/.local/share/Glados/jdk-25`. La exportación incluye las clases y una JVM
+reducida en `native/`; el jugador no necesita instalar Java.
 
 Esta compilación x86-64 se probó en CachyOS con Qt 6.12.1, SDL3 y el controlador
 NVIDIA. Necesita las bibliotecas de Qt 6 (Base, Declarative, Quick Controls,
@@ -110,7 +114,7 @@ distintos. **Transformación** abre el editor de claves de posición, giro y esc
 - **Proyecto → Importar** copia recursos al directorio del proyecto. Doble clic
   abre carpetas, añade un GLB entero, abre el código o aplica una imagen o
   sonido al objeto seleccionado. Clic derecho sobre GLB permite separarlo en
-  piezas. Clic derecho sobre JS asocia o retira un script.
+  piezas. Clic derecho sobre un `.java` asocia o retira un script.
 - **Código** mantiene el script asociado al objeto original aunque cambie la
   selección. Usa **Aplicar código** o **Descartar** antes de abrir otro script.
   Guardar, jugar y exportar aplican el código pendiente.
@@ -194,22 +198,70 @@ El botón de restablecer vuelve al script integrado y conserva la copia en disco
 
 - **Control del personaje** define teclas, botones, movimiento y salto. Cambia
   `KeyW` por `KeyI` para avanzar con I. Si Entrada tiene una asignación explícita,
-  cámbiala allí o añade `teclas.avanzar = ["KeyI", 12];` después de `Object.assign`.
-  La plantilla antigua `scripts/controlador-jugador.js` se conserva por compatibilidad;
-  edita el archivo indicado en el componente. Tab cambia al control del actor elegido.
+  cámbiala allí. Tab cambia al control del actor elegido.
 - **Comportamiento** aparece cuando eliges una función como puerta, moneda,
-  enemigo o flotar. Edita `actualizar(objeto, estado, dt)` y devuelve `estado`.
-- **Nuevo script** crea un archivo adicional. **Vincular .js** permite reutilizarlo
+  enemigo o flotar. Edita `update(Map<String,Object> state, double dt)` y devuelve `state`.
+- **Nuevo script** crea un archivo adicional. **Vincular .java** permite reutilizarlo
   en otros objetos; los cambios en el mismo archivo afectan a todos sus usuarios.
   Puedes pausar o desvincular un script sin borrar el archivo.
 
-El código adicional de cada objeto se ejecuta por paso. Por ejemplo:
+Cada archivo declara una clase pública sin paquete, con el mismo nombre que el
+archivo y constructor público sin argumentos. Usa nombres únicos en el proyecto.
+Glados compila con `--release 25` al iniciar Play. Los proyectos anteriores
+conservan sus referencias y código JS pero **no se ejecutan**: hay que migrarlos.
+QML sigue siendo la interfaz interna. Los scripts Java se ejecutan como tu usuario.
 
-```js
-if (api.accion("usar")) objeto.rot[1] += 2 * dt;
-if (api.pulsada("saltar")) objeto.visible = !objeto.visible;
+```java
+import glados.*;
+
+// @props {"destino":"porton","altura":3.5}
+public class Abrir extends Script {
+    public void onInteract(Entity actor) {
+        Entity puerta = reference("destino");
+        if (puerta == null || game.count("llave") == 0) return;
+        puerta.move(puerta.x(), number("altura", 3.5), puerta.z());
+        after(0.5, () -> game.emit("abierta", puerta.uid));
+    }
+}
 ```
 
-También se exponen `api.soltada`, `personaje.position`, `objeto.props` y
-las coordenadas de posición. Las rotaciones del script están en radianes.
-La colisión de una malla estática permanece en la posición inicial.
+Guarda como `Abrir.java`, vincúlalo al objeto y añade una **Interacción**.
+`// @props` declara valores de inspector en una línea JSON. Las coordenadas
+están en metros, los giros en radianes y los tiempos en segundos.
+`game.find` busca por UID o nombre y `game.group` por etiqueta o grupo.
+Consulta `../native/editor/java/Script.java`, `Entity.java`, `Game.java` y
+`Physics.java` para las firmas. `onPhysics` usa 60 Hz. `listen`, `after` y
+`every` devuelven un `Runnable` para cancelar. Las consultas `ray`, `overlap`
+y `sweep` aproximan los cuerpos mediante cajas alineadas con los ejes. Los
+eventos de contacto se calculan respecto al personaje controlado.
+
+## Probar el garaje
+
+Abre `../ejemplos/Garaje/proyecto.json` y pulsa F5. Pulsa E para hablar,
+acepta con el ratón, mantén E para recoger la llave, avanza con W y pulsa E
+ante el portón. Espacio omite la secuencia. Esc abre la pausa y permite
+guardar o cargar. La partida se guarda aparte por ruta de proyecto, en
+`$XDG_DATA_HOME/Glados/saves` (por defecto `~/.local/share/Glados/saves`).
+`game.state` y `persistent` admiten datos JSON. El guardado no captura la
+pila de Java, temporizadores, velocidades ni la posición de reproducción.
+
+## Director y Animator
+
+- **Ventana → Director**: crea una secuencia, selecciona un objeto y añade
+  pistas. Arrastra los bloques para cambiar su inicio. El panel de propiedades
+  usa JSON; pulsa Aplicar. En transformación, mueve el cursor y añade claves
+  con curvas lineal, paso, suave, entrada o salida. Los eventos marcados
+  `permanente:true` también se aplican al omitir. `conservar` deja la pose final.
+- En **Diálogos**, añade frases y opciones. `siguiente` es el índice de la
+  frase o −1 para finalizar. `voz` puede ser una ruta o un mapa por idioma.
+  Importa CSV (`id,es,en`) en Traducciones y SRT/WebVTT en Pistas usando la
+  ruta relativa del recurso importado. Las pistas y voces admiten reproducción
+  simultánea, atenuación por distancia, fundidos y mezcla por canal.
+- En Animator, **+ Marca** llama a `onAnimationEvent`. **Pose** edita el
+  estado: `mezcla` en segundos, `raiz` por nombre, `capa` como
+  `{"clip":1,"peso":0.6,"huesos":["Spine"]}` e `ik` como
+  `[{"hueso":"Hand","destino":"uid","longitud":2,"peso":1}]`.
+  Requiere que el importador exponga los nodos por nombre.
+- **Herramientas → Guardar prefab** crea una plantilla de objeto. Inserta
+  el recurso, cambia propiedades y usa **Guardar variante**. Las variantes
+  resuelven su base en cada nueva inserción; las instancias son copias.

@@ -83,6 +83,51 @@ ScrollView {
         ToolTip.visible:hovered&&!activeFocus&&number
         ToolTip.delay:550;ToolTip.text:String(raw)
     }
+    component Options:ColumnLayout {
+        id:options
+        required property var values
+        property var choices:({})
+        signal changed(var updated)
+        Layout.fillWidth:true
+        Repeater {
+            model:Object.keys(options.values||{})
+            RowLayout {
+                id:option
+                required property string modelData
+                property var value:options.values[modelData]
+                property var choices:options.choices[modelData]
+                function save(v){
+                    if(v!==value)options.changed(Object.assign({},options.values,{[modelData]:v}))
+                }
+                Label {text:option.modelData;Layout.preferredWidth:86;elide:Text.ElideRight;color:"#abbaD0"}
+                CheckBox {visible:typeof option.value==="boolean";checked:option.value===true;onClicked:option.save(checked)}
+                ComboBox {
+                    visible:!!option.choices;Layout.fillWidth:true;Layout.preferredHeight:26
+                    model:option.choices||[];currentIndex:model.indexOf(option.value)
+                    onActivated:option.save(currentText)
+                }
+                Entry {
+                    visible:!option.choices&&typeof option.value!=="boolean"
+                    Layout.fillWidth:true
+                    property string display:typeof option.value==="string"?option.value:JSON.stringify(option.value)??""
+                    text:display
+                    onEditingFinished:{
+                        if(text!==display){
+                            try{
+                                const v=typeof option.value==="string"?text:JSON.parse(text)
+                                if(typeof v===typeof option.value)option.save(v)
+                            }catch(e){win.status="Valor no válido: "+option.modelData}
+                        }
+                        text=Qt.binding(()=>display)
+                    }
+                }
+                BarButton {
+                    text:"…";visible:typeof option.value==="string"&&!option.choices;hint:"Vincular objeto por UID"
+                    onClicked:toolbar.show(this,["Sin vínculo"].concat(items.map(o=>o.nombre)),(_,i)=>option.save(i?items[i-1].uid:""))
+                }
+            }
+        }
+    }
     component NumField:RowLayout {
         id:nf
         property string caption
@@ -154,6 +199,12 @@ ScrollView {
                 Label{text:"Etiqueta";color:"#9fadc4"}
                 Value{field:"etiqueta";number:false;placeholderText:"Sin etiqueta"}
             }
+            Entry {
+                Layout.fillWidth:true;Layout.leftMargin:9;Layout.rightMargin:9
+                placeholderText:"Grupos separados por comas"
+                text:(obj?.grupos||[]).join(", ")
+                onEditingFinished:if(obj&&text!==(obj.grupos||[]).join(", "))setProp("grupos",text.split(",").map(g=>g.trim()).filter(Boolean))
+            }
             Label {
                 visible:!!obj?.modelo&&!(obj.pieza>=0)&&motor.character(obj.modelo)
                 Layout.fillWidth:true;wrapMode:Text.Wrap;padding:7;color:"#66dfc4"
@@ -182,6 +233,8 @@ ScrollView {
             }
             Section {
                 visible:obj?.tipo==="camara";title:"Encuadre de juego";symbol:"camera"
+                BarButton {text:"Cámara principal";lit:obj?.uid===cameraObject?.uid;onClicked:editCopy(items.map(o=>o.tipo==="camara"?Object.assign({},o,{principal:o.uid===obj.uid}):o))}
+                Field {caption:"FOV plano";field:"fov";fallback:60}
                 CheckBox {text:"Acompañar al personaje";checked:obj?.seguir!==false;onClicked:setProp("seguir",checked)}
                 CheckBox {text:"Apuntar al personaje";visible:obj?.seguir!==false;checked:obj?.apuntarJugador===true;onClicked:setProp("apuntarJugador",checked)}
                 RowLayout {
@@ -356,35 +409,85 @@ ScrollView {
                 Field {caption:"Mensaje";field:"mensaje";numeric:false}
             }
             Section {
-                title:"Scripts";symbol:"code"
+                title:"Interacción y eventos";symbol:"key";expanded:!!obj?.interaccion
+                property var actions:["evento","recoger","equipar","agarrar","arrastrar","soltar","empujar","propiedad","mover","animacion","audio","dialogo","secuencia","mensaje","camara","mision","guardar","tiempo","sacudida"]
+                id:interactions
+                BarButton {
+                    text:obj?.interaccion?"Quitar interacción":"Añadir interacción"
+                    onClicked:setProp("interaccion",obj.interaccion?null:{tipo:"pulsar",texto:"Usar",accion:"evento",valor:"usado"})
+                }
+                Options {
+                    values:obj?.interaccion?Object.assign({tipo:"pulsar",texto:"Usar",tecla:"usar",distancia:2.5,angulo:45,mirar:false,vision:false,prioridad:0,duracion:1,pulsos:3,espera:0,requisito:"",aviso:"",accion:"evento",destino:"",valor:"",campo:""},obj.interaccion):{}
+                    choices:({tipo:["pulsar","mantener","repetir","soltar","auto"],accion:interactions.actions})
+                    onChanged:v=>setProp("interaccion",v)
+                }
+                Repeater {
+                    model:obj?.eventos||[]
+                    ColumnLayout {
+                        id:rule
+                        required property int index
+                        required property var modelData
+                        Options {
+                            values:rule.modelData
+                            choices:({cuando:["ready","interact","enter","exit","collision","leave","grab","drop","animation","sequenceEnd"],accion:interactions.actions})
+                            onChanged:v=>{let list=obj.eventos.slice();list[rule.index]=v;setProp("eventos",list)}
+                        }
+                        BarButton {text:"Eliminar acción";onClicked:setProp("eventos",obj.eventos.filter((_,i)=>i!==rule.index))}
+                    }
+                }
+                BarButton {text:"+ Evento";onClicked:setProp("eventos",(obj.eventos||[]).concat([{cuando:"interact",accion:"evento",valor:"",destino:"",campo:"",retraso:0}]))}
+            }
+            Section {
+                title:"Fuente de audio";symbol:"audio";expanded:false
+                BarButton {text:obj?.audio?"Quitar fuente":"Añadir fuente";onClicked:setProp("audio",obj.audio?null:{clip:""})}
+                Options {
+                    values:obj?.audio?Object.assign({clip:"",canal:"Efectos",espacial:true,minimo:1,maximo:25,volumen:1,velocidad:1,bucle:false,alIniciar:false,alTocar:false},obj.audio):{}
+                    choices:({canal:director.buses})
+                    onChanged:v=>setProp("audio",v)
+                }
+                RowLayout {
+                    visible:!!obj?.audio
+                    BarButton {text:"Escuchar";onClicked:director.audio(obj.audio,selected,"test")}
+                    BarButton {text:"Detener";onClicked:director.stopAudio("test")}
+                }
+            }
+            Section {
+                title:"Scripts · Java 25+";symbol:"code"
                 Repeater {
                     model:win.scriptComponents(obj)
                     ColumnLayout {
-                        id:rowJS
+                        id:rowJava
                         required property var modelData
                         property string path:modelData.path
                         property bool disabled:(obj?.scriptsPausados||[]).includes(path)
                         Layout.fillWidth:true;spacing:2
-                        Label {Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJS.modelData.title;color:rowJS.disabled?"#8895ac":"#70ddc9";font.weight:Font.DemiBold}
-                        Label {visible:!!rowJS.path;Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJS.path;font.pixelSize:11;color:"#9faec8"}
+                        Label {Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJava.modelData.title;color:rowJava.disabled?"#8895ac":"#70ddc9";font.weight:Font.DemiBold}
+                        Label {visible:!!rowJava.path;Layout.fillWidth:true;elide:Text.ElideMiddle;text:rowJava.path;font.pixelSize:11;color:"#9faec8"}
+                        Options {
+                            values:{
+                                let rev=win.codeRevision
+                                return rowJava.path?Object.assign({},motor.schema(rowJava.path),obj?.atributos?.[rowJava.path]||{}):{}
+                            }
+                            onChanged:v=>setProp("atributos",Object.assign({},obj.atributos||{},{[rowJava.path]:v}))
+                        }
                         RowLayout {
                             spacing:3;Layout.fillWidth:true
-                            BarButton {text:"Editar";Layout.fillWidth:true;onClicked:win.openComponent(rowJS.modelData,false)}
-                            BarButton {text:"VS Code";Layout.fillWidth:true;onClicked:win.openComponent(rowJS.modelData,true)}
+                            BarButton {text:"Editar";Layout.fillWidth:true;onClicked:win.openComponent(rowJava.modelData,false)}
+                            BarButton {text:"VS Code";Layout.fillWidth:true;onClicked:win.openComponent(rowJava.modelData,true)}
                             BarButton {
-                                visible:rowJS.modelData.kind==="script"
-                                text:rowJS.disabled?"Activar":"Pausar"
+                                visible:rowJava.modelData.kind==="script"
+                                text:rowJava.disabled?"Activar":"Pausar"
                                 onClicked:{
                                     const list=obj.scriptsPausados||[]
-                                    setProp("scriptsPausados",rowJS.disabled?list.filter(p=>p!==rowJS.path):list.concat([rowJS.path]))
+                                    setProp("scriptsPausados",rowJava.disabled?list.filter(p=>p!==rowJava.path):list.concat([rowJava.path]))
                                 }
                             }
                             BarButton {
-                                visible:!!rowJS.path;symbol:rowJS.modelData.kind==="script"?"delete":"rotate"
-                                hint:rowJS.modelData.kind==="script"?"Desvincular sin borrar el archivo":"Restaurar función del motor"
+                                visible:!!rowJava.path;symbol:rowJava.modelData.kind==="script"?"delete":"rotate"
+                                hint:rowJava.modelData.kind==="script"?"Desvincular sin borrar el archivo":"Restaurar función del motor"
                                 onClicked:{
-                                    if(rowJS.modelData.kind==="script")setProp("scripts",obj.scripts.filter(p=>p!==rowJS.path))
-                                    else setProp(rowJS.modelData.kind+"JS","")
+                                    if(rowJava.modelData.kind==="script")setProp("scripts",obj.scripts.filter(p=>p!==rowJava.path))
+                                    else setProp(rowJava.modelData.kind+"Java","")
                                 }
                             }
                         }
@@ -393,7 +496,7 @@ ScrollView {
                 RowLayout {
                     Layout.fillWidth:true
                     BarButton {text:"Nuevo script";symbol:"plus";Layout.fillWidth:true;onClicked:win.openComponent({kind:"script"},false)}
-                    BarButton {text:"Vincular .js";Layout.fillWidth:true;onClicked:win.openComponent({kind:"attach"},false)}
+                    BarButton {text:"Vincular .java";Layout.fillWidth:true;onClicked:win.openComponent({kind:"attach"},false)}
                 }
             }
             Section {

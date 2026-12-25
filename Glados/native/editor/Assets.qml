@@ -28,15 +28,34 @@ Rectangle {
         function onSelectedChanged(){dock.restore()}
         function onPlayingChanged(){if(win.playing)dock.restore()}
     }
+    function prefab(path,seen=[]){
+        if(seen.includes(path)||seen.length>32)throw Error("Referencia circular: "+path)
+        const doc=JSON.parse(motor.text(path))
+        if(doc.basePrefab)return Object.assign({},prefab(doc.basePrefab,seen.concat(path)),doc.cambios)
+        if(!doc.prefab)throw Error("No es un prefab: "+path)
+        return doc.prefab
+    }
+    function variant(){
+        if(!obj?.prefabOrigen){win.status="Inserta un prefab y modifica su instancia primero";return}
+        try{
+            const base=prefab(obj.prefabOrigen),changes={}
+            for(let key of Object.keys(obj)){
+                if(["uid","padre","prefabOrigen"].includes(key))continue
+                if(JSON.stringify(obj[key])!==JSON.stringify(base[key]))changes[key]=obj[key]
+            }
+            const name=motor.input("Guardar variante",obj.nombre+" variante")
+            if(name&&motor.store(folder+name+".json",JSON.stringify({basePrefab:obj.prefabOrigen,cambios:changes}),false,false))refresh()
+        }catch(e){win.status=String(e)}
+    }
     function activate(n){
         let p=folder+n
         if(n.endsWith("/")){folder=p;refresh();return}
-        if(/\.(js|txt)$/i.test(n)){codePage(p);return}
+        if(/\.(java|txt|csv|srt|vtt)$/i.test(n)){codePage(p);return}
         if(/\.json$/i.test(n)){
             try{
                 const value=JSON.parse(motor.text(p))
                 if(value.objetos)win.load(motor.localPath(p))
-                else if(value.prefab)insert(Object.assign({},value.prefab,{uid:motor.uid()}))
+                else if(value.prefab||value.basePrefab)insert(Object.assign({},prefab(p),{uid:motor.uid(),prefabOrigen:p,padre:""}))
                 else if(value.material&&obj)for(let k in value.material)setProp(k,value.material[k])
                 else codePage(p)
             }catch(e){win.status=String(e)}
@@ -44,15 +63,17 @@ Rectangle {
         }
         if(/\.glb$/i.test(n))add(n,p)
         else if(/\.(png|jpe?g|webp)$/i.test(n)&&obj)setProp("imagenNativa",p)
-        else if(/\.(wav|ogg|mp3)$/i.test(n)&&obj)setProp("audio",{clip:p,alIniciar:true,volumen:1})
+        else if(/\.(wav|ogg|mp3|flac)$/i.test(n)&&obj)setProp("audio",{clip:p,alIniciar:true,volumen:1})
         else win.status="Selecciona un objeto para aplicar el recurso"
     }
     function create(k){
         if(!file&&!save(false))return
-        let n=motor.input("Nombre",k==="Carpeta"?"Nueva carpeta":"Script")
+        let n=motor.input("Nombre",k==="Carpeta"?"Nueva carpeta":"MiScript")
         if(!n||n.includes("/"))return
-        if(k==="Script")n+=".js"
-        if(motor.store(folder+n,"",k==="Carpeta",false)){refresh();if(k==="Script")codePage(folder+n)}
+        if(k==="Script"&&!/^[a-zA-Z_]\w*$/.test(n)){win.status="Nombre de clase Java inválido";return}
+        const source=k==="Script"?motor.templateJava("script",n):""
+        if(k==="Script")n+=".java"
+        if(motor.store(folder+n,source,k==="Carpeta",false)){refresh();if(k==="Script")codePage(folder+n)}
     }
     function change(values){
         const clips=(obj.anims||[]).slice()
@@ -71,6 +92,10 @@ Rectangle {
         let a=c.claves[0],b=a
         for(let key of c.claves){b=key;if(key.t>=t)break;a=key}
         let f=a===b?0:Math.min(1,Math.max(0,(t-a.t)/(b.t-a.t)))
+        if(a.curva==="paso")f=f<1?0:1
+        if(a.curva==="suave")f=f*f*(3-2*f)
+        if(a.curva==="entrada")f*=f
+        if(a.curva==="salida")f=1-(1-f)*(1-f)
         const mix=(x,y)=>x+(y-x)*f
         n.position=Qt.vector3d(mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z)).times(100)
         n.turn([0,1,2].map(i=>mix(a.rot[i],b.rot[i])))
@@ -89,6 +114,7 @@ Rectangle {
                 model:["Proyecto","Consola","Rendimiento","Animator"]
                 BarButton {required property int index;required property string modelData;symbol:["folder","console","pulse","key"][index];text:modelData;tab:true;lit:win.bottom===index;onClicked:{dock.collapsed=false;win.bottom=index}}
             }}
+            BarButton {anchors.right:parent.right;anchors.rightMargin:36;text:"Director";symbol:"camera";onClicked:studio.open()}
             BarButton {anchors.right:parent.right;anchors.verticalCenter:parent.verticalCenter;symbol:"down";rotation:dock.collapsed?180:0;flat:true;hint:dock.collapsed?"Expandir panel":"Contraer panel";onClicked:dock.collapsed=!dock.collapsed}
         }
         RowLayout{
@@ -140,7 +166,7 @@ Rectangle {
                             }
                         }
                         Text {visible:!modelData.endsWith("/")&&!modelData.endsWith(".glb");anchors.centerIn:parent;anchors.verticalCenterOffset:-9;color:"#dadada";font.pixelSize:zoom.value*.44
-                            text:modelData.endsWith(".js")?"{}":"▤"}
+                            text:modelData.endsWith(".java")?"{}":"▤"}
                         Label{width:parent.width-8;x:4;anchors.bottom:parent.bottom;anchors.bottomMargin:7;text:modelData.replace(/\/$/,"");elide:Text.ElideRight;horizontalAlignment:Text.AlignHCenter}
                         MouseArea{
                             anchors.fill:parent;acceptedButtons:Qt.LeftButton|Qt.RightButton
@@ -150,9 +176,8 @@ Rectangle {
                                 if(m.button===Qt.RightButton){
                                     let name=folder+modelData
                                     if(/\.glb$/i.test(name))toolbar.show(this,["Añadir modelo","Separar en piezas"],(_,i)=>i?splitAsset(name):add(modelData,name))
-                                    if(/\.js$/i.test(name))toolbar.show(this,obj?["Abrir en VS Code","Asignar al objeto","Quitar del objeto"]:["Abrir en VS Code"],(_,i)=>{
+                                    if(/\.java$/i.test(name))toolbar.show(this,obj?["Abrir en VS Code","Asignar al objeto","Quitar del objeto"]:["Abrir en VS Code"],(_,i)=>{
                                         if(!i){motor.openCode(name);return}
-                                        if(name==="scripts/controlador-jugador.js"){win.status="Usa Scripts → Control del personaje para editar el controlador actual";return}
                                         setProp("scripts",i===2?(obj.scripts||[]).filter(s=>s!==name):Array.from(new Set((obj.scripts||[]).concat([name]))))
                                     })
                                 }

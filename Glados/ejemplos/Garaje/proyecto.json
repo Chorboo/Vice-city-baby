@@ -1,0 +1,33 @@
+{
+  "version": 4,
+  "objetos": [
+    {"uid":"base","nombre":"Suelo","tipo":"suelo","forma":"caja","x":0,"y":-0.1,"z":0,"ancho":22,"alto":0.2,"fondo":22,"color":"#3f505c","solido":true},
+    {"uid":"actor","nombre":"Jugador","tipo":"jugador","forma":"cilindro","x":0,"y":1,"z":4,"ancho":0.65,"alto":2,"fondo":0.65,"color":"#ed8748","solido":false},
+    {"uid":"cam","nombre":"Cámara","tipo":"camara","forma":"caja","x":0.55,"y":2.25,"z":6.6,"rot":[-0.14,0,0],"solido":false},
+    {"uid":"plano","nombre":"Plano entrada","tipo":"camara","forma":"caja","x":-3,"y":2,"z":4,"rot":[-0.12,-0.64,0],"solido":false},
+    {"uid":"alex","nombre":"Alex","tipo":"npc","forma":"cilindro","x":1.4,"y":1,"z":3,"ancho":0.7,"alto":2,"fondo":0.7,"color":"#45cbac","solido":false,"scripts":["scripts/Garaje.java"],
+      "interaccion":{"texto":"HABLAR","tipo":"pulsar","accion":"dialogo","valor":"Oferta","distancia":2.5}},
+    {"uid":"llave","nombre":"Llave","forma":"caja","x":-1,"y":1,"z":3,"ancho":0.35,"alto":0.12,"fondo":0.16,"visible":false,"solido":false,"color":"#ffb229",
+      "interaccion":{"texto":"COGER","tipo":"mantener","duracion":0.6,"accion":"recoger","valor":"llave","distancia":2.5}},
+    {"uid":"porton","nombre":"Portón","forma":"caja","x":0,"y":1.5,"z":0,"ancho":4,"alto":3,"fondo":0.25,"color":"#966c55","solido":true,
+      "interaccion":{"texto":"ABRIR","accion":"evento","valor":"abrir","distancia":2.3,"requisito":"llave","aviso":"BUSCAR"}},
+    {"uid":"izq","nombre":"Muro I","forma":"caja","x":-4,"y":2,"z":0,"ancho":4,"alto":4,"fondo":0.5,"solido":true},
+    {"uid":"der","nombre":"Muro D","forma":"caja","x":4,"y":2,"z":0,"ancho":4,"alto":4,"fondo":0.5,"solido":true},
+    {"uid":"caja","nombre":"Caja transportable","forma":"caja","x":3.5,"y":0.5,"z":5,"ancho":1,"alto":1,"fondo":1,"dinamico":true,"solido":true,
+      "interaccion":{"texto":"TRANSPORTAR","accion":"agarrar","fuerza":8}}
+  ],
+  "dialogos":{"Oferta":[{"quien":"Alex","texto":"PREGUNTA","opciones":[{"texto":"SI","evento":"aceptar","siguiente":-1},{"texto":"NO","siguiente":-1}]}]},
+  "director":{"Entrada":{"duracion":3,"conservar":true,"bloquear":true,"ocultarHUD":true,"pistas":[
+    {"tipo":"camara","t":0,"destino":"plano","duracion":3,"transicion":0.45},
+    {"tipo":"subtitulo","t":0.3,"duracion":1.9,"valor":"ABRIENDO"},
+    {"tipo":"transformacion","destino":"porton","t":0.5,"duracion":2,"suave":true,"claves":[
+      {"t":0,"x":0,"y":1.5,"z":0,"rot":[0,0,0],"ancho":4,"alto":3,"fondo":0.25},
+      {"t":2,"x":0,"y":3.5,"z":0,"rot":[0,0,0],"ancho":4,"alto":3,"fondo":0.25}]},
+    {"tipo":"evento","t":2.8,"duracion":0.1,"accion":"evento","valor":"finGaraje","permanente":true}
+  ]}},
+  "idiomas":{"base":"es","interfaz":"es","texto":"es","voz":"es"},
+  "traducciones":{
+    "es":{"HABLAR":"Hablar con Alex","PREGUNTA":"¿Me ayudas a abrir el garaje?","SI":"Sí","NO":"Ahora no","BUSCAR":"Busca la llave dorada","ABRIR":"Abrir portón","COGER":"Mantén para recoger la llave","ABRIENDO":"Abriendo el garaje…","LISTO":"Misión completada","TRANSPORTAR":"Transportar caja"},
+    "en":{"HABLAR":"Talk to Alex","PREGUNTA":"Can you help me open the garage?","SI":"Yes","NO":"Not now","BUSCAR":"Find the golden key","ABRIR":"Open door","COGER":"Hold to pick up the key","ABRIENDO":"Opening garage…","LISTO":"Mission complete","TRANSPORTAR":"Carry box","Vida":"Health","Puntos":"Score"}
+  }
+}

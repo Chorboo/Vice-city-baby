@@ -5,6 +5,14 @@ Vice-city-baby contiene **Glados**, un editor y runtime 3D de escritorio/web. El
 
 ## Editor nativo Qt/Vulkan: empezar aquí
 
+En el nativo, el único lenguaje de componentes de juego es Java 25+.
+`JavaSession.hpp` mantiene una JVM por Play y compila con `--release 25`.
+`java/Wire.java` intercambia datos con Qt; la API está en `java/`.
+`Gameplay.qml`, `Director.qml` y `Studio.qml` conectan juego, pistas y editor.
+Exportar incluye clases y una imagen `jlink`. El JDK local de desarrollo está en
+`~/.local/share/Glados/jdk-25` (usar `JAVA_HOME`). `tests/nativo.py` verifica
+`ejemplos/Garaje` tanto en Play como en el exportado. Ver `Glados-nativo/LEEME.md`.
+
 La aplicación de las capturas con la barra «Controlando: Jugador» es **`Glados/Glados-nativo/Glados`**. Sus fuentes están en `Glados/native/editor/`. El ejecutable integra QML, scripts y shaders como recursos: hay que recompilar, instalar y cerrar y volver a abrir la aplicación. Cambiar `resources/app/runtime.js` no cambia esta versión. Los juegos exportados llevan una copia del ejecutable; volver a exportarlos para actualizarlos.
 
 - `main.cpp` arranca Qt Quick 3D con Vulkan. Expone `motor` a QML; gestiona proyectos, importación, scripts, mandos, exportación y físicas. `geometry.cpp` lee geometría con Assimp; `character.cpp` prepara personajes y animaciones. `native/vulkan_rt` es otra ruta para instantáneas RTX.

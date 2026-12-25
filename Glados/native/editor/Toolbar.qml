@@ -13,8 +13,8 @@ Rectangle {
         "Editar":["Deshacer","Rehacer","Cortar","Copiar","Pegar","Duplicar","Borrar","Seleccionar todo","Deseleccionar","Teclado y mando","Preferencias"],
         "Objeto":templates,
         "Componente":["Añadir script","Acciones del objeto","Cuerpo dinámico","Box Collider","Luz","Partículas","Mensaje","Animator"],
-        "Herramientas":["Vista RTX","Agrupar","Desagrupar","Apoyar en el suelo","Ajustar a la rejilla","Alinear X","Alinear Y","Alinear Z","Distribuir X","Distribuir Y","Distribuir Z","Repetir en matriz","Repetir en círculo","Esparcir 10 copias","Color aleatorio","Guardar prefab","Guardar material"],
-        "Ventana":sections.concat(["Proyecto","Consola","Rendimiento panel","Animator","Inspector","IA"]),
+        "Herramientas":["Vista RTX","Agrupar","Desagrupar","Apoyar en el suelo","Ajustar a la rejilla","Alinear X","Alinear Y","Alinear Z","Distribuir X","Distribuir Y","Distribuir Z","Repetir en matriz","Repetir en círculo","Esparcir 10 copias","Color aleatorio","Guardar prefab","Guardar variante","Guardar material"],
+        "Ventana":sections.concat(["Proyecto","Consola","Rendimiento panel","Animator","Director","Inspector","IA"]),
         "Render RTX":["Vista RTX","Iluminación","Gráficos","Render","Rendimiento"],
         "Ayuda":["Atajos de teclado","Guía de scripts","Acerca de Glados"]
     })
@@ -119,13 +119,14 @@ Rectangle {
         case "Color aleatorio":organize("Color");break
         case "Repetir en matriz":case "Repetir en círculo":case "Esparcir 10 copias":
             copyItems();paste(k.startsWith("Esparcir")?10:Math.min(200,Number(motor.input("Cantidad de copias","5"))),k.endsWith("círculo")?"circulo":k.startsWith("Esparcir")?"azar":"");break
+        case "Guardar variante":assets.variant();break
         case "Guardar prefab":case "Guardar material":
             if(obj&&(file||save(false))){
                 let n=motor.input("Nombre del recurso",obj.nombre)
                 if(n&&motor.store(folder+n+".json",JSON.stringify(k==="Guardar prefab"?{prefab:obj}:{material:{color:obj.color,metalico:obj.metalico,rugosidad:obj.rugosidad}}),false,false))refresh()
             }break
         case "Atajos de teclado":info(k,"Ctrl+O   Abrir    ·    Ctrl+S   Guardar\nCtrl+Z / Y   Deshacer / Rehacer\nCtrl+D   Duplicar    ·    Ctrl+G   Agrupar\nCtrl+K   Buscar    ·    F5   Jugar / detener\nEsc   Pausa    ·    Mayús o Ctrl + clic   Selección múltiple\nRatón derecho   Orbitar    ·    Central   Desplazar\nRueda   Zoom    ·    Doble clic   Encuadrar");break
-        case "Guía de scripts":info(k,"Selecciona un objeto y abre Código. Pulsa Aplicar código antes de jugar.\n\nif (api.accion('usar')) objeto.rot[1] += dt;\n\nAcciones: api.accion, api.pulsada, api.soltada.\nVariables: objeto, personaje.position, dt.");break
+        case "Guía de scripts":info(k,"Java 25+ · Inspector → Scripts → Nuevo script. El nombre de la clase pública debe coincidir con el archivo.\n\nExtiende glados.Script. Usa onReady(), onInteract(Entity actor), onUpdate(double dt), game.find(uid), game.emit(nombre, valor), after(segundos, tarea).\n\nDeclara propiedades con // @props {\"velocidad\":2}. Aplica cambios y pulsa F5 para compilar.");break
         case "Acerca de Glados":info(k,"Glados 16 · C++ / Qt Quick 3D\n"+gpu);break
         default:if(group==="Herramientas")organize(k);else command(k)
         }

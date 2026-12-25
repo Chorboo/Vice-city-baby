@@ -403,7 +403,7 @@ EXPORTAR void paso(float vx, float vz, int saltar, float dt) {
     for (int i=0;i<tope;i+=L) if (sectores[i/L].sucio) actualizar(i);
     for (int i = 0; i < tope; i++) {
         if (!(i%L) && !sectores[i/L].movil) { i+=L-1; continue; }
-        if (!c[i].activo || !c[i].dinamico) continue;
+        if (!c[i].activo || !c[i].dinamico || !c[i].visible) continue;
         c[i].vy += G * c[i].gravedad * dt;
         float v = __builtin_sqrtf(c[i].vx * c[i].vx + c[i].vy * c[i].vy + c[i].vz * c[i].vz);
         int n = 1 + (int)menor(v * dt / 0.1f, 15);       // subpasos para no atravesar
@@ -475,11 +475,12 @@ struct Barrido {
     }
 };
 extern "C" float barrerCamara(float x,float y,float z,float dx,float dy,float dz,
-                                float w,float h,float f,int capa,int mascara){
+                                float w,float h,float f,int capa,int mascara,int excluir){
     Barrido s{{x,y,z},{dx,dy,dz},{w,h,f}};
     V mi{x+menor(0,dx)-w,y+menor(0,dy)-h,z+menor(0,dz)-f};
     V ma{x+mayor(0,dx)+w,y+mayor(0,dy)+h,z+mayor(0,dz)+f};
     for(int i=0;i<tope;++i){
+        if(i==excluir)continue;
         const auto &o=c[i];
         if(!o.activo||!o.visible||!o.solido||o.trigger||!(capa&o.mascara)||!(mascara&o.capa))continue;
         if(!o.n){
@@ -502,6 +503,14 @@ extern "C" float barrerCamara(float x,float y,float z,float dx,float dy,float dz
     return s.limite;
 }
 EXPORTAR void moverCuerpo(int i,float x,float y,float z) {
+    auto &o=c[i];
+    if(o.n){
+        const float delta[]={x-o.x,y-o.y,z-o.z};
+        for(int t=o.ini;t<o.ini+o.n;++t){
+            for(int k=0;k<9;++k)T[t][k]+=delta[k%3];
+            if(!(t&63))for(int k=0;k<6;++k)B[t/64][k]+=delta[k%3];
+        }
+    }
     c[i].x=x; c[i].y=y; c[i].z=z;
     sectores[i/L].sucio=true;
 }

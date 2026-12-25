@@ -2,10 +2,11 @@
 
 Para compilar en Linux instala CMake, GCC con C++20, Qt 6.11 o posterior
 (Base, Network, Declarative, Quick 3D con Helpers y Particles3D, Multimedia
-y Shader Tools), Vulkan, SDL3 y Assimp 6.
-Desde `v16`:
+y Shader Tools), Vulkan, SDL3, Assimp 6 y un JDK completo 25 o posterior.
+Configura `JAVA_HOME` antes de invocar CMake. En la instalación local:
 
 ```sh
+export JAVA_HOME="${JAVA_HOME:-$HOME/.local/share/Glados/jdk-25}"
 cmake -S native/editor -B build/editor -DCMAKE_BUILD_TYPE=Release
 cmake --build build/editor -j4
 install -m755 build/editor/Glados Glados-nativo/Glados

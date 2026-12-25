@@ -134,6 +134,15 @@ ColumnLayout {
         BarButton {text:"[ Inicio";hint:"Marcar inicio aquí";onClicked:panel.change({start:panel.cursor})}
         BarButton {text:"Fin ]";hint:"Marcar final aquí";onClicked:panel.change({end:panel.cursor})}
         BarButton {text:"Completo";onClicked:panel.change({start:0,end:panel.duration})}
+        BarButton {text:"+ Marca";onClicked:{
+            const name=motor.input("Evento de animación","paso")
+            if(name)panel.change({eventos:(panel.assigned?.eventos||[]).concat([{t:panel.cursor-panel.start,nombre:name}])})
+        }}
+        BarButton {text:"Pose";onClicked:{
+            const data=Object.assign({mezcla:.15,raiz:"",ik:[],capa:null,eventos:[]},panel.assigned||{})
+            const text=motor.input("Estado · mezcla, raíz, capa, IK y marcas",JSON.stringify(data))
+            if(text)try{panel.change(JSON.parse(text))}catch(e){win.status=String(e)}
+        }}
     }
     Label {
         visible:panel.height>108;Layout.fillWidth:true;elide:Text.ElideRight;color:"#99afcb"

@@ -5,7 +5,6 @@ import QtQuick3D
 import QtQuick3D.Helpers
 import QtQuick3D.AssetUtils
 import QtQuick3D.Particles3D
-import QtMultimedia
 
 ApplicationWindow {
     id: win
@@ -25,6 +24,10 @@ ApplicationWindow {
     property bool dirty: false
     property bool playing: false
     property bool paused: false
+    Gameplay {id:gameplay}
+    Director {id:director}
+    Studio {id:studio}
+    property bool jumpPending:false
     property int player: -1
     property int cameraIndex: -1
     property real yaw: 32
@@ -204,14 +207,14 @@ ApplicationWindow {
     property string folder: ""
     property var files: []
     property string scriptFile: ""
-    property string scriptUid: ""
-    property var scriptTarget:scriptUid?items.find(o=>o.uid===scriptUid):null
+    property int codeRevision:0
     property string originalCode:""
     property bool codeChanged:sourceText.text!==originalCode
     function clearEditor(){
+        gameplay.stop()
         for(let texture of Object.values(textureCache))texture.destroy()
         textureCache={}
-        page=0;scriptFile="";scriptUid="";originalCode="";sourceText.text=""
+        page=0;scriptFile="";originalCode="";sourceText.text=""
         layers=[];folded={};locked=false;clipboard=[]
     }
     property string consoleText: ""
@@ -221,7 +224,7 @@ ApplicationWindow {
     function collisionMode(){if(colliderEdit){colliderEdit=false;return}collisions=!collisions}
     Connections {target:motor;function onModelReady(){win.modelRevision++}}
     property bool editing: !playing&&!soloJuego
-    property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false)
+    property var cameraObject: items.find(o=>o.tipo==="camara"&&o.activo!==false&&o.principal)||items.find(o=>o.tipo==="camara"&&o.activo!==false)
     property int cameraCount: items.filter(o=>o.tipo==="camara"&&o.activo!==false).length
     property var playerObject: items.find(o=>o.tipo==="jugador")
     onStatusChanged: consoleText=(consoleText+"\n"+new Date().toLocaleTimeString()+"   "+status).slice(-20000)
@@ -301,11 +304,10 @@ ApplicationWindow {
     function scriptComponents(o){
         if(!o)return []
         let rows=[]
-        if(isActor(o))rows.push({kind:"control",title:"Control del personaje",path:o.controlJS||""})
-        if(o.comportamientoJS||(o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ)
-            rows.push({kind:"comportamiento",title:"Comportamiento · "+(o.comportamiento||"movimiento"),path:o.comportamientoJS||""})
-        if(o.codigoNativo)rows.push({kind:"inline",title:"Código del objeto",path:""})
-        for(let path of o.scripts||[])if(path!=="scripts/controlador-jugador.js")
+        if(isActor(o))rows.push({kind:"control",title:"Control del personaje",path:o.controlJava||""})
+        if(o.comportamientoJava||(o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ)
+            rows.push({kind:"comportamiento",title:"Comportamiento · "+(o.comportamiento||"movimiento"),path:o.comportamientoJava||""})
+        for(let path of o.scripts||[])if(path.endsWith(".java"))
             rows.push({kind:"script",title:path.split("/").pop(),path})
         return rows
     }
@@ -314,16 +316,14 @@ ApplicationWindow {
         if(codeChanged){page=2;status="Aplica o descarta el código pendiente";return}
         let path=row.path
         if(!path){
-            if(row.kind==="inline"&&!external){codePage("");return}
             if(!file&&!save(false))return
-            path=row.kind==="attach"?motor.attachScript():motor.createScript(row.kind,obj.nombre||"objeto",row.kind==="inline"?obj.codigoNativo:"")
+            path=row.kind==="attach"?motor.attachScript():motor.createScript(row.kind,obj.nombre||"objeto","")
             if(!path)return
             const change={}
-            if(["control","comportamiento"].includes(row.kind))change[row.kind+"JS"]=path
+            if(["control","comportamiento"].includes(row.kind))change[row.kind+"Java"]=path
             else{
                 if((obj.scripts||[]).includes(path)){status="Este script ya está vinculado";return}
                 change.scripts=(obj.scripts||[]).concat([path])
-                if(row.kind==="inline")change.codigoNativo=""
             }
             const list=items.slice();list[selected]=Object.assign({},obj,change);editCopy(list);refresh()
             status="Script vinculado · Ctrl+S para guardar el proyecto"
@@ -334,19 +334,18 @@ ApplicationWindow {
     function codePage(name){
         if(codeChanged){page=2;status="Aplica o descarta los cambios del código abierto";return}
         if(!name&&!obj){status="Selecciona un objeto o abre un script del proyecto";return}
-        scriptUid=name?"":obj.uid;scriptFile=name||"";originalCode=name?motor.text(name):(obj.codigoNativo||"");sourceText.text=originalCode;page=2
+        if(!name){
+            const row=scriptComponents(obj).find(r=>r.path)
+            if(!row&&!file){status="Guarda el proyecto para crear un componente Java";return}
+            openComponent(row||{kind:"script"},false);return
+        }
+        scriptFile=name;originalCode=motor.text(name);sourceText.text=originalCode;page=2
     }
     function applyCode(){
-        if(scriptFile){
-            if(motor.text(scriptFile)!==originalCode){status="El archivo cambió fuera de Glados. Copia tus cambios y recarga el archivo.";return false}
-            if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return false}
-        }
-        else {
-            if(!scriptTarget){status="El objeto original ya no existe";return false}
-            let a=items.slice()
-            a[items.findIndex(o=>o.uid===scriptUid)]=Object.assign({},scriptTarget,{codigoNativo:sourceText.text})
-            editCopy(a)
-        }
+        if(!scriptFile)return false
+        if(motor.text(scriptFile)!==originalCode){status="El archivo cambió fuera de Glados. Recarga antes de guardar.";return false}
+        if(!motor.store(scriptFile,sourceText.text,false,true)){status="No se pudo guardar el archivo";return false}
+        codeRevision++
         originalCode=sourceText.text;status=scriptFile?"Código guardado":"Código aplicado al objeto";return true
     }
     function capture(){
@@ -354,6 +353,7 @@ ApplicationWindow {
         if(path)view.grabToImage(result=>status=result.saveToFile(path)?"Captura guardada: "+path:"No se pudo guardar la captura")
     }
     function command(name){
+        if(name==="Director"){studio.open();return}
         if(layoutIndex===4)layoutPreset(0)
         if(name==="Proyecto"||name==="Consola"||name==="Rendimiento panel"||name==="Animator"){
             assets.collapsed=false;bottom=["Proyecto","Consola","Rendimiento panel","Animator"].indexOf(name)
@@ -433,7 +433,7 @@ ApplicationWindow {
     function add(kind,model){
         const actor=kind==="Enemigo"||kind==="NPC"
         const type=({"Jugador":"jugador","Cámara":"camara","Suelo":"suelo"})[kind]||(actor?kind.toLowerCase():"")
-        if((type==="jugador"||type==="camara")&&items.some(o=>o.tipo===type)){status="Ya existe "+kind;return}
+        if(type==="jugador"&&items.some(o=>o.tipo===type)){status="Ya existe "+kind;return}
         const floor=type==="suelo",person=type==="jugador"||actor,cam=type==="camara"
         const v={uid:motor.uid(),nombre:kind,tipo:type,forma:({"Esfera":"esfera","Cilindro":"cilindro","Cono":"cono"})[kind]||"caja",
             x:0,y:floor?-.1:person?1:cam?4:.5,z:cam?8:0,ancho:floor?25:person?.7:1,alto:floor?.2:person?2:1,fondo:floor?25:person?.7:1,
@@ -476,6 +476,7 @@ ApplicationWindow {
         if((dirty||codeChanged)&&!motor.discard())return
         const data=motor.open(f)
         if(!data.objetos){if(soloJuego)Qt.exit(3);return}
+        data.objetos.forEach((o,i)=>{if(!o.uid)o.uid="#"+i})
         clearEditor();selected=-1;file=motor.path();project=data;history=[];future=[];dirty=false;folder="";refresh()
         if(!soloJuego){
             let first=items.find(o=>o.modelo&&o.pieza>=0)
@@ -499,15 +500,16 @@ ApplicationWindow {
     }
     function run(){
         if(playing){
-            motor.stop();playing=false;paused=false;keys={};previous={};message=""
+            gameplay.stop();motor.stop();playing=false;paused=false;keys={};previous={};message=""
             yaw=beforePlay[0];pitch=beforePlay[1];distance=beforePlay[2];focusPoint=beforePlay[3]
-            for(let i=0;i<items.length;i++)nodes.objectAt(i).reset()
+            for(let i=0;i<items.length;i++){let n=nodes.objectAt(i);n.overrides={};n.reset()}
             status="Simulación detenida";return true
         }
         if(codeChanged&&!applyCode())return false
+        if(director.preview)director.finish(false)
         if(!motor.ready(project))return false
         player=items.findIndex(o=>o.tipo==="jugador"&&o.activo!==false)
-        cameraIndex=cameraCount?items.findIndex(o=>o.tipo==="camara"&&o.activo!==false):-1
+        cameraIndex=cameraCount?items.findIndex(o=>o.uid===cameraObject.uid):-1
         if(cameraIndex<0){status="Añade una cámara antes de jugar";return false}
         if(!motor.begin(project))return false
         beforePlay=[yaw,pitch,distance,focusPoint]
@@ -521,12 +523,12 @@ ApplicationWindow {
         health=project.jugador?.vida??100;score=0;boost=0;checkpoint=items[player]
         interactive=[]
         items.forEach((o,i)=>{
-            if(o.activo!==false&&((o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ||o.audio?.alTocar||o.comportamientoJS))
+            if(o.activo!==false&&((o.comportamiento&&o.comportamiento!=="ninguno")||o.vaivenX||o.vaivenY||o.vaivenZ||o.audio?.alTocar||o.comportamientoJava))
                 interactive.push({index:i,near:false})
         })
         items.forEach((o,i)=>{let c=o.anims?.find(t=>t.inicio==="jugar"&&t.claves?.length);if(c)animated.push([i,c])})
         playing=true;paused=false;keys={};previous={};arena.forceActiveFocus()
-        switchActor(controlled);updateCameraBox();return true
+        jumpPending=false;switchActor(controlled);gameplay.start();updateCameraBox();return true
     }
     function switchActor(n){
         if(!playing||!actors.length)return
@@ -545,7 +547,7 @@ ApplicationWindow {
         if(k>=Qt.Key_0&&k<=Qt.Key_9)return "Digit"+String.fromCharCode(k)
         return ({[Qt.Key_Up]:"ArrowUp",[Qt.Key_Down]:"ArrowDown",[Qt.Key_Left]:"ArrowLeft",[Qt.Key_Right]:"ArrowRight"})[k]||""
     }
-    function behaviors(dt){
+    function behaviors(dt,rows){
         if(!interactive.length)return
         for(let state of interactive){
             const i=state.index,o=items[i],n=nodes.objectAt(i)
@@ -575,6 +577,7 @@ ApplicationWindow {
                 if(target)motor.respawn({x:target.x,y:target.y+target.alto/2+1.2,z:target.z})
             }
             if(result.mensaje){message=result.mensaje;paused=true}
+            gameplay.sync(i)
         }
     }
     function updateGame(dt){
@@ -582,19 +585,27 @@ ApplicationWindow {
         if(pad[13]&&!startHeld)paused=!paused
         startHeld=!!pad[13]
         if(paused)return
-        dt*=Math.max(.01,Math.min(3,project.mundo?.escalaTiempo??1))
+        dt=Math.min(.25,dt)*Math.max(.01,Math.min(3,project.mundo?.escalaTiempo??1))*gameplay.timeScale
         playTime+=dt
         const pressed=b=>!!keys[b[0]]||(b[1]>=0&&!!pad[b[1]+4])
         const axis=i=>Math.abs(pad[i])>(project.entrada?.zona??.18)?pad[i]:0
-        yaw-=axis(2)*dt*120;pitch=Math.max(-85,Math.min(85,pitch-axis(3)*dt*90))
+        if(!director.locked){yaw-=axis(2)*dt*120;pitch=Math.max(-85,Math.min(85,pitch-axis(3)*dt*90))}
         const control=motor.control(player,{teclado:keys,mando:pad,ejeX:axis(0),ejeZ:axis(1),anterior:previous,
-            ajustes:Object.assign({},project.entrada?.acciones||{},items[player]?.acciones||{}),
+            ajustes:Object.assign({lanzar:["KeyQ",3],omitir:["Space",0]},project.entrada?.acciones||{},items[player]?.acciones||{}),
             andar:project.jugador?.andar??3.5,correr:project.jugador?.correr??7},dt)
-        const a=control.acciones||{}
+        if(!control.acciones){paused=true;message="La sesión Java se ha detenido. Revisa la consola.";return}
+        const a=control.acciones
         for(let i of locals)for(let n in items[i].acciones)a[i+":"+n]=i===player?!!a[n]:pressed(items[i].acciones[n])
         const x=Number.isFinite(control.x)?control.x:0,z=Number.isFinite(control.z)?control.z:0
-        const r=Math.atan2(-cam.forward.x,-cam.forward.z),s=player<0?0:playTime<boost?2:1
-        const changes=motor.tick(Math.min(.05,dt),s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),!!control.salto,a,previous)
+        const r=Math.atan2(-cam.forward.x,-cam.forward.z),s=player<0||director.locked?0:playTime<boost?2:1
+        gameplay.accumulator+=dt
+        if(control.salto&&!director.locked)jumpPending=true
+        let changes=[]
+        while(gameplay.accumulator>=1/60){
+            gameplay.accept(motor.session("physics",{dt:1/60,poses:changes}))
+            changes=motor.tick(1/60,s*(x*Math.cos(r)+z*Math.sin(r)),s*(z*Math.cos(r)-x*Math.sin(r)),jumpPending,a,previous)
+            jumpPending=false;gameplay.accumulator-=1/60
+        }
         for(let row of changes){
             if(row[0]<0&&player<0)continue
             let node=nodes.objectAt(row[0]<0?player:row[0])
@@ -606,9 +617,12 @@ ApplicationWindow {
         }
         for(let pair of animated){
             let c=pair[1],d=Math.max(.01,c.duracion)
-            assets.sample(pair[0],c,c.modo==="una"?Math.min(playTime,d):c.modo==="vaiven"?d-Math.abs(playTime%(2*d)-d):playTime%d)
+            const t=playTime-(pair[2]||0)
+            assets.sample(pair[0],c,c.modo==="una"?Math.min(t,d):c.modo==="vaiven"?d-Math.abs(t%(2*d)-d):t%d)
+            motor.moveCollider(pair[0],gameplay.pos(pair[0]))
+            gameplay.sync(pair[0])
         }
-        behaviors(dt)
+        behaviors(dt,changes)
         for(let actor of actors){
             const node=nodes.objectAt(actor.index),motion=node?.motion
             if(!motion||!node.visible)continue
@@ -619,10 +633,11 @@ ApplicationWindow {
             motion.lastPosition=p
         }
         if((health<=0||focusPoint.y<(project.mundo?.caidaLimite??-20))&&player>=0){motor.respawn(checkpoint);health=project.jugador?.vida??100}
-        for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
+        const consumed=gameplay.frame(dt,a,previous,changes)
+        if(!consumed)for(let i of locals)if(items[i].mensaje&&a[i+":usar"]&&!previous[i+":usar"]&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
             message=items[i].mensaje;paused=true;break
         }
-        if(!paused&&a.usar&&!previous.usar)for(let i=0;i<items.length;i++){
+        if(!consumed&&!paused&&a.usar&&!previous.usar)for(let i=0;i<items.length;i++){
             let o=items[i]
             if(!o.acciones?.usar&&o.mensaje&&nodes.objectAt(i).position.times(.01).minus(focusPoint).length()<3){
                 message=o.mensaje;paused=true;break
@@ -669,10 +684,10 @@ ApplicationWindow {
     Shortcut {sequence:"Ctrl+X";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Cortar")}
     Shortcut {sequence:"Ctrl+A";enabled:editing&&arena.activeFocus;onActivated:toolbar.execute("Editar","Seleccionar todo")}
     Shortcut {sequence:"F";enabled:editing&&arena.activeFocus;onActivated:frameObject()}
-    Shortcut {sequence:"Tab";enabled:playing;onActivated:switchActor(controlled+1)}
-    Shortcut {sequence:"Backtab";enabled:playing;onActivated:switchActor(controlled-1)}
+    Shortcut {sequence:"Tab";enabled:playing&&!paused&&!director.locked;onActivated:switchActor(controlled+1)}
+    Shortcut {sequence:"Backtab";enabled:playing&&!paused&&!director.locked;onActivated:switchActor(controlled-1)}
     Shortcut {sequence:"F5";enabled:!soloJuego;onActivated:run()}
-    Shortcut {sequence:"Esc";enabled:playing;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
+    Shortcut {sequence:"Esc";enabled:playing&&!studio.visible&&!graphics.visible;onActivated:{message="";paused=!paused;keys={};arena.forceActiveFocus()}}
     ColumnLayout {
         anchors.fill:parent;spacing:1
         Toolbar {id:toolbar;visible:!soloJuego;Layout.fillWidth:true;Layout.preferredHeight:58}
@@ -733,8 +748,8 @@ ApplicationWindow {
                     ColumnLayout{
                         anchors.fill:parent;anchors.margins:5
                         RowLayout {
-                            Label {text:(scriptFile||scriptTarget?.nombre||"Código")+(codeChanged?" *":"");Layout.fillWidth:true;elide:Text.ElideRight}
-                            Tool {text:"VS Code";visible:scriptFile.endsWith(".js");onClicked:if(!codeChanged||applyCode())motor.openCode(scriptFile)}
+                            Label {text:(scriptFile||"Código")+(codeChanged?" *":"");Layout.fillWidth:true;elide:Text.ElideRight}
+                            Tool {text:"VS Code";visible:scriptFile.endsWith(".java");onClicked:if(!codeChanged||applyCode())motor.openCode(scriptFile)}
                             Tool {text:"Descartar";visible:codeChanged;onClicked:{sourceText.text=originalCode;if(scriptFile)codePage(scriptFile)}}
                             Tool {text:"Aplicar código";onClicked:applyCode()}
                             Tool {text:"Escena";onClicked:page=0}
@@ -748,7 +763,13 @@ ApplicationWindow {
                 Keys.onPressed:e=>{if(playing&&!e.isAutoRepeat&&code(e.key)){keys[code(e.key)]=true;e.accepted=true}}
                 Keys.onReleased:e=>{if(!e.isAutoRepeat)keys[code(e.key)]=false}
                 View3D {
-                    id:view;anchors.fill:parent;camera:flat&&page===0?ortho:cam
+                    id:view;anchors.fill:parent;camera:director.useCamera?shot:flat&&page===0&&!playing?ortho:cam
+                    PerspectiveCamera {
+                        id:shot
+                        position:director.pose(director.cameraNode?.position||Qt.vector3d(0,0,0),false).plus(director.jitter)
+                        eulerRotation:director.pose(director.cameraNode?.eulerRotation||Qt.vector3d(0,0,0),true)
+                        fieldOfView:Math.min(160,Math.max(1,director.fov));clipNear:5;clipFar:cam.clipFar
+                    }
                     explicitTextureWidth:Math.max(1,Math.round(width*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     explicitTextureHeight:Math.max(1,Math.round(height*Screen.devicePixelRatio*factor*(playing?adaptive:1)))
                     environment:ExtendedSceneEnvironment {
@@ -836,8 +857,8 @@ ApplicationWindow {
                         property int base:initial>=0?initial:subject
                         property vector3d arm:follow?point(cameraObject).minus(point(items[base])).minus(aim(base)):Qt.vector3d(0,0,0)
                         property real radius:follow?arm.length():0
-                        position:!game?focusPoint.times(100):!follow?point(cameraObject).times(100):
-                            (playing?focusPoint:point(items[subject])).plus(aim(subject)).times(100)
+                        position:(!game?focusPoint.times(100):!follow?point(cameraObject).times(100):
+                            (playing?focusPoint:point(items[subject])).plus(aim(subject)).times(100)).plus(playing?director.jitter:Qt.vector3d(0,0,0))
                         // La órbita solo aporta el movimiento del ratón/mando.
                         // El brazo determina la posición, nunca el giro manual.
                         eulerRotation:game&&!playing?Qt.vector3d(0,0,0):Qt.vector3d(pitch,yaw,0)
@@ -854,7 +875,7 @@ ApplicationWindow {
                                 return Qt.vector3d(r[0],r[1],r[2]).times(180/Math.PI)
                             }
                             clipNear:5;clipFar:Math.max(10000,(project.vista?.far||1000)*100)
-                            fieldOfView:project.fov||60;frustumCullingEnabled:true
+                            fieldOfView:rig.game?(cameraObject.fov||project.fov||60):project.fov||60;frustumCullingEnabled:true
                         }
                     }
                     DirectionalLight {
@@ -886,7 +907,8 @@ ApplicationWindow {
                         id:nodes;model:items.length
                         delegate:Node {
                             id:entity;required property int index
-                            property var spec:items[index]||({})
+                            property var overrides:({})
+                            property var spec:Object.keys(overrides).length?Object.assign({},items[index],overrides):(items[index]||{})
                             property bool split:!!spec.modelo&&spec.pieza>=0
                             property bool custom:!spec.modelo&&!!spec.forma&&!["caja","cilindro","cono","esfera","vacio"].includes(spec.forma)
                             property var part:split?motor.mesh(spec.modelo,spec.pieza,meshRoot):custom?motor.mesh(":/forms/"+spec.forma,0,meshRoot):null
@@ -921,12 +943,12 @@ ApplicationWindow {
                                 scale=Qt.vector3d(1,1,1)
                                 visible=spec.activo!==false&&spec.visible!==false&&!spec.oculto&&!layerOff
                             }
-                            onSpecChanged:reset()
+                            onSpecChanged:if(!playing&&!director.preview)reset()
                             Component.onCompleted:reset()
                             property alias surface:surfaceMaterial
                             Model {
                                 castsShadows:entity.spec.sombra!==false&&!entity.marker
-                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos)&&entity.spec.forma!=="vacio"
+                                visible:(!entity.spec.modelo||entity.split)&&(!entity.marker||page===0&&gizmos&&!director.preview&&!playing)&&entity.spec.forma!=="vacio"
                                 pickable:!playing
                                 source:entity.split||entity.custom?"":({"esfera":"#Sphere","cilindro":"#Cylinder","cono":"#Cone"})[entity.spec.forma]||"#Cube"
                                 geometry:entity.part?.geometry||null
@@ -983,16 +1005,10 @@ ApplicationWindow {
                             }
                             property alias boxNode:colliderNode
                             ColliderView {id:colliderNode;spec:entity.spec;index:entity.index}
-                            property var audioPlayer:null
                             function syncAudio(contact=false){
-                                if(!playing||spec.activo===false||!spec.audio?.clip||!motor.localPath(spec.audio.clip)){if(audioPlayer){audioPlayer.stop();audioPlayer.destroy();audioPlayer=null}return}
-                                if(!contact&&!spec.audio.alIniciar&&!audioPlayer)return
-                                if(!contact&&audioPlayer&&audioPlayer.playbackState===MediaPlayer.StoppedState)return
-                                if(contact&&audioPlayer)audioPlayer.stop()
-                                if(!audioPlayer)audioPlayer=soundClip.createObject(entity,{source:motor.url(spec.audio.clip),loops:spec.audio.bucle?-1:1,level:spec.audio.volumen??1})
-                                if(win.paused)audioPlayer.pause();else audioPlayer.play()
+                                if(playing&&spec.activo!==false&&spec.audio?.clip&&(contact||spec.audio.alIniciar))
+                                    director.audio(spec.audio,index,"object:"+index)
                             }
-                            Connections {target:win;function onPlayingChanged(){entity.syncAudio()}function onPausedChanged(){entity.syncAudio()}}
                             property string fullModel:!split&&spec.modelo?spec.modelo:""
                             property url optimizedSource:{
                                 let revision=win.modelRevision,projectFile=win.file
@@ -1044,7 +1060,7 @@ ApplicationWindow {
                     property real lastX;property real lastY
                     onPressed:m=>{arena.forceActiveFocus();lastX=m.x;lastY=m.y}
                     onPositionChanged:m=>{
-                        if(paused)return
+                        if(paused||playing&&director.locked)return
                         if(m.buttons&Qt.RightButton){yaw-=(m.x-lastX)*.32;pitch=Math.max(-85,Math.min(85,pitch-(m.y-lastY)*.32))}
                         if(!playing&&((m.buttons&Qt.MiddleButton)||(tool===0&&m.buttons&Qt.LeftButton)))focusPoint=focusPoint.plus(cam.right.times((lastX-m.x)*distance*.0018)).plus(cam.up.times((m.y-lastY)*distance*.0018))
                         lastX=m.x;lastY=m.y
@@ -1060,7 +1076,7 @@ ApplicationWindow {
                 Gizmo {anchors.fill:parent;visible:editing&&page===0&&gizmos&&!colliderEdit}
                 BoxHandles {id:handles;anchors.fill:parent;visible:editing&&page===0&&boxSelected&&colliderEdit}
                 Rectangle {
-                    visible:playing&&actors.length>1;anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter
+                    visible:playing&&actors.length>1&&!director.locked&&!director.hideHud;anchors.top:parent.top;anchors.horizontalCenter:parent.horizontalCenter
                     anchors.topMargin:8;color:"#0e1a2a";radius:5;border.color:"#2c465e"
                     Row {anchors.margins:5;spacing:4;Repeater {
                         model:actors
@@ -1069,17 +1085,43 @@ ApplicationWindow {
                             onClicked:switchActor(index)}
                     }}
                 }
-                Label {visible:playing;anchors.top:parent.top;anchors.right:parent.right;anchors.margins:15;text:"Vida "+Math.ceil(health)+"   ·   Puntos "+score+(actors.length>1?"   ·   Tab cambia personaje":"");font.pixelSize:14;color:"white"}
+                Label {visible:playing&&!director.hideHud;anchors.top:parent.top;anchors.right:parent.right;anchors.margins:15;text:director.trText("Vida")+" "+Math.ceil(health)+"   ·   "+director.trText("Puntos")+" "+score+(actors.length>1?"   ·   Tab cambia personaje":"");font.pixelSize:14;color:"white"}
+                Rectangle {anchors.fill:parent;color:"black";opacity:director.fade;visible:opacity>0}
+                ColumnLayout {
+                    anchors.horizontalCenter:parent.horizontalCenter;anchors.bottom:parent.bottom;anchors.bottomMargin:36
+                    width:parent.width*.75;visible:(playing||director.preview)&&!paused
+                    Label {
+                        visible:!!gameplay.prompt&&!director.locked;Layout.alignment:Qt.AlignHCenter
+                        text:gameplay.prompt;padding:8;font.pixelSize:17;color:"white";background:Rectangle{color:"#bf10151f";radius:6}
+                    }
+                    ProgressBar {visible:gameplay.progress>0&&!director.locked;value:gameplay.progress;Layout.alignment:Qt.AlignHCenter}
+                    Label {
+                        visible:director.subtitles&&!!director.caption
+                        Layout.fillWidth:true;horizontalAlignment:Text.AlignHCenter;wrapMode:Text.Wrap;padding:8
+                        text:(director.names&&director.speaker?director.trText(director.speaker,director.language)+": ":"")+director.trText(director.caption,director.language)
+                        font.pixelSize:director.fontSize;color:"white";background:Rectangle{color:"black";opacity:director.opacityText;radius:5}
+                    }
+                    Repeater {
+                        model:director.options
+                        Button {required property var modelData;Layout.alignment:Qt.AlignHCenter;text:director.trText(modelData.texto);onClicked:{director.next(modelData);arena.forceActiveFocus()}}
+                    }
+                    Label {visible:!!director.sequence;Layout.alignment:Qt.AlignRight;text:director.trText("Espacio · Omitir")}
+                }
                 Label {anchors.left:parent.left;anchors.top:parent.top;anchors.margins:14;visible:stats&&!soloJuego;text:(view.renderStats.fps?view.renderStats.fps+" FPS":"En reposo")+"   ·   "+view.effectiveTextureSize.width+" × "+view.effectiveTextureSize.height+(fsr?"  FSR 1":"");color:"white"}
                 Rectangle {
                     visible:playing&&paused;anchors.fill:parent;color:"#b010131a"
                     MouseArea {anchors.fill:parent}
                     ColumnLayout {
                         anchors.centerIn:parent;spacing:12;width:320
-                        Label {text:message||"Pausa";font.pixelSize:22;wrapMode:Text.Wrap;Layout.fillWidth:true}
-                        Tool {text:"Continuar";Layout.fillWidth:true;onClicked:{paused=false;message="";arena.forceActiveFocus()}}
-                        Tool {text:"Gráficos";Layout.fillWidth:true;onClicked:graphics.open()}
-                        Tool {text:soloJuego?"Salir":"Volver al editor";Layout.fillWidth:true;onClicked:soloJuego?Qt.quit():run()}
+                        Label {text:director.trText(message||"Pausa");font.pixelSize:22;wrapMode:Text.Wrap;Layout.fillWidth:true}
+                        Tool {text:director.trText("Continuar");Layout.fillWidth:true;onClicked:{paused=false;message="";arena.forceActiveFocus()}}
+                        Tool {text:director.trText("Gráficos");Layout.fillWidth:true;onClicked:graphics.open()}
+                        Tool {text:director.trText("Audio, idiomas y partida");Layout.fillWidth:true;onClicked:studio.open()}
+                        RowLayout {
+                            Tool {text:director.trText("Guardar partida");Layout.fillWidth:true;onClicked:gameplay.save()}
+                            Tool {text:director.trText("Cargar partida");Layout.fillWidth:true;onClicked:gameplay.load()}
+                        }
+                        Tool {text:director.trText(soloJuego?"Salir":"Volver al editor");Layout.fillWidth:true;onClicked:soloJuego?Qt.quit():run()}
                     }
                 }
             }
@@ -1121,14 +1163,6 @@ ApplicationWindow {
         console.log("Arrastre comprobado",b.size[1],b.pos[1])
     }
     function frameObject(){if(obj){focusPoint=Qt.vector3d(obj.x,obj.y,obj.z);distance=2.5*Math.max(obj.ancho||1,obj.alto||1,obj.fondo||1)}}
-    Component {
-        id:soundClip
-        MediaPlayer {
-            id:playerAudio
-            property real level:1
-            audioOutput:AudioOutput {muted:!sound;volume:playerAudio.level*(project.audio?.volumen??1)}
-        }
-    }
     Dialog {
         id:graphics;title:"Gráficos Vulkan";modal:true;anchors.centerIn:parent;width:400;standardButtons:Dialog.Close
         ColumnLayout {
@@ -1194,15 +1228,7 @@ ApplicationWindow {
             if(step===3)command("Rendimiento panel")
             if(step===4){bottom=0;side=2;page=1}
             if(step===5){
-                page=0;codePage("")
-                if(items.length>=3&&scriptUid){
-                    const other=items[2].codigoNativo
-                    sourceText.text="// prueba de selección";selected=2
-                    if(!applyCode()||items[1].codigoNativo!==sourceText.text||items[2].codigoNativo!==other){
-                        Qt.exit(13);return
-                    }
-                    undo();selected=1
-                }
+                page=0;selected=1
             }
             if(step===6){page=0;side=1;section="Iluminación"}
             if(step===7){section="Render";tool=2}
@@ -1221,6 +1247,41 @@ ApplicationWindow {
     Timer {
         interval:1200;running:uiTest&&Qt.application.arguments.includes("--inspect")
         onTriggered:{selected=Math.min(items.length-1,Number(Qt.application.arguments.find(a=>a.startsWith("--index="))?.slice(8)||0));bottom=2
+            if(Qt.application.arguments.includes("--garage")){
+                if(!soloJuego){
+                    studio.open()
+                    const cues=studio.subtitles("WEBVTT\n\n00:01.100 --> 00:02.500\nUno\n\n2\n00:00:03,000 --> 00:00:04,000\nDos")
+                    if(cues.length!==2||cues[0].t!==1.1||cues[1].valor!=="Dos"){Qt.exit(69);return}
+                    studio.csv('id,es,en\nTEST,"uno, dos",test')
+                    if(director.trText("TEST","es")!=="uno, dos"||director.trText("TEST","fr")!=="uno, dos"){Qt.exit(70);return}
+                    undo()
+                    director.play("Entrada",true);director.seek(1.5)
+                    if(Math.abs(gameplay.pos(6).y-2.5)>.01){Qt.exit(61);return}
+                    director.finish(false);studio.close()
+                    if(!motor.exportGame(project,destinoPrueba)||!run()){Qt.exit(62);return}
+                }
+                function frames(count,input){
+                    keys=input
+                    for(let k=0;k<count;k++)updateGame(1/60)
+                }
+                frames(1,{KeyE:true})
+                if(director.options.length!==2){console.error(gameplay.prompt,status);Qt.exit(63);return}
+                director.next(director.options[0])
+                frames(2,{})
+                frames(40,{KeyE:true})
+                if(gameplay.gameState["item:llave"]!==1){console.error(gameplay.prompt,status);Qt.exit(64);return}
+                frames(44,{KeyW:true});frames(1,{KeyE:true})
+                if(!director.useCamera){console.error(gameplay.prompt,focusPoint,status);Qt.exit(65);return}
+                if(soloJuego)frames(190,{})
+                else frames(1,{Space:true})
+                if(gameplay.gameState["quest:garaje"]!=="completada"||director.locked){Qt.exit(66);return}
+                run()
+                if(!run()){Qt.exit(67);return}
+                gameplay.load()
+                if(gameplay.gameState["quest:garaje"]!=="completada"||gameplay.pos(6).y<3.49||nodes.objectAt(5).visible){Qt.exit(68);return}
+                console.log("Garaje Java comprobado",soloJuego)
+                Qt.exit(0);return
+            }
             if(Qt.application.arguments.includes("--script-components")&&destinoPrueba&&file===destinoPrueba+"/componentes.json"){
                 selected=1
                 openComponent({kind:"control"},false)
@@ -1231,7 +1292,7 @@ ApplicationWindow {
                 sourceText.text=sourceText.text.replace("0.5 * Math.sin","1.5 * Math.sin")
                 if(!applyCode()){Qt.exit(52);return}
                 openComponent({kind:"script"},false)
-                sourceText.text="if (api.pulsada('usar')) objeto.rot[0] = 1;"
+                sourceText.text=sourceText.text.replace('if (game.down("usar"))','if (game.pressed("usar")) self.rotate(1,0,0); if(false)')
                 if(!applyCode()||!save(false)){Qt.exit(53);return}
                 load(file)
                 if(!run()){Qt.exit(54);return}
@@ -1243,7 +1304,7 @@ ApplicationWindow {
                 if(focusPoint.z>-.2||n.y<100||n.eulerRotation.x<50){Qt.exit(56);return}
                 run()
                 if(!motor.exportGame(project,destinoPrueba)){Qt.exit(57);return}
-                console.log("Componentes JS comprobados")
+                console.log("Componentes Java comprobados")
                 selected=1
             }
             if(Qt.application.arguments.includes("--play")){
@@ -1359,6 +1420,7 @@ ApplicationWindow {
                     if(m.state!=="idle"||m.tracks[0].timeline.currentFrame!==100){Qt.exit(38);return}
                     if(Qt.application.arguments.includes("--test-input")){
                         panel.slotKey="run";panel.assign(0)
+                        panel.change({mezcla:.2,capa:{clip:1,peso:.5,huesos:["Root"]},eventos:[{t:.01,nombre:"paso"}]})
                         if(!run()){Qt.exit(39);return}
                         keys={KeyW:true}
                         for(let i=0;i<6;i++)updateGame(.016)
@@ -1382,7 +1444,7 @@ ApplicationWindow {
         if(soloJuego) {run();if(!playing)Qt.exit(4)}
         else if(prueba){
             add("Suelo");add("Jugador");add("Cámara");add("Esfera");setProp("x",3)
-            setProp("codigoNativo","objeto.rot[1]+=dt")
+            setProp("comportamiento","girar")
             setting("escalaNativa",.7);setting("fsrNativo",true)
             if(destinoPrueba){
                 if(!save(false)){Qt.exit(9);return}
